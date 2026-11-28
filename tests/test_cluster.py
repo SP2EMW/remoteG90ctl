@@ -181,8 +181,9 @@ def test_the_cluster_process_imports_nothing_of_the_radio_or_the_station() -> No
 class FakeCluster:
     """A telnet cluster on loopback that records what it is sent."""
 
-    def __init__(self, greeting: bytes) -> None:
+    def __init__(self, greeting: bytes, answer: bytes = b"Hello\r\n") -> None:
         self.greeting = greeting
+        self.answer = answer  # to the callsign
         self.received = bytearray()
         self.writers: list[asyncio.StreamWriter] = []
         self.connections = 0
@@ -197,9 +198,13 @@ class FakeCluster:
         self.connections += 1
         self.writers.append(writer)
         writer.write(self.greeting)
+        answered = False
         with contextlib.suppress(ConnectionError):
             while data := await reader.read(100):
                 self.received.extend(data)
+                if not answered and b"\r\n" in data:
+                    writer.write(self.answer)
+                    answered = True
 
     def send(self, data: bytes) -> None:
         self.writers[-1].write(data)
@@ -310,6 +315,32 @@ async def test_without_a_prompt_the_callsign_goes_after_a_while(tmp_path: Path) 
             assert bytes(cluster.received) == b"SP2EMW\r\n"
     finally:
         await cluster.stop()
+
+
+async def test_a_callsign_the_cluster_does_not_answer_is_no_connection(tmp_path: Path) -> None:
+    for answer, reason in ((b"", "no answer to the login"), (b"login: ", "asked for the callsign")):
+        cluster = FakeCluster(b"login: ", answer=answer)
+        port = await cluster.start()
+        try:
+            async with running_process(tmp_path, login_answer_s=0.3) as client:
+                client.send(
+                    {
+                        "v": 1,
+                        "type": "configure",
+                        "host": "127.0.0.1",
+                        "port": port,
+                        "call": "SP2EMW",
+                    }
+                )
+                status = await client.next("status", state="connecting")
+                while "logging in" not in status["message"]:
+                    status = await client.next("status", state="connecting")
+                client.send({"v": 1, "type": "query_solar"})  # not logged in: nothing
+                status = await client.next("status", state="retrying")
+                assert reason in status["message"]
+                assert bytes(cluster.received).startswith(b"SP2EMW\r\nbye\r\n")
+        finally:
+            await cluster.stop()
 
 
 async def test_a_lost_cluster_is_connected_to_again_and_none_disconnects(tmp_path: Path) -> None:

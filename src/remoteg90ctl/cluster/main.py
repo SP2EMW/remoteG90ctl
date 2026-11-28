@@ -25,6 +25,7 @@ import stat
 import sys
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,9 @@ CONNECT_TIMEOUT_S = 20.0
 # The callsign goes after the cluster's prompt, or this long after connecting
 # if no prompt is recognised.
 LOGIN_WAIT_S = 5.0
+# After the callsign the cluster must say something (a welcome, a spot, its
+# prompt) within this long; only then is the link "connected".
+LOGIN_ANSWER_S = 30.0
 # A cluster that sends nothing for this long is connected to again.
 IDLE_TIMEOUT_S = 900.0
 RETRY_DELAYS_S = (5.0, 10.0, 30.0, 60.0, 120.0, 300.0)
@@ -71,12 +75,21 @@ READ_CHUNK = 4096
 Target = tuple[str, int, str]  # host, port, callsign
 
 
+@dataclass(slots=True)
+class _Login:
+    connected_at: float = field(default_factory=time.monotonic)
+    call_sent: bool = False  # the cluster may hold a session from here on
+    sent_at: float = 0.0
+    closed_by_cluster: bool = False
+
+
 class ClusterProcess:
     def __init__(  # noqa: PLR0913  (keyword-only seams: timings, state directory, clock)
         self,
         *,
         connect_timeout_s: float = CONNECT_TIMEOUT_S,
         login_wait_s: float = LOGIN_WAIT_S,
+        login_answer_s: float = LOGIN_ANSWER_S,
         idle_timeout_s: float = IDLE_TIMEOUT_S,
         retry_delays_s: Sequence[float] = RETRY_DELAYS_S,
         state_dir: Path | None = None,
@@ -84,6 +97,7 @@ class ClusterProcess:
     ) -> None:
         self._connect_timeout_s = connect_timeout_s
         self._login_wait_s = login_wait_s
+        self._login_answer_s = login_answer_s
         self._idle_timeout_s = idle_timeout_s
         self._retry_delays_s = tuple(retry_delays_s)
         self._clock = clock
@@ -255,6 +269,8 @@ class ClusterProcess:
                 # Its last line often says why (already connected, not registered…).
                 said = f": {self._last_line[:LAST_LINE_SHOWN]!r}" if self._last_line else ""
                 reason = f"the cluster closed the connection{said}"
+            except LoginNotTakenError as exc:
+                reason = str(exc)
             except TimeoutError:
                 reason = "no answer"
             except OSError as exc:
@@ -318,50 +334,18 @@ class ClusterProcess:
             )
 
     async def _session(self, target: Target) -> None:
-        host, port, call = target
+        host, port, _call = target
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(host, port), self._connect_timeout_s
         )
-        logged_in = False
-        closed_by_cluster = False
+        login = _Login()
         try:
-            text = TelnetText()
-            connected_at = time.monotonic()
             logger.info("cluster_connected", extra=kv(host=host, port=port))
-            while True:
-                wait = self._idle_timeout_s
-                if not logged_in:
-                    wait = max(0.0, connected_at + self._login_wait_s - time.monotonic())
-                try:
-                    data = await asyncio.wait_for(reader.read(READ_CHUNK), wait)
-                except TimeoutError:
-                    if logged_in:
-                        raise
-                    data = None
-                if data == b"":
-                    closed_by_cluster = True
-                    return
-                lines = text.feed(data) if data else []
-                if not logged_in and (
-                    data is None
-                    or any(LOGIN_PROMPT.search(x) for x in lines)
-                    or LOGIN_PROMPT.search(text.partial)
-                ):
-                    # The callsign at login; besides it only the fixed solar
-                    # query, at most hourly, and the fixed bye (D63).
-                    writer.write(call.encode("ascii") + b"\r\n")
-                    await writer.drain()
-                    text.clear_partial()
-                    logged_in = True
-                    self._telnet = writer
-                    self._set_status("connected", f"{host}:{port} as {call}")
-                for line in lines:
-                    self._last_line = line
-                    self._line(line)
+            await self._converse(target, reader, writer, login)
         finally:
             if self._telnet is writer:
                 self._telnet = None
-            if logged_in and not closed_by_cluster:
+            if login.call_sent and not login.closed_by_cluster:
                 with contextlib.suppress(OSError, TimeoutError):
                     writer.write(BYE)
                     await asyncio.wait_for(writer.drain(), BYE_WAIT_S)
@@ -369,6 +353,67 @@ class ClusterProcess:
             writer.close()
             with contextlib.suppress(OSError):
                 await writer.wait_closed()
+
+    def _wait_s(self, login: _Login, logged_in: bool) -> float:
+        if not login.call_sent:
+            return max(0.0, login.connected_at + self._login_wait_s - time.monotonic())
+        if not logged_in:
+            return max(0.0, login.sent_at + self._login_answer_s - time.monotonic())
+        return self._idle_timeout_s
+
+    async def _converse(
+        self,
+        target: Target,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        login: _Login,
+    ) -> None:
+        host, port, call = target
+        text = TelnetText()
+        while True:
+            logged_in = self._telnet is writer
+            try:
+                data = await asyncio.wait_for(
+                    reader.read(READ_CHUNK), self._wait_s(login, logged_in)
+                )
+            except TimeoutError:
+                if not login.call_sent:
+                    data = None  # no prompt recognised: the callsign anyway
+                elif logged_in:
+                    raise
+                else:
+                    raise LoginNotTakenError(f"no answer to the login as {call}") from None
+            if data == b"":
+                login.closed_by_cluster = True
+                return
+            lines = text.feed(data) if data else []
+            if login.call_sent and not logged_in and (lines or text.partial):
+                # The cluster answered the callsign: logged in, unless it asks
+                # for the callsign again.
+                if _asks_for_login(lines, text.partial):
+                    raise LoginNotTakenError(f"the cluster asked for the callsign again ({call})")
+                self._telnet = writer
+                self._set_status("connected", f"{host}:{port} as {call}")
+            if not login.call_sent and (data is None or _asks_for_login(lines, text.partial)):
+                # The callsign at login; besides it only the fixed solar query,
+                # at most hourly, and the fixed bye (D63).
+                writer.write(call.encode("ascii") + b"\r\n")
+                await writer.drain()
+                text.clear_partial()
+                login.call_sent = True
+                login.sent_at = time.monotonic()
+                self._set_status("connecting", f"logging in to {host}:{port} as {call}")
+            for line in lines:
+                self._last_line = line
+                self._line(line)
+
+
+def _asks_for_login(lines: list[str], partial: str) -> bool:
+    return any(LOGIN_PROMPT.search(x) for x in lines) or bool(LOGIN_PROMPT.search(partial))
+
+
+class LoginNotTakenError(Exception):
+    """The cluster did not take the callsign (silence or a new prompt)."""
 
 
 def _last_hour_ms(hour: int, now_ms: int) -> int:

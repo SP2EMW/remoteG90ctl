@@ -17,6 +17,12 @@ section 11:
 
 ### Fixed
 
+- The DX cluster shows "connected" only once the cluster has answered the
+  callsign (a welcome, a spot, its prompt); until then "logging in", and the
+  solar query is not sent. No answer within 30 s, or a new request for the
+  callsign, ends the attempt with that reason and it is tried again later.
+  Before, a node that took the callsign and then stayed silent looked
+  connected, and `sh/wwv` went to it as a callsign.
 - The DX cluster process says `bye` before it closes a logged-in session
   (another cluster set, the cluster turned off, the service stopped), so a
   node does not keep a dead session and refuse the next login with the same
