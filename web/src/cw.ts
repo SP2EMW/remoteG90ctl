@@ -308,6 +308,19 @@ export function lastCall(text: string): string | null {
   return calls === null ? null : calls[calls.length - 1];
 }
 
+// Text cut into plain parts and callsigns, in order (RTTY highlights them).
+export function splitCalls(text: string): (string | { call: string })[] {
+  const parts: (string | { call: string })[] = [];
+  let from = 0;
+  for (const match of text.matchAll(CALL)) {
+    if (match.index > from) parts.push(text.slice(from, match.index));
+    parts.push({ call: match[0] });
+    from = match.index + match[0].length;
+  }
+  if (from < text.length) parts.push(text.slice(from));
+  return parts;
+}
+
 export interface Skimmed {
   id: number;
   toneHz: number;
