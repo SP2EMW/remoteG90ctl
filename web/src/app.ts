@@ -95,7 +95,7 @@ import {
 } from "./propagation.js";
 import { countryOf, shortCountry } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
-import { CwSkimmer, type Skimmed } from "./cw.js";
+import { CwSkimmer, splitCalls, type Skimmed } from "./cw.js";
 import { makeFloating } from "./floating.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
@@ -4994,6 +4994,9 @@ class RttyReceiver {
   private running = false;
   private timer: number | undefined;
   private shown = 0; // characters in the text pane
+  // The received text still being written: its words are not finished, so
+  // callsigns are picked out only up to its last space.
+  private rxTail: Text | null = null;
 
   get receiving(): boolean {
     return this.running;
@@ -5046,6 +5049,7 @@ class RttyReceiver {
     el<HTMLButtonElement>("rtty-close").addEventListener("click", () => this.stop());
     el<HTMLButtonElement>("rtty-clear").addEventListener("click", () => {
       this.text.replaceChildren();
+      this.rxTail = null;
       this.shown = 0;
     });
     numberField(this.markInput, (hz) => this.setMark(hz));
@@ -5063,7 +5067,14 @@ class RttyReceiver {
       this.setMark(Math.abs(hz - dial) - RTTY_SHIFT_HZ / 2);
       return true;
     };
-    // A double click on a callsign in the received text puts it in the call field.
+    // A click on a highlighted callsign, or a double click on any word that
+    // looks like one, puts it in the call field.
+    this.text.addEventListener("click", (e) => {
+      const target = e.target;
+      if (target instanceof HTMLElement && target.classList.contains("rtty-callsign")) {
+        this.callInput.value = target.textContent ?? "";
+      }
+    });
     this.text.addEventListener("dblclick", () => {
       const word = (window.getSelection()?.toString() ?? "").trim().toUpperCase();
       if (/^[A-Z0-9/]{3,12}$/.test(word) && /\d/.test(word) && /[A-Z]/.test(word)) this.callInput.value = word;
@@ -5226,22 +5237,57 @@ class RttyReceiver {
     if (text === "") return;
     const atEnd = this.text.scrollTop + this.text.clientHeight >= this.text.scrollHeight - 4;
     const last = this.text.lastChild;
-    if (last !== null && (last instanceof HTMLElement ? sent && last.classList.contains("rtty-sent") : !sent)) {
-      last.textContent = (last.textContent ?? "") + text;
-    } else if (sent) {
-      const span = document.createElement("span");
-      span.className = "rtty-sent";
-      span.textContent = text;
-      this.text.append(span);
+    if (sent) {
+      this.finishRx();
+      if (last instanceof HTMLElement && last.classList.contains("rtty-sent")) {
+        last.textContent = (last.textContent ?? "") + text;
+      } else {
+        const span = document.createElement("span");
+        span.className = "rtty-sent";
+        span.textContent = text;
+        this.text.append(span);
+      }
     } else {
-      this.text.append(document.createTextNode(text));
+      if (this.rxTail === null || this.rxTail !== last) {
+        this.rxTail = document.createTextNode("");
+        this.text.append(this.rxTail);
+      }
+      this.rxTail.data += text;
+      const space = this.rxTail.data.search(/\s[^\s]*$/);
+      if (space >= 0) {
+        const done = this.rxTail.data.slice(0, space + 1);
+        this.rxTail.data = this.rxTail.data.slice(space + 1);
+        this.rxTail.before(...this.withCalls(done));
+      }
     }
     this.shown += text.length;
     while (this.shown > RTTY_TEXT_KEPT && this.text.firstChild !== null) {
+      if (this.text.firstChild === this.rxTail) this.rxTail = null;
       this.shown -= this.text.firstChild.textContent?.length ?? 0;
       this.text.firstChild.remove();
     }
     if (atEnd) this.text.scrollTop = this.text.scrollHeight; // follow, unless scrolled back
+  }
+
+  // The callsigns of received text highlighted (green, as in the CW window);
+  // a click puts one in the call field.
+  private withCalls(text: string): Node[] {
+    return splitCalls(text).map((part) => {
+      if (typeof part === "string") return document.createTextNode(part);
+      const span = document.createElement("span");
+      span.className = "rtty-callsign";
+      span.title = "Click: put this callsign in the call field";
+      span.textContent = part.call;
+      return span;
+    });
+  }
+
+  // The unfinished received word ends too (our own text follows it).
+  private finishRx(): void {
+    const tail = this.rxTail;
+    this.rxTail = null;
+    if (tail === null || tail.data === "") return;
+    tail.replaceWith(...this.withCalls(tail.data));
   }
 
   // ---- Macros
