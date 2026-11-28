@@ -5,6 +5,9 @@
 // wires them to the window and the waterfall. A spot has no mode of its own:
 // it is taken from a word in its comment (as web clusters do), else from the
 // FT8/FT4 calling frequencies, else from the IARU band plan segment it is in.
+// A word in another spot of the same station close by counts as one in its
+// own comment; in an all-mode segment without any of these the mode is not
+// known ("?", owner's decision 2026-11-28).
 export const SPOT_MODES = ["CW", "SSB", "FT8", "FT4", "RTTY", "SSTV", "DIGI"];
 // The bands a spot may be in (the G90's, as wide as any ITU region has them), kHz.
 export const SPOT_BANDS = [
@@ -39,11 +42,34 @@ function dialOf(khz, dials) {
     const hz = khz * 1000;
     return dials.find((dial) => hz >= dial && hz < dial + DIAL_SPAN_KHZ * 1000) ?? null;
 }
-export function spotMode(spot, segments, dials) {
-    const comment = spot.comment.toUpperCase();
+function wordMode(comment) {
+    const upper = comment.toUpperCase();
     for (const [word, mode] of MODE_WORDS)
-        if (word.test(comment))
+        if (word.test(upper))
             return mode;
+    return null;
+}
+// Another spot of the same station this close (kHz) lends its mode word.
+const HINT_SPAN_KHZ = 1;
+export function modeHints(spots) {
+    const hints = new Map();
+    for (let i = spots.length - 1; i >= 0; i--) {
+        const mode = wordMode(spots[i].comment);
+        if (mode === null)
+            continue;
+        const list = hints.get(spots[i].dx) ?? [];
+        list.push({ khz: spots[i].freq_khz, mode }); // newest first
+        hints.set(spots[i].dx, list);
+    }
+    return hints;
+}
+export function spotMode(spot, segments, dials, hints = new Map()) {
+    const named = wordMode(spot.comment);
+    if (named !== null)
+        return named;
+    const hint = hints.get(spot.dx)?.find((h) => Math.abs(h.khz - spot.freq_khz) <= HINT_SPAN_KHZ);
+    if (hint !== undefined)
+        return hint.mode;
     if (dialOf(spot.freq_khz, dials.FT8) !== null)
         return "FT8";
     if (dialOf(spot.freq_khz, dials.FT4) !== null)
@@ -54,7 +80,7 @@ export function spotMode(spot, segments, dials) {
         return "CW";
     if (segment?.kind === "narrow")
         return "DIGI";
-    return "SSB";
+    return "?";
 }
 // Where the radio goes for a spot (owner's decisions 2026-11-26). The DE-19
 // carries the radio's audio only in U-D and L-D, so every spot tunes one of
@@ -82,6 +108,7 @@ export function tuneFor(spot, mode, dials, rttyMarkHz) {
             // In L-D the tone is the dial minus the signal; in U-D the other way.
             return lower ? { hz: hz + CW_TONE_HZ, mode: "L-D" } : { hz: hz - CW_TONE_HZ, mode: "U-D" };
         case "SSB":
+        case "?": // as SSB: the same sideband, the signal on the dial
             return { hz, mode: lower ? "L-D" : "U-D" };
         case "FT8":
         case "FT4": {

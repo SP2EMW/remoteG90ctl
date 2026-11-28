@@ -13,7 +13,7 @@ import { CYCLE_MS, CycleCollector, cycleIndex, cycleDepth, cycleLabel, cycleNumb
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, columnTemplate, dragColumns, parseColumns } from "./columns.js";
 import { DEFAULT_MACROS, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
-import { SPOT_BANDS, SPOT_MODES, recentSpots, spotBand, spotMode, tuneFor, windowModeFor, } from "./cluster.js";
+import { SPOT_BANDS, SPOT_MODES, recentSpots, spotBand, spotMode, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
 import { addHeard, darkness, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, locatorCentre, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
 import { countryOf, shortCountry } from "./countries.js";
@@ -5846,20 +5846,26 @@ class ClusterWindow {
         this.statusText = s === null || typeof s !== "object" ? "" : `${String(s.state ?? "")}: ${String(s.message ?? "")}`;
         this.state.textContent = this.statusText;
     }
-    modeOf(spot) {
-        return spotMode(spot, this.view.planSegments, this.dials);
+    modeOf(spot, hints = modeHints(this.spots)) {
+        return spotMode(spot, this.view.planSegments, this.dials, hints);
     }
+    // A spot of unknown mode ("?") shows with CW or with SSB ticked.
     shown(spot, mode) {
         const band = spotBand(spot.freq_khz);
-        return band !== null && this.stored.bands.includes(band) && this.stored.modes.includes(mode);
+        if (band === null || !this.stored.bands.includes(band))
+            return false;
+        if (mode === "?")
+            return this.stored.modes.includes("CW") || this.stored.modes.includes("SSB");
+        return this.stored.modes.includes(mode);
     }
     render() {
         if (this.box.hidden)
             return;
         const rows = [];
+        const hints = modeHints(this.spots);
         for (let i = this.spots.length - 1; i >= 0 && rows.length < CLUSTER_ROWS; i--) {
             const spot = this.spots[i];
-            const mode = this.modeOf(spot);
+            const mode = this.modeOf(spot, hints);
             if (!this.shown(spot, mode))
                 continue;
             const tr = document.createElement("tr");
@@ -5884,14 +5890,15 @@ class ClusterWindow {
             this.view.setSpots([]);
             return;
         }
+        const hints = modeHints(this.spots);
         const marks = recentSpots(this.spots, Date.now(), SPOTS_ON_WATERFALL_MS)
-            .filter((spot) => this.shown(spot, this.modeOf(spot)))
+            .filter((spot) => this.shown(spot, this.modeOf(spot, hints)))
             .map((spot) => ({
             hz: Math.round(spot.freq_khz * 1000),
             text: spot.dx,
             title: [
                 `${spot.dx} — ${countryOf(spot.dx) ?? "country unknown"}`,
-                `${spot.freq_khz.toFixed(1)} kHz ${this.modeOf(spot)}, ${spot.utc} UTC, de ${spot.spotter}`,
+                `${spot.freq_khz.toFixed(1)} kHz ${this.modeOf(spot, hints)}, ${spot.utc} UTC, de ${spot.spotter}`,
                 spot.comment,
             ]
                 .filter((line) => line !== "")
@@ -5922,7 +5929,7 @@ class ClusterWindow {
             void this.sstv.open();
         // An SSB spot: the decoding window open closes, with its decoding (owner's
         // request 2026-11-27); a running band scan asks first ("go on": no tuning).
-        if (mode === "SSB" && !openingModeWindow("ssb"))
+        if ((mode === "SSB" || mode === "?") && !openingModeWindow("ssb"))
             return;
         const target = tuneFor(spot, mode, this.dials, this.rtty.markHz);
         // The frequency first: the radio reports the mode with the frequency it is

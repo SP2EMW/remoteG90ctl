@@ -559,6 +559,10 @@ sends is untrusted and is parsed, length-limited and shown as text. A spot
 carries no mode: it is taken from words in the comment (as web clusters do),
 then from the FT8/FT4 calling frequencies, then from the IARU band plan
 segment. Posting spots to the cluster is not part of this decision.
+(28.11.2026, maintainer's decision: a mode word in another spot of the same
+station within 1 kHz counts as one in the spot's own comment; in an all-mode
+segment with no such hint the mode is shown as "?", listed with CW or SSB
+ticked and tuned as SSB — in a CW contest CW stations fill those segments.)
 
 The Propagation window (27.11.2026) shows the solar figures (SFI, A, K) of
 the WWV and WCY reports the cluster sends by itself; nothing is asked for

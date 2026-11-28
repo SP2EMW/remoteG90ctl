@@ -63,10 +63,12 @@ import {
   SPOT_BANDS,
   SPOT_MODES,
   type Spot,
-  type SpotMode,
+  type SpotModeGuess,
+  type ModeHints,
   recentSpots,
   spotBand,
   spotMode,
+  modeHints,
   tuneFor,
   windowModeFor,
 } from "./cluster.js";
@@ -6089,21 +6091,25 @@ class ClusterWindow {
     this.state.textContent = this.statusText;
   }
 
-  private modeOf(spot: Spot): SpotMode {
-    return spotMode(spot, this.view.planSegments, this.dials);
+  private modeOf(spot: Spot, hints: ModeHints = modeHints(this.spots)): SpotModeGuess {
+    return spotMode(spot, this.view.planSegments, this.dials, hints);
   }
 
-  private shown(spot: Spot, mode: SpotMode): boolean {
+  // A spot of unknown mode ("?") shows with CW or with SSB ticked.
+  private shown(spot: Spot, mode: SpotModeGuess): boolean {
     const band = spotBand(spot.freq_khz);
-    return band !== null && this.stored.bands.includes(band) && this.stored.modes.includes(mode);
+    if (band === null || !this.stored.bands.includes(band)) return false;
+    if (mode === "?") return this.stored.modes.includes("CW") || this.stored.modes.includes("SSB");
+    return this.stored.modes.includes(mode);
   }
 
   private render(): void {
     if (this.box.hidden) return;
     const rows: HTMLTableRowElement[] = [];
+    const hints = modeHints(this.spots);
     for (let i = this.spots.length - 1; i >= 0 && rows.length < CLUSTER_ROWS; i--) {
       const spot = this.spots[i];
-      const mode = this.modeOf(spot);
+      const mode = this.modeOf(spot, hints);
       if (!this.shown(spot, mode)) continue;
       const tr = document.createElement("tr");
       // Text only (AGENTS.md section 10): nothing from the cluster becomes HTML.
@@ -6126,14 +6132,15 @@ class ClusterWindow {
       this.view.setSpots([]);
       return;
     }
+    const hints = modeHints(this.spots);
     const marks = recentSpots(this.spots, Date.now(), SPOTS_ON_WATERFALL_MS)
-      .filter((spot) => this.shown(spot, this.modeOf(spot)))
+      .filter((spot) => this.shown(spot, this.modeOf(spot, hints)))
       .map((spot) => ({
         hz: Math.round(spot.freq_khz * 1000),
         text: spot.dx,
         title: [
           `${spot.dx} — ${countryOf(spot.dx) ?? "country unknown"}`,
-          `${spot.freq_khz.toFixed(1)} kHz ${this.modeOf(spot)}, ${spot.utc} UTC, de ${spot.spotter}`,
+          `${spot.freq_khz.toFixed(1)} kHz ${this.modeOf(spot, hints)}, ${spot.utc} UTC, de ${spot.spotter}`,
           spot.comment,
         ]
           .filter((line) => line !== "")
@@ -6161,7 +6168,7 @@ class ClusterWindow {
     if (mode === "SSTV") void this.sstv.open();
     // An SSB spot: the decoding window open closes, with its decoding (owner's
     // request 2026-11-27); a running band scan asks first ("go on": no tuning).
-    if (mode === "SSB" && !openingModeWindow("ssb")) return;
+    if ((mode === "SSB" || mode === "?") && !openingModeWindow("ssb")) return;
     const target = tuneFor(spot, mode, this.dials, this.rtty.markHz);
     // The frequency first: the radio reports the mode with the frequency it is
     // on, and a mode sent first was remembered for the band left behind.

@@ -17,6 +17,12 @@ section 11:
 
 ### Added
 
+- DX cluster spots tell their mode better (owner's decision 2026-11-28): a
+  mode word in another spot of the same station within 1 kHz counts (e.g.
+  "CW 28 WPM" from a skimmer); a spot in an all-mode segment with nothing to
+  tell CW from SSB shows "?" instead of "SSB", appears with CW or SSB ticked
+  and tunes as SSB. In the CQ WW CW contest the CW stations around 7055 kHz
+  were all shown as SSB.
 - The RTTY window highlights callsigns in the received text in green, as the
   CW window does; a click on one puts it in the call field (owner's request
   2026-11-28).
