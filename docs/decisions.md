@@ -574,6 +574,14 @@ a node that does not know a command is not asked again sooner than an hour
 later. **Why:** a cluster may broadcast WWV or WCY rarely or not at all, and
 the window should show current figures when it is opened.
 
+Changed 28.11.2026 (maintainer's decision): before it closes a logged-in
+session (the cluster changed or turned off, the service stopped), the cluster
+process sends the fixed command `bye`. **Why:** a node kept a dead session
+after the connection had dropped and refused every new login with the same
+callsign ("Existing session preserved"); ending the session properly lets the
+node close it at once. The command is fixed in the process's code and carries
+no text from any user.
+
 ## D62. Reading CW in the browser (a skimmer)
 
 The page finds CW tones in the U-D/L-D passband and decodes up to 8 signals
