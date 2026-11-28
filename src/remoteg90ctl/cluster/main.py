@@ -58,6 +58,10 @@ RETRY_DELAYS_S = (5.0, 10.0, 30.0, 60.0, 120.0, 300.0)
 # (AGENTS.md section 10, D63); the time of the last query survives a restart.
 SOLAR_QUERY_EVERY_S = 3600.0
 SOLAR_QUERY = b"sh/wwv\r\nsh/wcy\r\n"  # fixed: no text from anyone
+# Ends a logged-in session, so the node does not keep a dead one and refuse
+# the next login with the same callsign (D63). Fixed: no text from anyone.
+BYE = b"bye\r\n"
+BYE_WAIT_S = 1.0
 QUERY_FILE = "last-solar-query"
 LAST_LINE_SHOWN = 120  # characters of the cluster's last line in the status
 STABLE_SESSION_S = 60.0  # a session this long resets the retry delays
@@ -92,12 +96,14 @@ class ClusterProcess:
         self._link: asyncio.Task[None] | None = None
         self._status: dict[str, Any] = {"state": "off", "message": "no cluster set"}
 
-    def close(self) -> None:
+    async def stop(self) -> None:
         """Drop the server's connection and the cluster's: closing the listening
-        socket waits for its connections (Python 3.12), so they go first."""
-        if self._link is not None:
-            self._link.cancel()
-            self._link = None
+        socket waits for its connections (Python 3.12), so they go first. The
+        cluster's session gets a moment to say bye."""
+        link, self._link = self._link, None
+        if link is not None:
+            link.cancel()
+            await asyncio.wait({link}, timeout=BYE_WAIT_S + 1.0)
         if self._client is not None:
             self._client.close()
             self._client = None
@@ -316,10 +322,11 @@ class ClusterProcess:
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(host, port), self._connect_timeout_s
         )
+        logged_in = False
+        closed_by_cluster = False
         try:
             text = TelnetText()
             connected_at = time.monotonic()
-            logged_in = False
             logger.info("cluster_connected", extra=kv(host=host, port=port))
             while True:
                 wait = self._idle_timeout_s
@@ -332,6 +339,7 @@ class ClusterProcess:
                         raise
                     data = None
                 if data == b"":
+                    closed_by_cluster = True
                     return
                 lines = text.feed(data) if data else []
                 if not logged_in and (
@@ -340,7 +348,7 @@ class ClusterProcess:
                     or LOGIN_PROMPT.search(text.partial)
                 ):
                     # The callsign at login; besides it only the fixed solar
-                    # query, at most hourly (D63).
+                    # query, at most hourly, and the fixed bye (D63).
                     writer.write(call.encode("ascii") + b"\r\n")
                     await writer.drain()
                     text.clear_partial()
@@ -353,6 +361,11 @@ class ClusterProcess:
         finally:
             if self._telnet is writer:
                 self._telnet = None
+            if logged_in and not closed_by_cluster:
+                with contextlib.suppress(OSError, TimeoutError):
+                    writer.write(BYE)
+                    await asyncio.wait_for(writer.drain(), BYE_WAIT_S)
+                logger.info("cluster_bye", extra=kv(host=host, port=port))
             writer.close()
             with contextlib.suppress(OSError):
                 await writer.wait_closed()
@@ -394,7 +407,7 @@ async def _run(sock: socket.socket, state_dir: Path | None) -> None:
     serving = asyncio.create_task(process.serve(sock))
     await stop.wait()
     logger.info("cluster_process_stopping")
-    process.close()
+    await process.stop()
     serving.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await serving
