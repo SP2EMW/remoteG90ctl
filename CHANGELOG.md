@@ -15,22 +15,11 @@ section 11:
 
 ## [Unreleased]
 
-### Fixed
-
-- The DX cluster shows "connected" only once the cluster has answered the
-  callsign (a welcome, a spot, its prompt); until then "logging in", and the
-  solar query is not sent. No answer within 30 s, or a new request for the
-  callsign, ends the attempt with that reason and it is tried again later.
-  Before, a node that took the callsign and then stayed silent looked
-  connected, and `sh/wwv` went to it as a callsign.
-- The DX cluster process says `bye` before it closes a logged-in session
-  (another cluster set, the cluster turned off, the service stopped), so a
-  node does not keep a dead session and refuse the next login with the same
-  callsign ("Existing session preserved"). A session the cluster closed gets
-  nothing more (D63).
-
 ### Added
 
+- The RTTY window highlights callsigns in the received text in green, as the
+  CW window does; a click on one puts it in the call field (owner's request
+  2026-11-28).
 - The band estimate uses more of the reports (owner's request 2026-11-28, as
   close to reality as a rough estimate can be): A 20+ and 30+ lower the MUF
   as K 4 and 5+ do (the ionosphere recovers more slowly than K); solar
@@ -195,6 +184,17 @@ section 11:
 
 ### Fixed
 
+- The DX cluster shows "connected" only once the cluster has answered the
+  callsign (a welcome, a spot, its prompt); until then "logging in", and the
+  solar query is not sent. No answer within 30 s, or a new request for the
+  callsign, ends the attempt with that reason and it is tried again later.
+  Before, a node that took the callsign and then stayed silent looked
+  connected, and `sh/wwv` went to it as a callsign.
+- The DX cluster process says `bye` before it closes a logged-in session
+  (another cluster set, the cluster turned off, the service stopped), so a
+  node does not keep a dead session and refuse the next login with the same
+  callsign ("Existing session preserved"). A session the cluster closed gets
+  nothing more (D63).
 - DX cluster: when the cluster closes the connection, its last line (e.g. why
   it refused the login) is in the log and the window's status, shortened and
   as text; after a session that lasted, the retry delays start over; the

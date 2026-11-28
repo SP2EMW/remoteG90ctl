@@ -304,6 +304,20 @@ export function lastCall(text) {
     const calls = text.match(CALL);
     return calls === null ? null : calls[calls.length - 1];
 }
+// Text cut into plain parts and callsigns, in order (RTTY highlights them).
+export function splitCalls(text) {
+    const parts = [];
+    let from = 0;
+    for (const match of text.matchAll(CALL)) {
+        if (match.index > from)
+            parts.push(text.slice(from, match.index));
+        parts.push({ call: match[0] });
+        from = match.index + match[0].length;
+    }
+    if (from < text.length)
+        parts.push(text.slice(from));
+    return parts;
+}
 const FFT_SIZE = 2048; // at WORK_RATE: about 4 Hz a bin, 0.26 s
 const SCAN_EVERY = 4000; // samples at WORK_RATE between looks for signals (0.5 s)
 const FIND_DB = 10; // a tone this far above the noise floor is a signal

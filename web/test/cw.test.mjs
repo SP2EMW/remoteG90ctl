@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { CwChannel, CwSkimmer, MAX_CHANNELS, lastCall, wpm } from "../../src/remoteg90ctl/server/static/cw.js";
+import { CwChannel, CwSkimmer, MAX_CHANNELS, lastCall, splitCalls, wpm } from "../../src/remoteg90ctl/server/static/cw.js";
 
 const RATE = 48000;
 const CODES = {
@@ -179,4 +179,16 @@ test("callsigns are picked out of the text", () => {
   assert.equal(lastCall("UR 599 TU"), null);
   assert.equal(lastCall("DL1XYZ DE OK1ABC/P"), "OK1ABC/P");
   assert.equal(Math.round(wpm(60)), 20);
+});
+
+test("text is cut into plain parts and callsigns", () => {
+  assert.deepEqual(splitCalls("CQ DE SP2EMW SP2EMW K\n"), [
+    "CQ DE ",
+    { call: "SP2EMW" },
+    " ",
+    { call: "SP2EMW" },
+    " K\n",
+  ]);
+  assert.deepEqual(splitCalls("UR 599 TU "), ["UR 599 TU "]);
+  assert.deepEqual(splitCalls("OK1ABC/P"), [{ call: "OK1ABC/P" }]);
 });
