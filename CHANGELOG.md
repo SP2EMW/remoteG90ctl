@@ -15,6 +15,14 @@ section 11:
 
 ## [Unreleased]
 
+### Fixed
+
+- The DX cluster process says `bye` before it closes a logged-in session
+  (another cluster set, the cluster turned off, the service stopped), so a
+  node does not keep a dead session and refuse the next login with the same
+  callsign ("Existing session preserved"). A session the cluster closed gets
+  nothing more (D63).
+
 ### Added
 
 - The band estimate uses more of the reports (owner's request 2026-11-28, as

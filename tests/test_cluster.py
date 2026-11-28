@@ -242,10 +242,10 @@ async def running_process(tmp_path: Path, **kwargs: Any) -> AsyncIterator[Proces
         yield client
     finally:
         writer.close()
+        await process.stop()
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
-        process.configure(None)
 
 
 async def test_the_process_logs_in_with_the_callsign_only_and_passes_whole_spots(
@@ -331,6 +331,51 @@ async def test_a_lost_cluster_is_connected_to_again_and_none_disconnects(tmp_pat
         await cluster.stop()
 
 
+async def test_a_session_ends_with_bye_but_not_one_the_cluster_closed(tmp_path: Path) -> None:
+    cluster = FakeCluster(b"login: ")
+    port = await cluster.start()
+    other = FakeCluster(b"login: ")
+    other_port = await other.start()
+    try:
+        async with running_process(tmp_path) as client:
+            configure = {"v": 1, "type": "configure", "host": "127.0.0.1", "call": "SP2EMW"}
+            client.send({**configure, "port": port})
+            await client.next("status", state="connected")
+            # Another cluster set: the old session says bye.
+            client.send({**configure, "port": other_port})
+            await async_wait_for(lambda: bytes(cluster.received) == b"SP2EMW\r\nbye\r\n")
+            await client.next(
+                "status", state="connected", message=f"127.0.0.1:{other_port} as SP2EMW"
+            )
+            # The cluster closes the session: nothing more is sent.
+            other.drop()
+            await client.next("status", state="retrying")
+            await client.next("status", state="connected")
+            assert bytes(other.received) == b"SP2EMW\r\nSP2EMW\r\n"
+            # Turned off: bye.
+            client.send({"v": 1, "type": "configure", "host": None})
+            await client.next("status", state="off")
+            await async_wait_for(lambda: bytes(other.received).endswith(b"SP2EMW\r\nbye\r\n"))
+        assert bytes(other.received) == b"SP2EMW\r\nSP2EMW\r\nbye\r\n"
+    finally:
+        await cluster.stop()
+        await other.stop()
+
+
+async def test_stopping_the_process_ends_the_session_with_bye(tmp_path: Path) -> None:
+    cluster = FakeCluster(b"login: ")
+    port = await cluster.start()
+    try:
+        async with running_process(tmp_path) as client:
+            client.send(
+                {"v": 1, "type": "configure", "host": "127.0.0.1", "port": port, "call": "SP2EMW"}
+            )
+            await client.next("status", state="connected")
+        await async_wait_for(lambda: bytes(cluster.received) == b"SP2EMW\r\nbye\r\n")
+    finally:
+        await cluster.stop()
+
+
 def test_rows_of_the_solar_tables_are_read() -> None:
     row = parse_solar_row("28-Nov-2026   18    87   8   1 No Storms -> No Storms        <VE7CC>")
     assert row is not None
@@ -401,6 +446,7 @@ async def test_the_solar_query_goes_at_most_hourly_also_across_restarts(tmp_path
             assert (solar["sfi"], solar["report_ms"]) == (87, 1_795_888_800_000)
             assert bytes(cluster.received) == b"SP2EMW\r\nsh/wwv\r\nsh/wcy\r\n"
         # A restart: the time of the last query is read back.
+        await async_wait_for(lambda: bytes(cluster.received).endswith(b"bye\r\n"))
         cluster.received.clear()
         async with running_process(
             tmp_path, state_dir=state, clock=lambda: now[0], login_wait_s=0.1
@@ -471,7 +517,7 @@ async def test_the_process_stops_with_the_server_still_connected(tmp_path: Path)
     task = asyncio.create_task(process.serve(_listening_socket(path)))
     reader, writer = await asyncio.open_unix_connection(str(path))
     await reader.readline()  # the first status
-    process.close()
+    await process.stop()
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await asyncio.wait_for(task, 2)
