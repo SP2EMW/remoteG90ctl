@@ -31,6 +31,12 @@ section 11:
 
 ### Added
 
+- DX cluster spots tell their mode better (owner's decision 2026-11-28): a
+  mode word in another spot of the same station within 1 kHz counts (e.g.
+  "CW 28 WPM" from a skimmer); a spot in an all-mode segment with nothing to
+  tell CW from SSB shows "?" instead of "SSB", appears with CW or SSB ticked
+  and tunes as SSB. In the CQ WW CW contest the CW stations around 7055 kHz
+  were all shown as SSB.
 - The band estimate uses more of the reports (owner's request 2026-11-28, as
   close to reality as a rough estimate can be): A 20+ and 30+ lower the MUF
   as K 4 and 5+ do (the ionosphere recovers more slowly than K); solar

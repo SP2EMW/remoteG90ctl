@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { recentSpots, spotBand, spotMode, tuneFor, windowModeFor } from "../../src/remoteg90ctl/server/static/cluster.js";
+import { modeHints, recentSpots, spotBand, spotMode, tuneFor, windowModeFor } from "../../src/remoteg90ctl/server/static/cluster.js";
 
 const DIALS = { FT8: [7_074_000, 14_074_000], FT4: [7_047_500, 14_080_000] };
 // A piece of the IARU Region 1 plan (as the server sends it).
@@ -41,7 +41,7 @@ test("the mode from a word in the comment first", () => {
   assert.equal(spotMode(spot(14230, "CQ SSTV NA"), PLAN, DIALS), "SSTV"); // its own filter (owner's request 2026-11-26)
   assert.equal(spotMode(spot(14070.15, "PSK31"), PLAN, DIALS), "DIGI");
   assert.equal(spotMode(spot(14025, "usb"), PLAN, DIALS), "SSB");
-  assert.equal(spotMode(spot(14200, "CWOPS member"), PLAN, DIALS), "SSB"); // a word, not a part of one
+  assert.equal(spotMode(spot(14200, "CWOPS member"), PLAN, DIALS), "?"); // a word, not a part of one
 });
 
 test("then the FT8/FT4 calling frequencies, then the band plan", () => {
@@ -50,8 +50,26 @@ test("then the FT8/FT4 calling frequencies, then the band plan", () => {
   assert.equal(spotMode(spot(14023), PLAN, DIALS), "CW");
   assert.equal(spotMode(spot(14100), PLAN, DIALS), "CW"); // beacons
   assert.equal(spotMode(spot(14090), PLAN, DIALS), "DIGI");
-  assert.equal(spotMode(spot(14205), PLAN, DIALS), "SSB");
-  assert.equal(spotMode(spot(14023), null, DIALS), "SSB"); // no plan (no region)
+  // An all-mode segment tells CW from SSB no more (owner's decision 2026-11-28).
+  assert.equal(spotMode(spot(14205), PLAN, DIALS), "?");
+  assert.equal(spotMode(spot(14023), null, DIALS), "?"); // no plan (no region)
+});
+
+test("a mode word in another spot of the same station close by counts", () => {
+  const spots = [
+    spot(14205.3, "CW 22 dB 28 WPM", { dx: "YU1Q" }),
+    spot(14150, "SSB", { dx: "YU1Q" }),
+    spot(14210, "RTTY", { dx: "EF6T" }),
+  ];
+  const hints = modeHints(spots);
+  assert.equal(spotMode(spot(14205.8, "", { dx: "YU1Q" }), PLAN, DIALS, hints), "CW");
+  assert.equal(spotMode(spot(14150.5, "", { dx: "YU1Q" }), PLAN, DIALS, hints), "SSB");
+  assert.equal(spotMode(spot(14207, "", { dx: "YU1Q" }), PLAN, DIALS, hints), "?"); // too far
+  assert.equal(spotMode(spot(14205.5, "", { dx: "EF6T" }), PLAN, DIALS, hints), "?"); // another station
+  assert.equal(spotMode(spot(14205.5, "usb", { dx: "YU1Q" }), PLAN, DIALS, hints), "SSB"); // its own word first
+  // The newest word wins.
+  const later = modeHints([...spots, spot(14205.4, "SSB", { dx: "YU1Q" })]);
+  assert.equal(spotMode(spot(14205.8, "", { dx: "YU1Q" }), PLAN, DIALS, later), "SSB");
 });
 
 test("where the radio goes for each mode", () => {
@@ -61,6 +79,7 @@ test("where the radio goes for each mode", () => {
   assert.deepEqual(tuneFor(spot(7023.5), "CW", DIALS, 458), { hz: 7_024_200, mode: "L-D" });
   assert.deepEqual(tuneFor(spot(7150), "SSB", DIALS, 458), { hz: 7_150_000, mode: "L-D" });
   assert.deepEqual(tuneFor(spot(14205), "SSB", DIALS, 458), { hz: 14_205_000, mode: "U-D" });
+  assert.deepEqual(tuneFor(spot(7055), "?", DIALS, 458), { hz: 7_055_000, mode: "L-D" }); // as SSB
   assert.deepEqual(tuneFor(spot(14075.6), "FT8", DIALS, 458), { hz: 14_074_000, mode: "U-D" });
   assert.deepEqual(tuneFor(spot(7049.1), "FT4", DIALS, 458), { hz: 7_047_500, mode: "U-D" });
   // An FT8 spot elsewhere in the band: still the band's calling frequency.
