@@ -21,6 +21,12 @@ section 11:
   the DX cluster, the Propagation window and the FT8 band scan, and no longer
   says FT8/FT4 are the only digital modes; the installation guide names the
   third service, `remoteg90ctl-cluster`.
+- Propagation window, the band estimate: the daylight of the path is the
+  average of the eight directions around the station, not the lightest one,
+  so after sunset in winter the high bands close as an FT8 scan hears them
+  (before, a point 1500 km west kept a full day's MUF for two hours); solar
+  activity (act, eru, maj) lowers the bands only while the Sun is up at the
+  station.
 
 ## [0.10.0rc1] — 2026-11-29
 
