@@ -100,6 +100,25 @@ def test_calls_with_digits_in_the_2nd_and_3rd_place_are_standard(message: str) -
     assert decoded.message == message
 
 
+@pytest.mark.parametrize(
+    "message",
+    ["CQ DX SP1ABC JO82", "CQ JA SP1ABC JO82", "CQ POTA SP1ABC JO82", "CQ 123 SP1ABC JO82"],
+)
+def test_a_directed_cq_goes_whole(message: str) -> None:
+    """The page's "CQ to" field (owner's request 2026-11-29): 1-4 letters or 3 digits."""
+    signal = make_signal("FT8", message, 1500, -10, CYCLE)
+    period = np.zeros(ft8lib.FT8.NMAX)
+    audio = signal.pcm[::4] / 32768
+    period[6000 : 6000 + len(audio)] = audio
+    (decoded,) = ft8lib.decode_ft8(period)
+    assert decoded.message == message
+
+
+def test_a_directed_cq_too_long_is_refused() -> None:
+    with pytest.raises(Ft8Error, match="cannot be sent"):
+        make_signal("FT8", "CQ ABCDE SP1ABC JO82", 1500, -10, CYCLE)
+
+
 @pytest.mark.parametrize("message", ["SX200H SP1ABC JO82", "F4ELU/QRP SP1ABC JO82"])
 def test_a_nonstandard_call_in_full_is_refused(message: str) -> None:
     with pytest.raises(Ft8Error, match="cannot be sent"):

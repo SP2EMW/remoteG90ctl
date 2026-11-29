@@ -17,6 +17,11 @@ section 11:
 
 ### Added
 
+- FT8/FT4: a "CQ to" field next to CQ for a directed call, e.g. DX, JA, VK,
+  NA, POTA or 3 digits: CQ then sends "CQ DX SP2EMW JO93"; empty, a plain CQ
+  as before (owner's request 2026-11-29). Anything else, or a nonstandard own
+  call (no room for it), is refused with a message and nothing is sent. The
+  lease, limits, operator watchdog and checks are unchanged.
 - An FT8 band scan that ends before its last band says why, after its
   results ("stopped: no receive audio for 10 s, on 20m", PTT, the PTT keys,
   a frequency or setting changed, another decoding window, Stop scan, the

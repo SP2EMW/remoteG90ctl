@@ -9,7 +9,7 @@
 // redrawn) and SDR++ (zoom as a window of the band, max of merged bins), see
 // docs/third-party.md. No code is copied.
 import { FRAME_AUDIO, RxAudio, TxAudio } from "./audio.js";
-import { CYCLE_MS, CycleCollector, cycleIndex, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, Sequencer, sender, gridOf, SIGNAL_WIDTH_HZ, viewRange, } from "./ft8.js";
+import { CYCLE_MS, CycleCollector, cycleIndex, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, columnTemplate, dragColumns, parseColumns } from "./columns.js";
 import { DEFAULT_MACROS, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
@@ -3958,11 +3958,12 @@ class DigitalReceiver {
         this.clockWarning = el("ft8-clock");
         this.cycleNow = el("ft8-cycle-now");
         this.rows = el("ft8-rows");
-        this.stored = { mode: "FT8", band: "20m", depth: 3, tone: 1500, level: -10, parity: 0, onlyCq: false };
+        this.stored = { mode: "FT8", band: "20m", depth: 3, tone: 1500, level: -10, parity: 0, onlyCq: false, cqTo: "" };
         // Transmission (stage 7).
         this.toneInput = el("ft8-tone");
         this.levelInput = el("ft8-level");
         this.parityInput = el("ft8-parity");
+        this.cqToInput = el("ft8-cq-to");
         this.enableButton = el("ft8-enable");
         this.cqButton = el("ft8-cq");
         this.next = el("ft8-next");
@@ -4008,6 +4009,7 @@ class DigitalReceiver {
         catch {
             // keep the defaults
         }
+        this.stored.cqTo = cqTarget(typeof this.stored.cqTo === "string" ? this.stored.cqTo : "") ?? "";
         this.modeSelect.value = this.stored.mode;
         this.depthSelect.value = String(this.stored.depth);
         this.fillBands();
@@ -4346,11 +4348,31 @@ class DigitalReceiver {
         for (const kind of ["pointerdown", "keydown"]) {
             document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
         }
+        this.cqToInput.value = this.stored.cqTo;
+        this.cqToInput.addEventListener("change", () => {
+            const to = cqTarget(this.cqToInput.value);
+            if (to === null) {
+                errorBox.show("FT8/FT4: after CQ only 1-4 letters or 3 digits fit (DX, JA, NA, 123); left empty: a plain CQ");
+                return;
+            }
+            this.cqToInput.value = to;
+            this.stored.cqTo = to;
+            this.changed();
+        });
         this.cqButton.addEventListener("click", () => {
+            const to = cqTarget(this.cqToInput.value);
+            if (to === null) {
+                errorBox.show("FT8/FT4: after CQ only 1-4 letters or 3 digits fit (DX, JA, NA, 123); nothing sent");
+                return;
+            }
+            if (to !== "" && !standardCall(this.mycall)) {
+                errorBox.show(`FT8/FT4: ${this.mycall} is not a standard call, so a CQ ${to} does not fit one message; nothing sent`);
+                return;
+            }
             const sequencer = this.newSequencer();
             if (sequencer === null || !this.enableTx())
                 return;
-            sequencer.callCq(this.stored.parity);
+            sequencer.callCq(this.stored.parity, to);
             this.showNext();
         });
         this.enableButton.addEventListener("click", () => {
