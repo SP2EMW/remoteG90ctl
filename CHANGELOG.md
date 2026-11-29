@@ -15,6 +15,15 @@ section 11:
 
 ## [Unreleased]
 
+## [0.10.0rc1] — 2026-11-29
+
+A release candidate with new receive and operating features: RTTY
+transmission, reading CW (a skimmer), SSTV pictures, DX cluster spots in a
+window and over the waterfall, and a Propagation window (solar figures, grey
+line map, band conditions, an FT8 band scan). FT8/FT4 can call a directed CQ.
+The page's layout is kept per browser. Not yet checked with the hardware
+checklist on the radio.
+
 ### Added
 
 - FT8/FT4: a "CQ to" field next to CQ for a directed call, e.g. DX, JA, VK,
