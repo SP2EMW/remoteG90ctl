@@ -27,9 +27,9 @@ section 11:
   (before, a point 1500 km west kept a full day's MUF for two hours); solar
   activity (act, eru, maj) lowers the bands only while the Sun is up at the
   station.
-- Propagation window: the band estimate is worked out when the window opens
-  and then every 30 minutes (before: every minute); the cluster and FT8 scan
-  rows still follow the spots and the scan.
+- Propagation window: the band estimate is worked out when the window opens,
+  when a new solar report comes in, and every 30 minutes (before: every
+  minute); the cluster and FT8 scan rows still follow the spots and the scan.
 
 ### Fixed
 

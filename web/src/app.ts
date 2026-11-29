@@ -6338,8 +6338,9 @@ const MAP_WIDTH = 720; // the map's own pixels (equirectangular, 2 per degree)
 const MAP_HEIGHT = 360;
 const NIGHT_GRID = 4; // one darkness value per 4 x 4 map pixels, smoothed when drawn
 const MAP_REDRAW_MS = 60_000;
-// The band estimate is worked out when the window opens and then every 30 min
-// (owner's request 2026-11-29); the other rows follow the spots and the scan.
+// The band estimate is worked out when the window opens, when a solar report
+// comes in, and every 30 min (owner's requests 2026-11-29); the other rows
+// follow the spots and the scan.
 const ESTIMATE_EVERY_MS = 30 * 60_000;
 
 // The FT8 band scan (D64 point 9; owner's decisions 2026-11-27): started only by
@@ -6698,7 +6699,14 @@ class PropagationWindow {
     this.map.height = MAP_HEIGHT;
     this.openButton.addEventListener("click", () => this.setOpen(this.box.hidden));
     el<HTMLButtonElement>("propagation-close").addEventListener("click", () => this.setOpen(false));
-    cluster.onSolar = () => this.showSolar();
+    // A new solar report (or the first one after subscribing) is worked into
+    // the estimate at once (owner's decision 2026-11-29).
+    cluster.onSolar = () => {
+      this.showSolar();
+      if (this.box.hidden) return;
+      this.estimate();
+      this.showBands();
+    };
     // The FT8 band scan: the bands in a dialog, then Start (D64 point 9).
     this.scanButton.addEventListener("click", () => {
       if (scan.running) {
