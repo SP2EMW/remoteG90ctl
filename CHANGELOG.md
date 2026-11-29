@@ -168,6 +168,11 @@ section 11:
 
 ### Changed
 
+- The page's layout (the place and size of the floating windows, the
+  waterfall's height, the column widths) is kept in the browser, not on the
+  account, so a phone and a computer each keep their own (owner's request
+  2026-11-29); a browser without one starts from the layout the account had.
+  The settings inside the windows stay on the account.
 - The RTTY, CW and SSTV windows set the mode usual on the band and keep it on
   every band change while they are open: RTTY L-D on every band, CW and SSTV
   L-D below 10 MHz and U-D above. That mode is not remembered for the band;
