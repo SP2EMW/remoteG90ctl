@@ -22,6 +22,11 @@ section 11:
   as before (owner's request 2026-11-29). Anything else, or a nonstandard own
   call (no room for it), is refused with a message and nothing is sent. The
   lease, limits, operator watchdog and checks are unchanged.
+- An FT8 band scan that ends before its last band says why, after its
+  results ("stopped: no receive audio for 10 s, on 20m", PTT, the PTT keys,
+  a frequency or setting changed, another decoding window, Stop scan, the
+  window closed), also in the browser's console (owner's report 2026-11-29: a
+  scan ended after its first band without a word).
 - The SSTV window has a list of the frequencies where SSTV is usual (80 m
   3730-3740 EU / 3845 NA, 40 m 7035-7045 narrow / 7165 EU / 7171 NA, 30 m
   10132, 20 m 14230 / 14233 / 14240, 17 m 18117 / 18160, 15 m 21337 / 21340,
