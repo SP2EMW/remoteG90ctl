@@ -125,6 +125,12 @@ processing and the transmit chain.*
 *FT8 on 80 m: decodes over the spectrum and in the list, a QSO in progress —
 the red bar shows the radio transmitting.*
 
+![40 m in L-D: spot calls over the spectrum, the DX cluster window with spots filtered by band and mode, and the Propagation window with SFI, A and K, the band table and a grey-line map of the stations heard by the FT8 band scan](docs/assets/screenshots/cluster-propagation.png)
+
+*The DX cluster and Propagation windows on 40 m: spots over the spectrum and
+in the list, solar data from the cluster, the band table, and the stations
+heard by the last FT8 band scan on the grey-line map.*
+
 ## What it can't do (yet, or ever)
 
 Some limits come from the G90 itself and what it exposes over CI-V, some from

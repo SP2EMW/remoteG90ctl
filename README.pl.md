@@ -128,6 +128,12 @@ nadawania.*
 *FT8 na 80 m: dekody na widmie i na liście, trwająca łączność — czerwony pasek
 pokazuje, że radio nadaje.*
 
+![40 m w L-D: znaki ze spotów na widmie, okno DX cluster ze spotami filtrowanymi według pasma i emisji oraz okno Propagation z SFI, A i K, tabelą pasm i mapą szarej linii ze stacjami usłyszanymi w przeglądzie pasm FT8](docs/assets/screenshots/cluster-propagation.png)
+
+*Okna DX cluster i Propagation na 40 m: spoty na widmie i na liście, dane
+słoneczne z klastra, tabela pasm i stacje usłyszane w ostatnim przeglądzie
+pasm FT8 na mapie szarej linii.*
+
 ## Czego nie potrafi (jeszcze albo wcale)
 
 Część ograniczeń wynika z samego G90 i tego, co udostępnia przez CI-V, część
