@@ -5739,17 +5739,27 @@ const SSTV_KEPT = 12; // pictures in the list
 // Where SSTV is usual (commonly published activity frequencies, not a band
 // plan), Hz; picking one tunes the radio, any other frequency decodes too
 // (owner's request 2026-11-29).
+// [Hz, shown]: a range is tuned at its start (owner's list and choices,
+// 2026-11-29).
 const SSTV_FREQUENCIES: readonly (readonly [number, string])[] = [
-  [3_730_000, "80m EU"],
-  [3_845_000, "80m NA"],
-  [7_165_000, "40m EU"],
-  [7_171_000, "40m NA"],
-  [14_230_000, "20m"],
-  [14_233_000, "20m"],
-  [18_160_000, "17m"],
-  [21_340_000, "15m"],
-  [24_975_000, "12m"],
-  [28_680_000, "10m"],
+  [3_730_000, "3730–3740 kHz 80m EU"],
+  [3_845_000, "3845 kHz 80m NA"],
+  [7_035_000, "7035–7045 kHz 40m narrow"],
+  [7_165_000, "7165 kHz 40m EU"],
+  [7_171_000, "7171 kHz 40m NA"],
+  [10_132_000, "10132 kHz 30m narrow"],
+  [14_230_000, "14230 kHz 20m main"],
+  [14_233_000, "14233 kHz 20m digital, NA"],
+  [14_240_000, "14240 kHz 20m EU"],
+  [18_117_000, "18117 kHz 17m"],
+  [18_160_000, "18160 kHz 17m"],
+  [21_337_000, "21337 kHz 15m digital"],
+  [21_340_000, "21340 kHz 15m EU"],
+  [24_927_000, "24927 kHz 12m"],
+  [24_940_000, "24940 kHz 12m"],
+  [24_975_000, "24975 kHz 12m"],
+  [28_677_000, "28677 kHz 10m EU"],
+  [28_680_000, "28680 kHz 10m main"],
 ];
 
 interface SstvShown {
@@ -5788,10 +5798,10 @@ class SstvWindow {
     this.openButton.addEventListener("click", () => void this.start());
     el<HTMLButtonElement>("sstv-close").addEventListener("click", () => this.stop());
     el<HTMLButtonElement>("sstv-save").addEventListener("click", () => this.save());
-    for (const [hz, band] of SSTV_FREQUENCIES) {
+    for (const [hz, shown] of SSTV_FREQUENCIES) {
       const option = document.createElement("option");
       option.value = String(hz);
-      option.textContent = `${(hz / 1000).toFixed(0)} kHz ${band}`;
+      option.textContent = shown;
       this.freqSelect.append(option);
     }
     this.freqSelect.addEventListener("change", () => {

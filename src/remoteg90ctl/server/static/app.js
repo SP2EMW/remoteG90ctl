@@ -5514,17 +5514,27 @@ const SSTV_KEPT = 12; // pictures in the list
 // Where SSTV is usual (commonly published activity frequencies, not a band
 // plan), Hz; picking one tunes the radio, any other frequency decodes too
 // (owner's request 2026-11-29).
+// [Hz, shown]: a range is tuned at its start (owner's list and choices,
+// 2026-11-29).
 const SSTV_FREQUENCIES = [
-    [3730000, "80m EU"],
-    [3845000, "80m NA"],
-    [7165000, "40m EU"],
-    [7171000, "40m NA"],
-    [14230000, "20m"],
-    [14233000, "20m"],
-    [18160000, "17m"],
-    [21340000, "15m"],
-    [24975000, "12m"],
-    [28680000, "10m"],
+    [3730000, "3730–3740 kHz 80m EU"],
+    [3845000, "3845 kHz 80m NA"],
+    [7035000, "7035–7045 kHz 40m narrow"],
+    [7165000, "7165 kHz 40m EU"],
+    [7171000, "7171 kHz 40m NA"],
+    [10132000, "10132 kHz 30m narrow"],
+    [14230000, "14230 kHz 20m main"],
+    [14233000, "14233 kHz 20m digital, NA"],
+    [14240000, "14240 kHz 20m EU"],
+    [18117000, "18117 kHz 17m"],
+    [18160000, "18160 kHz 17m"],
+    [21337000, "21337 kHz 15m digital"],
+    [21340000, "21340 kHz 15m EU"],
+    [24927000, "24927 kHz 12m"],
+    [24940000, "24940 kHz 12m"],
+    [24975000, "24975 kHz 12m"],
+    [28677000, "28677 kHz 10m EU"],
+    [28680000, "28680 kHz 10m main"],
 ];
 class SstvWindow {
     constructor(radio, listening) {
@@ -5544,10 +5554,10 @@ class SstvWindow {
         this.openButton.addEventListener("click", () => void this.start());
         el("sstv-close").addEventListener("click", () => this.stop());
         el("sstv-save").addEventListener("click", () => this.save());
-        for (const [hz, band] of SSTV_FREQUENCIES) {
+        for (const [hz, shown] of SSTV_FREQUENCIES) {
             const option = document.createElement("option");
             option.value = String(hz);
-            option.textContent = `${(hz / 1000).toFixed(0)} kHz ${band}`;
+            option.textContent = shown;
             this.freqSelect.append(option);
         }
         this.freqSelect.addEventListener("change", () => {
