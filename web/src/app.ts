@@ -5736,6 +5736,21 @@ class CwWindow {
 // list for this page (not kept on the server) and can be saved as PNG.
 // Reception only: nothing here transmits or changes the radio.
 const SSTV_KEPT = 12; // pictures in the list
+// Where SSTV is usual (commonly published activity frequencies, not a band
+// plan), Hz; picking one tunes the radio, any other frequency decodes too
+// (owner's request 2026-11-29).
+const SSTV_FREQUENCIES: readonly (readonly [number, string])[] = [
+  [3_730_000, "80m EU"],
+  [3_845_000, "80m NA"],
+  [7_165_000, "40m EU"],
+  [7_171_000, "40m NA"],
+  [14_230_000, "20m"],
+  [14_233_000, "20m"],
+  [18_160_000, "17m"],
+  [21_340_000, "15m"],
+  [24_975_000, "12m"],
+  [28_680_000, "10m"],
+];
 
 interface SstvShown {
   mode: string;
@@ -5759,6 +5774,7 @@ class SstvWindow {
   private readonly state = el<HTMLElement>("sstv-state");
   private readonly canvas = el<HTMLCanvasElement>("sstv-picture");
   private readonly list = el<HTMLElement>("sstv-list");
+  private readonly freqSelect = el<HTMLSelectElement>("sstv-freq");
   private worker: Worker | null = null;
   private pictures: SstvShown[] = []; // newest first
   private current: SstvShown | null = null; // being received
@@ -5772,8 +5788,32 @@ class SstvWindow {
     this.openButton.addEventListener("click", () => void this.start());
     el<HTMLButtonElement>("sstv-close").addEventListener("click", () => this.stop());
     el<HTMLButtonElement>("sstv-save").addEventListener("click", () => this.save());
+    for (const [hz, band] of SSTV_FREQUENCIES) {
+      const option = document.createElement("option");
+      option.value = String(hz);
+      option.textContent = `${(hz / 1000).toFixed(0)} kHz ${band}`;
+      this.freqSelect.append(option);
+    }
+    this.freqSelect.addEventListener("change", () => {
+      const hz = Number(this.freqSelect.value);
+      if (hz <= 0) return;
+      // The frequency first, then the window's mode for it (as a cluster spot).
+      this.radio.tuneTo(hz);
+      const mode = windowModeFor("SSTV", hz);
+      if (mode !== this.radio.intendedMode) this.radio.requestMode(mode);
+    });
     // After a retune the picture under way belongs to the old frequency.
-    this.radio.retuneListeners.push(() => this.worker?.postMessage({ kind: "end" }));
+    this.radio.retuneListeners.push(() => {
+      this.worker?.postMessage({ kind: "end" });
+      window.setTimeout(() => this.showFrequency(), 0); // once the new one is read
+    });
+  }
+
+  // The list shows the radio's frequency when it is one of them, else "other".
+  private showFrequency(): void {
+    const hz = this.radio.frequencyHz;
+    const known = SSTV_FREQUENCIES.some(([f]) => f === hz);
+    this.freqSelect.value = known ? String(hz) : "";
   }
 
   // A DX cluster spot (D63): the window opens and decoding starts.
@@ -5785,6 +5825,7 @@ class SstvWindow {
     if (!openingModeWindow("sstv")) return;
     this.radio.enterFixedMode("sstv", (hz) => windowModeFor("SSTV", hz));
     this.box.hidden = false;
+    this.showFrequency();
     if (this.worker !== null) return;
     if (this.listening === null) {
       this.state.textContent = "receive audio does not work in this browser";

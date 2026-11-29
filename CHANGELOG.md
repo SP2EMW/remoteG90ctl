@@ -17,6 +17,11 @@ section 11:
 
 ### Added
 
+- The SSTV window has a list of the frequencies where SSTV is usual (80 m
+  3730/3845, 40 m 7165/7171, 20 m 14230/14233, 17 m 18160, 15 m 21340, 12 m
+  24975, 10 m 28680 kHz); picking one tunes the radio in the window's mode,
+  and pictures are still received on any other frequency (owner's request
+  2026-11-29).
 - A DX cluster spot in a narrow (digital) segment of the band plan with no
   word for a digital mode is CW, not DIGI (owner's decision 2026-11-29): in
   the CQ WW CW contest the CW stations around 1839, 3571 and 7043 kHz were
