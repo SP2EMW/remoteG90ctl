@@ -27,8 +27,10 @@ import {
   fitRange,
   FRAME_CLOCK,
   kind,
+  cqTarget,
   Sequencer,
   sender,
+  standardCall,
   gridOf,
   SIGNAL_WIDTH_HZ,
   viewRange,
@@ -4137,6 +4139,7 @@ interface Ft8Stored {
   level: number; // TX audio level, dBFS
   parity: number; // CQ in the 1st (0) or 2nd (1) cycles
   onlyCq: boolean; // the list shows only CQ calls and the messages with my call
+  cqTo: string; // a directed CQ: DX, JA, ... ("" for a plain CQ)
 }
 
 // FT8/FT4 transmission (stage 7, D53).
@@ -4196,11 +4199,12 @@ class DigitalReceiver {
   private readonly clockWarning = el<HTMLElement>("ft8-clock");
   private readonly cycleNow = el<HTMLElement>("ft8-cycle-now");
   private readonly rows = el<HTMLElement>("ft8-rows");
-  private stored: Ft8Stored = { mode: "FT8", band: "20m", depth: 3, tone: 1500, level: -10, parity: 0, onlyCq: false };
+  private stored: Ft8Stored = { mode: "FT8", band: "20m", depth: 3, tone: 1500, level: -10, parity: 0, onlyCq: false, cqTo: "" };
   // Transmission (stage 7).
   private readonly toneInput = el<HTMLInputElement>("ft8-tone");
   private readonly levelInput = el<HTMLInputElement>("ft8-level");
   private readonly parityInput = el<HTMLSelectElement>("ft8-parity");
+  private readonly cqToInput = el<HTMLInputElement>("ft8-cq-to");
   private readonly enableButton = el<HTMLButtonElement>("ft8-enable");
   private readonly cqButton = el<HTMLButtonElement>("ft8-cq");
   private readonly next = el<HTMLElement>("ft8-next");
@@ -4240,6 +4244,7 @@ class DigitalReceiver {
     } catch {
       // keep the defaults
     }
+    this.stored.cqTo = cqTarget(typeof this.stored.cqTo === "string" ? this.stored.cqTo : "") ?? "";
     this.modeSelect.value = this.stored.mode;
     this.depthSelect.value = String(this.stored.depth);
     this.fillBands();
@@ -4592,10 +4597,30 @@ class DigitalReceiver {
     for (const kind of ["pointerdown", "keydown"]) {
       document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
     }
+    this.cqToInput.value = this.stored.cqTo;
+    this.cqToInput.addEventListener("change", () => {
+      const to = cqTarget(this.cqToInput.value);
+      if (to === null) {
+        errorBox.show("FT8/FT4: after CQ only 1-4 letters or 3 digits fit (DX, JA, NA, 123); left empty: a plain CQ");
+        return;
+      }
+      this.cqToInput.value = to;
+      this.stored.cqTo = to;
+      this.changed();
+    });
     this.cqButton.addEventListener("click", () => {
+      const to = cqTarget(this.cqToInput.value);
+      if (to === null) {
+        errorBox.show("FT8/FT4: after CQ only 1-4 letters or 3 digits fit (DX, JA, NA, 123); nothing sent");
+        return;
+      }
+      if (to !== "" && !standardCall(this.mycall)) {
+        errorBox.show(`FT8/FT4: ${this.mycall} is not a standard call, so a CQ ${to} does not fit one message; nothing sent`);
+        return;
+      }
       const sequencer = this.newSequencer();
       if (sequencer === null || !this.enableTx()) return;
-      sequencer.callCq(this.stored.parity);
+      sequencer.callCq(this.stored.parity, to);
       this.showNext();
     });
     this.enableButton.addEventListener("click", () => {

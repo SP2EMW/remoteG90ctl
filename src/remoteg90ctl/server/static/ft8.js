@@ -283,6 +283,13 @@ function parse(msg, mycall) {
     }
     return p;
 }
+// A directed CQ, "CQ DX ..." (owner's request 2026-11-29): what FT8/FT4 can
+// carry after CQ in a standard message, 1-4 letters or 3 digits. The text as
+// it goes ("" for a plain CQ), or null when it cannot be sent.
+export function cqTarget(text) {
+    const t = text.trim().toUpperCase();
+    return t === "" || /^([A-Z]{1,4}|\d{3})$/.test(t) ? t : null;
+}
 export class Sequencer {
     constructor(mycall, grid, // four characters
     mode) {
@@ -290,6 +297,7 @@ export class Sequencer {
         this.grid = grid;
         this.mode = mode;
         this.step = null;
+        this.cqTo = ""; // after CQ: DX, JA, ... ("" for a plain CQ)
         this.dx = "";
         this.dxGrid = "";
         this.sent = ""; // report we send
@@ -319,14 +327,18 @@ export class Sequencer {
             case 5:
                 return `${dx} ${my} 73`;
             case 6:
-                // A nonstandard call goes in full, without the grid (a type 4 message).
-                return standardCall(this.mycall) ? `CQ ${my} ${grid}` : `CQ ${this.mycall}`;
+                // A nonstandard call goes in full, without the grid (a type 4 message);
+                // it has no room for a directed CQ (the page refuses that first).
+                if (!standardCall(this.mycall))
+                    return `CQ ${this.mycall}`;
+                return this.cqTo === "" ? `CQ ${my} ${grid}` : `CQ ${this.cqTo} ${my} ${grid}`;
             default:
                 return null;
         }
     }
-    callCq(parity) {
+    callCq(parity, to = "") {
         this.reset();
+        this.cqTo = to;
         this.step = 6;
         this.parity = parity;
     }

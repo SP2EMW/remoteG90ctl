@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  cqTarget,
   CLOCK_BYTES,
   CYCLE_MS,
   CycleCollector,
@@ -276,6 +277,19 @@ test("an own nonstandard call: hashed to a standard one, CQ without the grid", (
   assert.equal(seq.message(), "CQ SX200H");
   assert.ok(seq.answer({ msg: "CQ DL1XYZ JO62", snr: -3, startMs: EVEN }));
   assert.equal(seq.message(), "DL1XYZ <SX200H> JO93");
+});
+
+test("a directed CQ: 1-4 letters or 3 digits after CQ", () => {
+  assert.equal(cqTarget(" dx "), "DX");
+  assert.equal(cqTarget("POTA"), "POTA");
+  assert.equal(cqTarget("123"), "123");
+  assert.equal(cqTarget(""), "");
+  for (const bad of ["ABCDE", "12", "1234", "D1", "J/A"]) assert.equal(cqTarget(bad), null, bad);
+  const seq = new Sequencer("SP1ABC", "JO82", "FT8");
+  seq.callCq(0, "DX");
+  assert.equal(seq.message(), "CQ DX SP1ABC JO82");
+  seq.callCq(0);
+  assert.equal(seq.message(), "CQ SP1ABC JO82");
 });
 
 test("calling CQ: the answering station gets a report, then RR73", () => {

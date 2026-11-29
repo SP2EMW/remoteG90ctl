@@ -17,6 +17,11 @@ section 11:
 
 ### Added
 
+- FT8/FT4: a "CQ to" field next to CQ for a directed call, e.g. DX, JA, VK,
+  NA, POTA or 3 digits: CQ then sends "CQ DX SP2EMW JO93"; empty, a plain CQ
+  as before (owner's request 2026-11-29). Anything else, or a nonstandard own
+  call (no room for it), is refused with a message and nothing is sent. The
+  lease, limits, operator watchdog and checks are unchanged.
 - The SSTV window has a list of the frequencies where SSTV is usual (80 m
   3730-3740 EU / 3845 NA, 40 m 7035-7045 narrow / 7165 EU / 7171 NA, 30 m
   10132, 20 m 14230 / 14233 / 14240, 17 m 18117 / 18160, 15 m 21337 / 21340,
