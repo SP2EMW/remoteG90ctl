@@ -17,6 +17,11 @@ section 11:
 
 ### Added
 
+- A DX cluster spot in a narrow (digital) segment of the band plan with no
+  word for a digital mode is CW, not DIGI (owner's decision 2026-11-29): in
+  the CQ WW CW contest the CW stations around 1839, 3571 and 7043 kHz were
+  shown as DIGI. FT8/FT4 are still told by their calling frequencies, other
+  digital modes by a word in the comment.
 - DX cluster spots tell their mode better (owner's decision 2026-11-28): a
   mode word in another spot of the same station within 1 kHz counts (e.g.
   "CW 28 WPM" from a skimmer); a spot in an all-mode segment with nothing to

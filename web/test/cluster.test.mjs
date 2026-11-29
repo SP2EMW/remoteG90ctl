@@ -49,7 +49,7 @@ test("then the FT8/FT4 calling frequencies, then the band plan", () => {
   assert.equal(spotMode(spot(14081.2), PLAN, DIALS), "FT4");
   assert.equal(spotMode(spot(14023), PLAN, DIALS), "CW");
   assert.equal(spotMode(spot(14100), PLAN, DIALS), "CW"); // beacons
-  assert.equal(spotMode(spot(14090), PLAN, DIALS), "DIGI");
+  assert.equal(spotMode(spot(14090), PLAN, DIALS), "CW"); // narrow, no word: CW (owner, 2026-11-29)
   // An all-mode segment tells CW from SSB no more (owner's decision 2026-11-28).
   assert.equal(spotMode(spot(14205), PLAN, DIALS), "?");
   assert.equal(spotMode(spot(14023), null, DIALS), "?"); // no plan (no region)
