@@ -31,6 +31,13 @@ section 11:
   and then every 30 minutes (before: every minute); the cluster and FT8 scan
   rows still follow the spots and the scan.
 
+### Fixed
+
+- Receive audio: in U-D/L-D (FT8, FT4, RTTY, SSTV) both the automatic and the
+  manual notch are off and cleared; neither can be set until the mode
+  changes. Before, only CW turned the automatic notch off, although
+  `AGENTS.md` section 10 asks for it in the digital modes too.
+
 ## [0.10.0rc1] — 2026-11-29
 
 A release candidate with new receive and operating features: RTTY

@@ -3009,16 +3009,17 @@ function installRxDsp(audio: RxAudio, radio: Radio): void {
   stored.eq = rxEq(stored.eq);
   let band: [number, number] | null = null;
   let cw = false;
+  let data = false; // U-D/L-D: no notch at all (owner's decision 2026-11-29)
   // Set below: one drawing of the spectrum (band, notch) while not listening.
   let redrawRx = (): void => {};
   const apply = (): void => {
     redrawRx();
     anf.checked = stored.anf;
-    anf.disabled = cw;
+    anf.disabled = cw || data;
     nr.value = stored.nr;
     level.value = String(Math.round(stored.level * 100));
     level.disabled = stored.nr === "off";
-    notchText.textContent = stored.notch === null ? "notch: right-click the spectrum" : `notch ${stored.notch} Hz`;
+    notchText.textContent = data ? "notch: off in U-D/L-D" : stored.notch === null ? "notch: right-click the spectrum" : `notch ${stored.notch} Hz`;
     notchClear.hidden = stored.notch === null;
     // The automatic notch would remove the CW signal itself (AGENTS.md stage 8).
     audio.setDsp({ anf: stored.anf && !cw, nr: stored.nr, level: stored.level });
@@ -3030,7 +3031,18 @@ function installRxDsp(audio: RxAudio, radio: Radio): void {
   radio.onPassband = (passband, mode) => {
     band = audioBand(passband);
     cw = mode === "CW" || mode === "CW-R";
-    anf.title = cw ? "Automatic notch: off in CW (it would remove the signal)" : "Automatic notch: removes steady tones (carriers, heterodynes)";
+    data = mode === "U-D" || mode === "L-D";
+    // In the data modes (FT8, FT4, RTTY, SSTV) both notches go and stay off:
+    // the setting is cleared, not kept for later (owner's decision 2026-11-29).
+    if (data) {
+      stored.anf = false;
+      stored.notch = null;
+    }
+    anf.title = cw
+      ? "Automatic notch: off in CW (it would remove the signal)"
+      : data
+        ? "Automatic notch: off in U-D/L-D (it would remove the signals)"
+        : "Automatic notch: removes steady tones (carriers, heterodynes)";
     apply();
   };
   radio.refreshPassband();
@@ -3065,6 +3077,7 @@ function installRxDsp(audio: RxAudio, radio: Radio): void {
   canvas.addEventListener("click", (e) => radio.setAudioEdge(e.shiftKey ? "high" : "low", audioHz(e)));
   canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
+    if (data) return;
     stored.notch = Math.round(audioHz(e) / 10) * 10;
     apply();
   });
