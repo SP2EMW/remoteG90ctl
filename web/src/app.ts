@@ -6327,6 +6327,8 @@ class Ft8BandScan {
   periods = 0;
   stations = new Map<string, ScanStation>();
   savedAt: number | null = null; // when the results shown were made
+  // Why the last scan ended before its last band (shown with the results).
+  stoppedWhy: string | null = null;
   onChange: () => void = () => {};
   private before: { hz: number | null; mode: string | null; frontEnd: string } | null = null;
   private collector: CycleCollector | null = null;
@@ -6360,18 +6362,18 @@ class Ft8BandScan {
     modeWindows.set("scan", () => {
       if (!this.running) return true;
       if (!this.confirmStop("another decoding window is opening")) return false;
-      this.stop();
+      this.stop("another decoding window opened");
       return true;
     });
     // A frequency change not made by the scan: ask; "continue" tunes back.
     // The listeners run before the page notes the new frequency: look once it has.
     radio.retuneListeners.push(() => window.setTimeout(() => this.retuned(), 0));
     // PTT takes over at once (no dialog while transmitting).
-    el<HTMLButtonElement>("ptt").addEventListener("pointerdown", () => this.stop());
+    el<HTMLButtonElement>("ptt").addEventListener("pointerdown", () => this.stop("PTT"));
     const keys = new Set<string>();
     window.addEventListener("keydown", (e) => {
       keys.add(e.code);
-      if (keys.has("ControlLeft") && keys.has("AltLeft")) this.stop();
+      if (keys.has("ControlLeft") && keys.has("AltLeft")) this.stop("left Ctrl + left Alt (PTT keys)");
     });
     window.addEventListener("keyup", (e) => keys.delete(e.code));
     window.addEventListener("blur", () => keys.clear());
@@ -6387,7 +6389,7 @@ class Ft8BandScan {
     if (!this.running || dial === null || this.radio.frequencyHz === dial || this.asking) return;
     // A reading of the old frequency may still come in just after tuning.
     if (performance.now() - this.tunedAt < SCAN_TUNE_WAIT_MS) return;
-    if (this.confirmStop("the frequency was changed")) this.stop();
+    if (this.confirmStop("the frequency was changed")) this.stop("the frequency was changed");
     else this.tune();
   }
 
@@ -6400,7 +6402,7 @@ class Ft8BandScan {
       this.tunedAt = performance.now(); // the page may show the change for a moment
       return false;
     }
-    this.stop();
+    this.stop(`a radio setting was changed (${type})`);
     return true;
   }
 
@@ -6432,6 +6434,7 @@ class Ft8BandScan {
     this.bands = bands;
     this.stations.clear();
     this.savedAt = null;
+    this.stoppedWhy = null;
     this.running = true;
     this.listening.setBitrateOverride(FT8_BITRATE);
     audio.setDigital(true);
@@ -6447,7 +6450,9 @@ class Ft8BandScan {
     // connection stops it, and the scan ends (owner's decision 2026-11-27).
     this.lastAudio = performance.now();
     this.stallTimer = window.setInterval(() => {
-      if (this.running && performance.now() - this.lastAudio > SCAN_STALL_MS) this.stop();
+      if (this.running && performance.now() - this.lastAudio > SCAN_STALL_MS) {
+        this.stop(`no receive audio for ${SCAN_STALL_MS / 1000} s`);
+      }
     }, 1000);
     const worker = new Worker("/static/ft8-worker.js", { type: "module" });
     worker.onmessage = (e: MessageEvent<DecodeAnswer>) => this.decoded(e.data);
@@ -6534,8 +6539,11 @@ class Ft8BandScan {
     this.end();
   }
 
-  stop(): void {
-    if (this.running) this.end();
+  stop(why: string): void {
+    if (!this.running) return;
+    this.stoppedWhy = `${why}, on ${this.bands[this.index] ?? "?"}`;
+    console.info(`FT8 band scan stopped: ${this.stoppedWhy}`);
+    this.end();
   }
 
   private end(): void {
@@ -6587,7 +6595,8 @@ class Ft8BandScan {
     if (!this.running) {
       if (this.savedAt === null) return "";
       const n = this.stations.size;
-      return `last scan ${new Date(this.savedAt).toISOString().slice(11, 16)} UTC: ${n} station${n === 1 ? "" : "s"} heard`;
+      const stopped = this.stoppedWhy === null ? "" : ` (stopped: ${this.stoppedWhy})`;
+      return `last scan ${new Date(this.savedAt).toISOString().slice(11, 16)} UTC: ${n} station${n === 1 ? "" : "s"} heard${stopped}`;
     }
     const left = (this.bands.length - this.index) * SCAN_PERIODS - this.periods;
     const waiting = this.countFrom === Infinity || this.lastClock < this.countFrom ? ", tuning" : "";
@@ -6650,7 +6659,7 @@ class PropagationWindow {
     // The FT8 band scan: the bands in a dialog, then Start (D64 point 9).
     this.scanButton.addEventListener("click", () => {
       if (scan.running) {
-        scan.stop();
+        scan.stop("Stop scan");
         return;
       }
       const chosen = scan.chosenBands;
@@ -6701,7 +6710,7 @@ class PropagationWindow {
         `The FT8 band scan is running (band ${where}). Closing the window stops it, and the radio goes back to the frequency, mode and PRE/ATT from before the scan. Close?`,
       );
       if (!ok) return;
-      this.scan.stop();
+      this.scan.stop("the Propagation window was closed");
     }
     this.box.hidden = !open;
     this.openButton.classList.toggle("active", open);
