@@ -6068,6 +6068,9 @@ const MAP_WIDTH = 720; // the map's own pixels (equirectangular, 2 per degree)
 const MAP_HEIGHT = 360;
 const NIGHT_GRID = 4; // one darkness value per 4 x 4 map pixels, smoothed when drawn
 const MAP_REDRAW_MS = 60000;
+// The band estimate is worked out when the window opens and then every 30 min
+// (owner's request 2026-11-29); the other rows follow the spots and the scan.
+const ESTIMATE_EVERY_MS = 30 * 60000;
 // The FT8 band scan (D64 point 9; owner's decisions 2026-11-27): started only by
 // its button in the Propagation window, on the bands chosen in its dialog. The
 // attenuator is on for the whole scan; on each band the radio goes to the FT8
@@ -6412,6 +6415,7 @@ class PropagationWindow {
         this.scanBands = el("scan-bands");
         this.bandTable = el("prop-bands");
         this.bandsShownAt = 0;
+        this.estimates = [];
         this.home = locatorCentre(locator);
         this.map.width = MAP_WIDTH;
         this.map.height = MAP_HEIGHT;
@@ -6476,13 +6480,19 @@ class PropagationWindow {
             this.cluster.querySolar();
         window.clearInterval(this.clockTimer);
         window.clearInterval(this.mapTimer);
+        window.clearInterval(this.estimateTimer);
         if (!open)
             return;
         this.showSolar();
         this.tick();
         this.drawMap();
         this.clockTimer = window.setInterval(() => this.tick(), 1000);
+        this.estimate();
         this.showBands();
+        this.estimateTimer = window.setInterval(() => {
+            this.estimate();
+            this.showBands();
+        }, ESTIMATE_EVERY_MS);
         this.mapTimer = window.setInterval(() => {
             this.drawMap();
             this.showSolar(); // a report older than six hours goes
@@ -6522,6 +6532,22 @@ class PropagationWindow {
     // this station's continent in the last 30 min (owner's request 2026-11-28:
     // right for the station's QTH), the last FT8 scan, and a dimmer estimate
     // from the solar figures (see estimateGrade: rough, not a prediction).
+    // The estimate, short and long path, from SFI, K (the expected one when a
+    // storm is likely), A, the solar activity and aurora of the newest WCY
+    // report, the season and day or night (owner's requests 2026-11-27/28).
+    estimate() {
+        const now = Date.now();
+        const latest = this.cluster.solar;
+        const solar = latest !== null && now - latest.received_ms <= SOLAR_KEEP_MS ? latest : null;
+        const light = this.home === null ? null : daylight(this.home, now);
+        const figures = solar === null ? null : this.solarFigures(solar);
+        this.estimates = SPOT_BANDS.map(([b]) => {
+            if (solar === null || solar.sfi === null || light === null || figures === null)
+                return null;
+            const sp = estimateDetail(BAND_MHZ[b], solar.sfi, light, { k: estimateK(figures), a: solar.a, sa: figures.sa });
+            return { sp, lp: longPathDetail(sp, BAND_MHZ[b], figures.au) };
+        });
+    }
     showBands() {
         this.bandsShownAt = performance.now();
         const bands = SPOT_BANDS.map(([name]) => name);
@@ -6542,9 +6568,6 @@ class PropagationWindow {
         for (const st of this.scan.stations.values())
             heard.set(st.band, [...(heard.get(st.band) ?? []), st.snr]);
         const scanned = new Set(this.scan.bands);
-        const latest = this.cluster.solar;
-        const solar = latest !== null && now - latest.received_ms <= SOLAR_KEEP_MS ? latest : null;
-        const light = this.home === null ? null : daylight(this.home, now);
         const cell = (text, grade, title) => {
             const td = document.createElement("td");
             td.textContent = text;
@@ -6588,16 +6611,7 @@ class PropagationWindow {
             const title = `${b}: ${n} station${n === 1 ? "" : "s"} heard, median ${signedDb(median)} dB, best ${signedDb(snrs[n - 1])} dB, weakest ${signedDb(snrs[0])} dB`;
             return cell(`${n} (${signedDb(median)})`, countGrade(n), title);
         }));
-        // The estimate, short and long path, from SFI, K (the expected one when a
-        // storm is likely), A, the solar activity and aurora of the newest WCY
-        // report, the season and day or night (owner's requests 2026-11-27/28).
-        const figures = solar === null ? null : this.solarFigures(solar);
-        const estimates = bands.map((b) => {
-            if (solar === null || solar.sfi === null || light === null || figures === null)
-                return null;
-            const sp = estimateDetail(BAND_MHZ[b], solar.sfi, light, { k: estimateK(figures), a: solar.a, sa: figures.sa });
-            return { sp, lp: longPathDetail(sp, BAND_MHZ[b], figures.au) };
-        });
+        const estimates = this.estimates;
         const estimateCell = (b, e, path) => {
             if (e === null)
                 return cell("—", "estimate", "no SFI report or no locator");
