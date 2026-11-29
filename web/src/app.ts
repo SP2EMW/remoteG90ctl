@@ -2215,6 +2215,30 @@ function saveSetting(key: string, value: string): void {
   }, SETTINGS_SAVE_MS);
 }
 
+// The page's layout (floating windows, the waterfall's height, the column
+// widths) belongs to the browser, not the account: a phone and a computer
+// differ (owner's request 2026-11-29). A browser with none of its own starts
+// from the layout the account kept before. "" means "the default".
+const LAYOUT_PREFIX = "remoteg90ctl-layout.";
+
+function loadLayout(key: string): string | null {
+  try {
+    const own = localStorage.getItem(LAYOUT_PREFIX + key);
+    if (own !== null) return own === "" ? null : own;
+  } catch {
+    // no storage (a private window): the account's layout, not kept
+  }
+  return loadSetting(key);
+}
+
+function saveLayout(key: string, value: string | null): void {
+  try {
+    localStorage.setItem(LAYOUT_PREFIX + key, value ?? "");
+  } catch {
+    // no storage: the layout lasts as long as the page
+  }
+}
+
 // After login: the account's settings; the first time, those this browser kept
 // before accounts existed (localStorage) are taken over.
 async function loadSettings(): Promise<void> {
@@ -2263,7 +2287,7 @@ function installResizeHandle(): void {
     const height = Math.round(Math.min(max, Math.max(60, px)));
     document.documentElement.style.setProperty("--fall-height", `${height}px`);
   };
-  const saved = Number(loadSetting(HEIGHT_KEY));
+  const saved = Number(loadLayout(HEIGHT_KEY));
   if (saved > 0) apply(saved);
   let startY = 0;
   let startHeight = 0;
@@ -2277,7 +2301,7 @@ function installResizeHandle(): void {
   });
   handle.addEventListener("pointerup", (e) => {
     handle.releasePointerCapture(e.pointerId);
-    saveSetting(HEIGHT_KEY, String(Math.round(wrap.getBoundingClientRect().height)));
+    saveLayout(HEIGHT_KEY, String(Math.round(wrap.getBoundingClientRect().height)));
   });
 }
 
@@ -2290,7 +2314,7 @@ const COLUMN_BAR_PX = 12;
 function installColumnHandles(): void {
   const controls = el<HTMLElement>("controls");
   const blocks = ["radio-block", "waterfall-settings", "rx-dsp", "tx-dsp"].map((id) => el<HTMLElement>(id));
-  let fractions = parseColumns(loadSetting(COLUMNS_KEY)) ?? [...DEFAULT_COLUMNS];
+  let fractions = parseColumns(loadLayout(COLUMNS_KEY)) ?? [...DEFAULT_COLUMNS];
   const apply = (): void => {
     controls.style.gridTemplateColumns = columnTemplate(fractions, COLUMN_BAR_PX);
   };
@@ -2315,14 +2339,14 @@ function installColumnHandles(): void {
       widths = null;
       bar.classList.remove("dragging");
       if (bar.hasPointerCapture(e.pointerId)) bar.releasePointerCapture(e.pointerId);
-      saveSetting(COLUMNS_KEY, JSON.stringify(fractions));
+      saveLayout(COLUMNS_KEY, JSON.stringify(fractions));
     };
     bar.addEventListener("pointerup", end);
     bar.addEventListener("pointercancel", end);
     bar.addEventListener("dblclick", () => {
       fractions = [...DEFAULT_COLUMNS];
       apply();
-      saveSetting(COLUMNS_KEY, JSON.stringify(fractions));
+      saveLayout(COLUMNS_KEY, JSON.stringify(fractions));
     });
   }
 }
@@ -4937,10 +4961,10 @@ async function main(): Promise<void> {
   // Seek looks at the waterfall's lines: none fresh while paused (old ones would
   // take it to a station from before the pause).
   installShortcuts(radio, digital, new Seeker(radio, view, () => digital.receiving || paused()));
-  // Movable, resizable windows; place and size kept on the account.
+  // Movable, resizable windows; place and size kept in this browser.
   for (const id of ["logbook", "ft8", "rtty", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about"]) {
     const key = `${SETTINGS_PREFIX}window.${id}`;
-    makeFloating(el(id), el(`${id}-title`), () => loadSetting(key), (text) => saveSetting(key, text ?? ""));
+    makeFloating(el(id), el(`${id}-title`), () => loadLayout(key), (text) => saveLayout(key, text));
   }
   connection.start();
 }
