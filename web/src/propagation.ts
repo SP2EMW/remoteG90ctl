@@ -158,7 +158,7 @@ export const BAND_MHZ: Record<string, number> = {
 // station 160 and 80 m are poor and 60-40 m at most fair (absorption in the D
 // layer, which follows the Sun without the F2 layer's lag).
 export interface Daylight {
-  path: number; // 0 night .. 1 day, at the best reflection point
+  path: number; // 0 night .. 1 day, the average of the reflection points around
   station: number; // 0 night .. 1 day, at the station (the F2 layer, lagging)
   sunUp: boolean; // the Sun above the horizon at the station now (D-layer absorption)
   winter: number; // -1 local summer .. 1 local winter
@@ -188,11 +188,15 @@ export function destination(lat: number, lon: number, bearing: number, km: numbe
 }
 
 export function daylight(home: { lat: number; lon: number }, ms: number): Daylight {
-  let path = 0;
+  // The average over eight directions, not the lightest one (owner's choice
+  // 2026-11-29): with the lightest, a point 1500 km west kept a full day's MUF
+  // for two hours after sunset, while an FT8 scan heard 15-12 m closing.
+  let sum = 0;
   for (let bearing = 0; bearing < 360; bearing += 45) {
     const p = destination(home.lat, home.lon, bearing, HOP_MIDPOINT_KM);
-    path = Math.max(path, f2Daylight(p.lat, p.lon, ms));
+    sum += f2Daylight(p.lat, p.lon, ms);
   }
+  const path = sum / 8;
   const sunLat = subsolarPoint(ms).lat;
   const winter = Math.max(-1, Math.min(1, (-sunLat / 23.44) * (home.lat < 0 ? -1 : 1)));
   // The D layer, which absorbs the low bands by day, goes within minutes after
@@ -234,9 +238,11 @@ export interface EstimateFigures {
 
 // The short path. Over the MUF poor, within its top fifth fair, below good.
 // By day at the station 160 and 80 m are poor and 60-40 m at most fair (D-layer
-// absorption). A flare (SA act or eru) on a daylit path lowers the bands below
-// 15 MHz a step, a major one (maj) the bands below 21 MHz, and below 10 MHz to
-// poor: sudden fade-outs hit the lower frequencies hardest.
+// absorption). A flare (SA act or eru) lowers the bands below 15 MHz a step, a
+// major one (maj) the bands below 21 MHz, and below 10 MHz to poor: sudden
+// fade-outs hit the lower frequencies hardest. Only while the Sun is up at the
+// station (owner's choice 2026-11-29): a fade-out lasts minutes to an hour on
+// the sunlit side, and after sunset the report's SA no longer applies here.
 export function estimateDetail(mhz: number, sfi: number, light: Daylight, f: EstimateFigures): Estimate {
   const reasons: string[] = [];
   const muf = estimateMuf(sfi, f.k, light, f.a ?? null);
@@ -244,7 +250,7 @@ export function estimateDetail(mhz: number, sfi: number, light: Daylight, f: Est
   let grade: Grade = mhz > muf ? "poor" : mhz > 0.8 * muf ? "fair" : "good";
   if (light.sunUp && mhz < 4) grade = "poor";
   else if (light.sunUp && mhz < 8 && grade === "good") grade = "fair";
-  const daylit = light.path >= 0.5;
+  const daylit = light.sunUp;
   if (daylit && f.sa === "maj" && mhz < 21) {
     grade = mhz < 10 ? "poor" : LOWER[grade];
     reasons.push("major solar flare: fade-outs on the daylit side");

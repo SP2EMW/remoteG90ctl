@@ -114,11 +114,12 @@ test("band conditions: counts and the rough estimate", async () => {
   // little south of the parallel, near 51.4 N 39.0 E.
   const east = destination(53.5, 17, 90, 1500);
   assert.ok(Math.abs(east.lon - 38.96) < 0.05 && Math.abs(east.lat - 51.41) < 0.05);
-  // In December the northern hemisphere has winter; the best direction is at
-  // least as light as the station.
+  // In December the northern hemisphere has winter.
   const dec = daylight(jo93, at(15, 30));
   assert.equal(dec.winter > 0.9, true);
-  assert.ok(dec.path >= dec.station);
+  // The path is the average of the directions: half an hour after sunset it
+  // is no longer a full day, though the points west of the station still are.
+  assert.ok(dec.path > 0.2 && dec.path < 0.8);
   // An hour after sunset at JO93 (28 November, 15:30 UTC) the F2 layer still
   // has day ionisation, but the D layer is gone: 80 m is not absorbed.
   const dusk = daylight({ lat: 53.5, lon: 19 }, Date.UTC(2026, 10, 28, 15, 30));
@@ -157,6 +158,11 @@ test("the estimate with A, SA and the long path", async () => {
   assert.equal(estimateDetail(18.1, 85, day, { k: 1, sa: "eru" }).grade, estimateDetail(18.1, 85, day, { k: 1 }).grade);
   // A major flare: below 10 MHz poor.
   assert.equal(estimateDetail(7.1, 120, day, { k: 1, sa: "maj" }).grade, "poor");
+  // Flares count only while the Sun is up at the station, even if the path
+  // is still light.
+  const dusk = { path: 1, station: 0.7, sunUp: false, winter: 0 };
+  assert.equal(estimateDetail(14.15, 85, dusk, { k: 1, sa: "eru" }).grade, estimateDetail(14.15, 85, dusk, { k: 1 }).grade);
+  assert.equal(estimateDetail(3.6, 85, dusk, { k: 1, sa: "maj" }).reasons.length, 0);
   // At night flares do nothing.
   assert.equal(estimateDetail(7.1, 75, night, { k: 1, sa: "maj" }).grade, estimateDetail(7.1, 75, night, { k: 1 }).grade);
   // The long path: a step below; with aurora the low bands poor.
@@ -167,4 +173,17 @@ test("the estimate with A, SA and the long path", async () => {
   const sp40 = estimateDetail(7.1, 75, night, { k: 1 });
   assert.equal(longPathDetail(sp40, 7.1, true).grade, "poor");
   assert.match(longPathDetail(sp40, 7.1, true).reasons.join(), /aurora/);
+});
+
+test("after sunset in winter the high bands close (JO93, 29 November 15 UTC)", async () => {
+  const { daylight, estimateDetail } = await import("../../src/remoteg90ctl/server/static/propagation.js");
+  // An FT8 scan at 14:58 UTC heard 72 stations on 20 m, 15 on 17 m, 6 on 15 m,
+  // 7 on 12 m and 3 on 10 m (SFI 101, K 0, SA eru).
+  const light = daylight({ lat: 53.5, lon: 19 }, Date.UTC(2026, 10, 29, 15, 0));
+  const grade = (mhz) => estimateDetail(mhz, 101, light, { k: 0, a: 0, sa: "eru" }).grade;
+  assert.equal(grade(14.07), "good");
+  assert.equal(grade(18.1), "fair");
+  assert.equal(grade(21.07), "poor");
+  assert.equal(grade(24.9), "poor");
+  assert.equal(grade(28.07), "poor");
 });
