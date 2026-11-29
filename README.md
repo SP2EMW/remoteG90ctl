@@ -78,6 +78,20 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
 - **RTTY** (45.45 baud, 170 Hz): reception in the browser, with a right click on
   the waterfall setting the tones (a left click tunes); transmitting what you type and macros for
   ordinary contacts and contests, keyed by the server within the page's lease.
+- **SSTV reception:** pictures decoded in the browser, with a list of the
+  usual SSTV frequencies; no SSTV transmitting.
+- **DX cluster:** spots in a window and over the waterfall, filtered by band
+  and mode, with the country next to each call; a click tunes the radio and
+  opens the matching window (FT8/FT4, RTTY, CW, SSTV). The administrator sets
+  the cluster on the page. A separate process holds the only internet
+  connection; it reads spots and, at most once an hour, asks for the solar
+  figures — it never posts anything.
+- **Propagation window:** SFI, A and K from the cluster's WWV and WCY reports,
+  a grey-line map with the UTC time, and a table of the bands: spots by
+  spotters on your continent, what the last FT8 band scan heard, and a rough
+  estimate. The **FT8 band scan** (started only from this window) listens for
+  four FT8 periods on each band with the attenuator on, puts the stations
+  heard on the map, and then puts the radio back as it was.
 - **A station log** per account, with ADIF import and export. To LoTW you
   upload the export with ARRL's TQSL on your own computer ("export ADIF" in
   the Log window, then "Sign and upload" in TQSL, or
@@ -110,6 +124,12 @@ processing and the transmit chain.*
 
 *FT8 on 80 m: decodes over the spectrum and in the list, a QSO in progress —
 the red bar shows the radio transmitting.*
+
+![40 m in L-D: spot calls over the spectrum, the DX cluster window with spots filtered by band and mode, and the Propagation window with SFI, A and K, the band table and a grey-line map of the stations heard by the FT8 band scan](docs/assets/screenshots/cluster-propagation.png)
+
+*The DX cluster and Propagation windows on 40 m: spots over the spectrum and
+in the list, solar data from the cluster, the band table, and the stations
+heard by the last FT8 band scan on the grey-line map.*
 
 ## What it can't do (yet, or ever)
 
@@ -159,7 +179,8 @@ numbers are in [docs/g90-measurements.md](docs/g90-measurements.md) and
 - Over the internet there is always some audio delay; how much depends on
   your link.
 - G90 only, Linux only. No CW transmitting (CW can be received), no digital
-  modes other than FT8/FT4, no WSJT-X/`rigctld` integration — all by choice.
+  modes other than FT8/FT4 and RTTY (SSTV only received), no
+  WSJT-X/`rigctld` integration — all by choice.
 - I have passed the hardware checklist on the Futro S740 at a remote test
   station; the final solar-powered station is still being built.
 

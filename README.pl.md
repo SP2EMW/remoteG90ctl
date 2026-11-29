@@ -80,6 +80,19 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
   przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.
+- **Odbiór SSTV:** obrazy dekodowane w przeglądarce, z listą zwyczajowych
+  częstotliwości SSTV; bez nadawania SSTV.
+- **DX cluster:** spoty w oknie i nad wodospadem, z filtrem pasma i emisji,
+  z krajem przy każdym znaku; kliknięcie stroi radio i otwiera odpowiednie
+  okno (FT8/FT4, RTTY, CW, SSTV). Klaster ustawia administrator na stronie.
+  Jedyne połączenie z internetem trzyma osobny proces; czyta spoty i najwyżej
+  raz na godzinę pyta o dane słoneczne — niczego nie wysyła do sieci klastra.
+- **Okno Propagation:** SFI, A i K z raportów WWV i WCY klastra, mapa szarej
+  linii z czasem UTC i tabela pasm: spoty od spotterów z Twojego kontynentu,
+  to, co usłyszał ostatni przegląd pasm FT8, i zgrubna ocena. **Przegląd pasm
+  FT8** (uruchamiany tylko z tego okna) słucha czterech okresów FT8 na każdym
+  paśmie z włączonym tłumikiem, nanosi usłyszane stacje na mapę, a potem
+  przywraca ustawienia radia.
 - **Dziennik łączności** dla każdego konta, z importem i eksportem ADIF. Do
   LoTW wysyłasz eksport programem TQSL z ARRL na swoim komputerze („export
   ADIF” w oknie Log, potem „Sign and upload” w TQSL albo
@@ -114,6 +127,12 @@ nadawania.*
 
 *FT8 na 80 m: dekody na widmie i na liście, trwająca łączność — czerwony pasek
 pokazuje, że radio nadaje.*
+
+![40 m w L-D: znaki ze spotów na widmie, okno DX cluster ze spotami filtrowanymi według pasma i emisji oraz okno Propagation z SFI, A i K, tabelą pasm i mapą szarej linii ze stacjami usłyszanymi w przeglądzie pasm FT8](docs/assets/screenshots/cluster-propagation.png)
+
+*Okna DX cluster i Propagation na 40 m: spoty na widmie i na liście, dane
+słoneczne z klastra, tabela pasm i stacje usłyszane w ostatnim przeglądzie
+pasm FT8 na mapie szarej linii.*
 
 ## Czego nie potrafi (jeszcze albo wcale)
 
@@ -161,8 +180,8 @@ Szczegóły i liczby: [docs/g90-measurements.md](docs/g90-measurements.md) i
   słabe lustrzane odbicie (ok. 31–37 dB niżej).
 - Przez internet dźwięk zawsze ma jakieś opóźnienie; ile — zależy od łącza.
 - Tylko G90 i tylko Linux. Bez nadawania CW (odbiór CW działa), bez innych
-  emisji cyfrowych niż FT8/FT4, bez integracji z WSJT-X/`rigctld` — to
-  świadome wybory.
+  emisji cyfrowych niż FT8/FT4 i RTTY (SSTV tylko odbiór), bez integracji
+  z WSJT-X/`rigctld` — to świadome wybory.
 - Listę kontrolną sprzętu przeszedłem na Futro S740 w testowej stacji
   zdalnej; docelowa stacja zasilana energią słoneczną jest jeszcze w budowie.
 
