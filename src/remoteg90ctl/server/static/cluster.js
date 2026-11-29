@@ -7,7 +7,8 @@
 // FT8/FT4 calling frequencies, else from the IARU band plan segment it is in.
 // A word in another spot of the same station close by counts as one in its
 // own comment; in an all-mode segment without any of these the mode is not
-// known ("?", owner's decision 2026-11-28).
+// known ("?", owner's decision 2026-11-28); in a narrow (digital) segment it
+// is CW unless a word says otherwise (2026-11-29).
 export const SPOT_MODES = ["CW", "SSB", "FT8", "FT4", "RTTY", "SSTV", "DIGI"];
 // The bands a spot may be in (the G90's, as wide as any ITU region has them), kHz.
 export const SPOT_BANDS = [
@@ -76,10 +77,11 @@ export function spotMode(spot, segments, dials, hints = new Map()) {
         return "FT4";
     const hz = spot.freq_khz * 1000;
     const segment = segments?.find((s) => s.low <= hz && hz < s.high);
-    if (segment?.kind === "cw" || segment?.kind === "beacon")
+    // The narrow segments too: without a word for a digital mode it is CW, as
+    // web clusters take it (owner's decision 2026-11-29; in CW contests they are
+    // full of CW).
+    if (segment?.kind === "cw" || segment?.kind === "beacon" || segment?.kind === "narrow")
         return "CW";
-    if (segment?.kind === "narrow")
-        return "DIGI";
     return "?";
 }
 // Where the radio goes for a spot (owner's decisions 2026-11-26). The DE-19
