@@ -152,6 +152,14 @@ systemctl status remoteg90ctl-guard remoteg90ctl-server
   systemd kills it and the kernel lowers DTR/RTS (HUPCL).
 - The guard runs without network access (`PrivateNetwork=yes`); the server
   can reach only the loopback (`IPAddressDeny=any`, `IPAddressAllow=localhost`).
+- The DX cluster has a third service, `remoteg90ctl-cluster` (decisions.md
+  D63): `install.sh` installs it and enables `remoteg90ctl-cluster.socket`,
+  so it starts when the server first connects to it. It runs as a user of its
+  own, is the only process with access to the internet, and has no access to
+  the radio, the guard or the station log. The administrator sets the cluster
+  (address, port, callsign) in the page's "DX cluster" window. By hand:
+  copy `remoteg90ctl-cluster.socket` and `remoteg90ctl-cluster.service` as
+  above and `sudo systemctl enable --now remoteg90ctl-cluster.socket`.
 - Logs: `journalctl -u remoteg90ctl-guard -u remoteg90ctl-server`.
   The transmission log: `/var/lib/remoteg90ctl/tx.jsonl` (`guard.tx_log_path`).
 - **Order: the radio first, then the services.** Reports on the internet say

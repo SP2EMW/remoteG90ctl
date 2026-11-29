@@ -15,6 +15,13 @@ section 11:
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation: the README (English and Polish) describes SSTV reception,
+  the DX cluster, the Propagation window and the FT8 band scan, and no longer
+  says FT8/FT4 are the only digital modes; the installation guide names the
+  third service, `remoteg90ctl-cluster`.
+
 ## [0.10.0rc1] — 2026-11-29
 
 A release candidate with new receive and operating features: RTTY
