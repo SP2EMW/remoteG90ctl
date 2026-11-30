@@ -9,6 +9,11 @@ końca kraju przez internet w telefonie. Przy radiu stoi mały komputer z
 Linuksem; otwierasz stronę i masz wodospad, dźwięk w obie strony, sterowanie,
 FT8/FT4 i dziennik łączności.
 
+**Działa też na jednym komputerze podłączonym bezpośrednio do radia** — na
+przykład na laptopie na biurku obok G90: instalujesz go tam i otwierasz
+`http://127.0.0.1:8078` w przeglądarce tego komputera. Dostęp zdalny
+(Tailscale) jest opcjonalny.
+
 > **To wersja rozwojowa (0.x), sprawdzona na dokładnie jednym G90 — moim.**
 > Z Twoim radiem, firmware albo interfejsem może działać inaczej. Zanim
 > pozwolisz jej kluczować swój nadajnik, przeczytaj
