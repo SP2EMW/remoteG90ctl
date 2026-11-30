@@ -62,6 +62,13 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   remote access goes through a VPN (Tailscale) and HTTPS. Never use
   `tailscale funnel`: the page refuses requests that come without a tailnet
   identity.
+- **The operator makes the contacts.** The program gives you tools to see
+  where the bands are open — the Propagation window, the FT8 band scan, the
+  cluster spots — but it does not work stations for you, and there is no
+  unattended mode. FT8/FT4 sequences the messages of a contact you started,
+  as WSJT-X does, and stops transmitting after 6 minutes without a click or
+  a key press on the page; a closed tab or a sleeping phone ends the
+  transmission within 2 seconds.
 
 ## What it can do
 
