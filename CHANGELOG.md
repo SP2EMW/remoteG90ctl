@@ -33,6 +33,18 @@ section 11:
 
 ### Fixed
 
+- DX cluster (code review 2026-11-30):
+  - a message from the cluster process with a frequency too big for a float
+    no longer ends the server; no message from that process can end it now;
+  - spots from AR-Cluster and CC Cluster nodes with the spotter's state after
+    the time (`0012Z PA`) are no longer dropped;
+  - rows of an old `sh/wwv`/`sh/wcy` answer (older than six hours) are not
+    taken as the current solar report; the Propagation window ages a report
+    by the time it is for, not when it came in;
+  - `bye` goes only to a session the cluster logged in (not after a refused
+    login, where it would be typed as a callsign).
+- Propagation window: the SFI and K trend arrows compare reports of the same
+  kind (WWV with WWV, WCY with WCY).
 - Receive audio: in U-D/L-D (FT8, FT4, RTTY, SSTV) both the automatic and the
   manual notch are off and cleared; neither can be set until the mode
   changes. Before, only CW turned the automatic notch off, although

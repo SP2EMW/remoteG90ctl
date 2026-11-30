@@ -6832,7 +6832,7 @@ class PropagationWindow {
   private estimate(): void {
     const now = Date.now();
     const latest = this.cluster.solar;
-    const solar = latest !== null && now - latest.received_ms <= SOLAR_KEEP_MS ? latest : null;
+    const solar = latest !== null && now - (latest.report_ms ?? latest.received_ms) <= SOLAR_KEEP_MS ? latest : null;
     const light = this.home === null ? null : daylight(this.home, now);
     const figures = solar === null ? null : this.solarFigures(solar);
     this.estimates = SPOT_BANDS.map(([b]) => {
@@ -6932,15 +6932,18 @@ class PropagationWindow {
   private showSolar(): void {
     const latest = this.cluster.solar;
     // Kept six hours unless a newer one comes (owner's decision 2026-11-27).
-    const s = latest !== null && Date.now() - latest.received_ms <= SOLAR_KEEP_MS ? latest : null;
+    const s = latest !== null && Date.now() - (latest.report_ms ?? latest.received_ms) <= SOLAR_KEEP_MS ? latest : null;
     this.warnings.replaceChildren();
     if (s === null) {
       const state = this.cluster.statusText;
       this.solarLine.textContent = `no WWV/WCY report from the DX cluster yet${state === "" ? "" : ` (${state})`}`;
       return;
     }
-    // The trend against the report before (owner's request 2026-11-28).
-    const earlier = this.cluster.solarHistory.filter((r) => (r.report_ms ?? r.received_ms) < (s.report_ms ?? s.received_ms));
+    // The trend against the report before (owner's request 2026-11-28), of the
+    // same kind: WWV and WCY give their own K and SFI (review 2026-11-30, B9).
+    const earlier = this.cluster.solarHistory.filter(
+      (r) => r.kind === s.kind && (r.report_ms ?? r.received_ms) < (s.report_ms ?? s.received_ms),
+    );
     const before = (pick: (r: SolarReport) => number | null): number | null => {
       for (let i = earlier.length - 1; i >= 0; i--) {
         const value = pick(earlier[i]);

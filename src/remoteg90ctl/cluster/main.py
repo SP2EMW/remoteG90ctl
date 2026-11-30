@@ -78,7 +78,8 @@ Target = tuple[str, int, str]  # host, port, callsign
 @dataclass(slots=True)
 class _Login:
     connected_at: float = field(default_factory=time.monotonic)
-    call_sent: bool = False  # the cluster may hold a session from here on
+    call_sent: bool = False
+    taken: bool = False  # the cluster answered the callsign: a logged-in session
     sent_at: float = 0.0
     closed_by_cluster: bool = False
 
@@ -345,7 +346,9 @@ class ClusterProcess:
         finally:
             if self._telnet is writer:
                 self._telnet = None
-            if login.call_sent and not login.closed_by_cluster:
+            # Only a logged-in session gets the bye (AGENTS.md section 10; review
+            # 2026-11-30, B8): after a refused login it would be typed as a callsign.
+            if login.taken and not login.closed_by_cluster:
                 with contextlib.suppress(OSError, TimeoutError):
                     writer.write(BYE)
                     await asyncio.wait_for(writer.drain(), BYE_WAIT_S)
@@ -393,6 +396,7 @@ class ClusterProcess:
                 if _asks_for_login(lines, text.partial):
                     raise LoginNotTakenError(f"the cluster asked for the callsign again ({call})")
                 self._telnet = writer
+                login.taken = True
                 self._set_status("connected", f"{host}:{port} as {call}")
             if not login.call_sent and (data is None or _asks_for_login(lines, text.partial)):
                 # The callsign at login; besides it only the fixed solar query,

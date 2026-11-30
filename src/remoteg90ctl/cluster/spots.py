@@ -119,7 +119,9 @@ _SPOT = re.compile(
     r"(?P<dx>[A-Z0-9/]{2,20})\s+"
     r"(?P<comment>.*?)\s*"
     r"(?P<utc>[0-2]\d[0-5]\d)Z"
-    r"(?:\s+(?P<locator>[A-R]{2}\d{2}(?:[A-X]{2})?))?\s*",
+    # After the time a locator, or (AR-Cluster, CC Cluster) the spotter's
+    # state or province, e.g. "0012Z PA" (review 2026-11-30, A7).
+    r"(?:\s+(?:(?P<locator>[A-R]{2}\d{2}(?:[A-X]{2})?)|[A-Z]{2,3}))?\s*",
     re.IGNORECASE,
 )
 _CALL = re.compile(
