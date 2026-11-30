@@ -224,7 +224,8 @@ export function sender(msg: string): string | null {
   if (words.length === 5 && words[1] === "RR73;") return clean(words[3]); // a Fox's double message
   if (words[0] === "CQ") {
     const rest = words.slice(1);
-    if (rest.length >= 2 && /^([A-Z]{2,4}|\d{3})$/.test(rest[0])) return clean(rest[1]);
+    // The modifier as cqTarget takes it: 1-4 letters or 3 digits (review 2026-11-30, B10).
+    if (rest.length >= 2 && /^([A-Z]{1,4}|\d{3})$/.test(rest[0])) return clean(rest[1]);
     return rest.length ? clean(rest[0]) : null;
   }
   return words.length >= 2 ? clean(words[1]) : null;

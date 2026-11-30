@@ -102,6 +102,9 @@ test("FT4 cycles are 7.5 s", () => {
 test("senders and how a message relates to this station", () => {
   assert.equal(sender("CQ SP1ABC JO82"), "SP1ABC");
   assert.equal(sender("CQ DX DL8YHR JO41"), "DL8YHR");
+  // Any modifier cqTarget lets us send, also one letter: CQ E (Europe).
+  assert.equal(sender("CQ E DL8YHR JO41"), "DL8YHR");
+  assert.equal(sender("CQ 123 DL8YHR JO41"), "DL8YHR");
   assert.equal(sender("SP1ABC DL1XYZ -12"), "DL1XYZ");
   assert.equal(sender("<PJ4/K1ABC> W9XYZ RR73"), "W9XYZ");
   assert.equal(sender("TNX BOB 73 GL"), null);
