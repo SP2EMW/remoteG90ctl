@@ -15,6 +15,16 @@ section 11:
 
 ## [Unreleased]
 
+### Safety
+
+- FT8 band scan (code review 2026-11-30, owner's decision 2026-11-30): while
+  it runs, PTT, an automatic call and antenna tuning only stop it and put the
+  radio back (frequency, mode, PRE/ATT), and transmit nothing; the next press
+  transmits. Before, an automatic call went on transmitting on the scan's FT8
+  calling frequencies, and PTT could key on the scan's frequency in U-D with
+  the attenuator, leaving the radio there. A scan does not start while the
+  page transmits or calls.
+
 ### Changed
 
 - Documentation: the README (English and Polish) describes SSTV reception,
@@ -45,6 +55,11 @@ section 11:
     login, where it would be typed as a callsign).
 - Propagation window: the SFI and K trend arrows compare reports of the same
   kind (WWV with WWV, WCY with WCY).
+- FT8/FT4: changing "CQ to" only keeps it for the next CQ; it no longer
+  stops a QSO or transmission under way.
+- RTTY: text typed while a transmission finishes stays in the field for the
+  next one (it was dropped), and a macro clicked then says it was not sent;
+  text typed while a transmission started stays in the echo.
 - The page (code review 2026-11-30):
   - closing FT8/FT4 and the end of an FT8 band scan put the frequency and
     mode back through the page's radio state, so a window opening at the
