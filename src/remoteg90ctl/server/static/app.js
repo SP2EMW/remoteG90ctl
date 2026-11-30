@@ -6083,9 +6083,10 @@ const MAP_HEIGHT = 360;
 const NIGHT_GRID = 4; // one darkness value per 4 x 4 map pixels, smoothed when drawn
 const MAP_REDRAW_MS = 60000;
 // The band estimate is worked out when the window opens, when a solar report
-// comes in, and every 30 min (owner's requests 2026-11-29); the other rows
+// comes in, and every minute (owner's request 2026-11-30: with 30 min, 160 and
+// 80 m stayed "good" for up to half an hour after sunrise); the other rows
 // follow the spots and the scan.
-const ESTIMATE_EVERY_MS = 30 * 60000;
+const ESTIMATE_EVERY_MS = 60000;
 // The FT8 band scan (D64 point 9; owner's decisions 2026-11-27): started only by
 // its button in the Propagation window, on the bands chosen in its dialog. The
 // attenuator is on for the whole scan; on each band the radio goes to the FT8
