@@ -27,6 +27,8 @@ section 11:
 
 ### Changed
 
+- Propagation window: the list under the map is titled "Stations without a
+  locator" (the stations with one are on the map).
 - Documentation: the README (English and Polish) describes SSTV reception,
   the DX cluster, the Propagation window and the FT8 band scan, and no longer
   says FT8/FT4 are the only digital modes; the installation guide names the

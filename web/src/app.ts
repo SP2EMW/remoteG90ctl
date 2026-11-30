@@ -6887,6 +6887,8 @@ class PropagationWindow {
     this.scanState.textContent = this.scan.progress();
     const unplaced = [...this.scan.stations.values()].filter((st) => st.grid === null || locatorCentre(st.grid) === null);
     unplaced.sort((a, b) => a.band.localeCompare(b.band, undefined, { numeric: true }) || b.snr - a.snr);
+    // The list holds only these; the others are on the map (owner's request 2026-11-30).
+    el<HTMLElement>("scan-list-title").hidden = unplaced.length === 0;
     this.scanList.replaceChildren(
       ...unplaced.map((st) => {
         const tr = document.createElement("tr");
