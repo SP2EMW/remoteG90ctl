@@ -58,6 +58,16 @@ export function locatorCentre(locator: string): { lat: number; lon: number } | n
 
 // ---- The FT8 band scan (D64 point 9): stations heard, by band.
 
+// The great-circle distance in km between two points (the map's station
+// bubble, owner's request 2026-11-30).
+export function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
 export interface ScanStation {
   call: string;
   band: string;

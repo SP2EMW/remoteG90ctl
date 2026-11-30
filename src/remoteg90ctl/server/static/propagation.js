@@ -52,6 +52,16 @@ export function locatorCentre(locator) {
     }
     return { lat, lon };
 }
+// ---- The FT8 band scan (D64 point 9): stations heard, by band.
+// The great-circle distance in km between two points (the map's station
+// bubble, owner's request 2026-11-30).
+export function distanceKm(a, b) {
+    const rad = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * rad;
+    const dLon = (b.lon - a.lon) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
 // Results stay until the next scan, at most three hours (owner's decision
 // 2026-11-27).
 export const SCAN_KEPT_MS = 3 * 60 * 60 * 1000;

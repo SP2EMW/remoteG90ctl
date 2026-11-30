@@ -79,6 +79,7 @@ import {
   type ScanStation,
   addHeard,
   darkness,
+  distanceKm,
   heardFrom,
   BAND_MHZ,
   countGrade,
@@ -6388,6 +6389,7 @@ const MAP_WIDTH = 720; // the map's own pixels (equirectangular, 2 per degree)
 const MAP_HEIGHT = 360;
 const NIGHT_GRID = 4; // one darkness value per 4 x 4 map pixels, smoothed when drawn
 const MAP_REDRAW_MS = 60_000;
+const MAP_TIP_MAX = 8; // stations in the map's bubble; then "+N more"
 // The band estimate is worked out when the window opens, when a solar report
 // comes in, and every minute (owner's request 2026-11-30: with 30 min, 160 and
 // 80 m stayed "good" for up to half an hour after sunrise); the other rows
@@ -6776,6 +6778,8 @@ class PropagationWindow {
   private bandsShownAt = 0;
   private estimateTimer: number | undefined;
   private estimates: ({ sp: Estimate; lp: Estimate } | null)[] = [];
+  private readonly mapTip = el<HTMLElement>("propagation-map-tip");
+  private readonly mapTitle = this.map.title;
 
   constructor(
     private readonly cluster: ClusterWindow,
@@ -6785,6 +6789,16 @@ class PropagationWindow {
     this.home = locatorCentre(locator);
     this.map.width = MAP_WIDTH;
     this.map.height = MAP_HEIGHT;
+    // The stations under the pointer in a bubble; on a phone a touch shows it
+    // (owner's request 2026-11-30).
+    this.map.addEventListener("pointermove", (e) => this.showMapTip(e));
+    this.map.addEventListener("pointerdown", (e) => this.showMapTip(e));
+    this.map.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "mouse") this.hideMapTip();
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (e.target !== this.map) this.hideMapTip();
+    });
     this.openButton.addEventListener("click", () => this.setOpen(this.box.hidden));
     el<HTMLButtonElement>("propagation-close").addEventListener("click", () => this.setOpen(false));
     // A new solar report (or the first one after subscribing) is worked into
@@ -6887,6 +6901,8 @@ class PropagationWindow {
     this.scanState.textContent = this.scan.progress();
     const unplaced = [...this.scan.stations.values()].filter((st) => st.grid === null || locatorCentre(st.grid) === null);
     unplaced.sort((a, b) => a.band.localeCompare(b.band, undefined, { numeric: true }) || b.snr - a.snr);
+    // The list holds only these; the others are on the map (owner's request 2026-11-30).
+    el<HTMLElement>("scan-list-title").hidden = unplaced.length === 0;
     this.scanList.replaceChildren(
       ...unplaced.map((st) => {
         const tr = document.createElement("tr");
@@ -7067,6 +7083,59 @@ class PropagationWindow {
   private solarFigures(s: SolarReport): SolarFigures {
     const wcy = [...this.cluster.solarHistory].reverse().find((r) => r.kind === "WCY");
     return { sfi: s.sfi, k: s.k, exp_k: wcy?.exp_k ?? null, sa: wcy?.sa ?? null, au: wcy?.au ?? null };
+  }
+
+  // Where on the map (in its own pixels) the pointer is: the canvas is shown
+  // with object-fit: contain.
+  private mapPoint(e: PointerEvent): { x: number; y: number; perPx: number } | null {
+    const rect = this.map.getBoundingClientRect();
+    const scale = Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT);
+    if (!(scale > 0)) return null;
+    const left = rect.left + (rect.width - MAP_WIDTH * scale) / 2;
+    const top = rect.top + (rect.height - MAP_HEIGHT * scale) / 2;
+    return { x: (e.clientX - left) / scale, y: (e.clientY - top) / scale, perPx: 1 / scale };
+  }
+
+  private showMapTip(e: PointerEvent): void {
+    const point = this.mapPoint(e);
+    if (point === null) return;
+    // A finger is less precise than a mouse.
+    const reach = (e.pointerType === "mouse" ? 6 : 14) * point.perPx;
+    const near: ScanStation[] = [];
+    for (const st of this.scan.stations.values()) {
+      const at = st.grid === null ? null : locatorCentre(st.grid);
+      if (at === null) continue;
+      const sx = ((at.lon + 180) / 360) * MAP_WIDTH;
+      const sy = ((90 - at.lat) / 180) * MAP_HEIGHT;
+      if (Math.abs(sx - point.x) <= reach && Math.abs(sy - point.y) <= reach) near.push(st);
+    }
+    if (near.length === 0) {
+      this.hideMapTip();
+      return;
+    }
+    near.sort((a, b) => a.band.localeCompare(b.band, undefined, { numeric: true }) || b.snr - a.snr);
+    const lines = near.slice(0, MAP_TIP_MAX).map((st) => {
+      const at = st.grid === null ? null : locatorCentre(st.grid);
+      const km = at === null || this.home === null ? "" : `, ${Math.round(distanceKm(this.home, at))} km`;
+      const time = new Date(st.at).toISOString().slice(11, 16);
+      return `${st.band} ${st.call} — ${countryOf(st.call) ?? "country unknown"}, ${st.grid ?? ""}, ${signedDb(st.snr)} dB, ${time} UTC${km}`;
+    });
+    if (near.length > MAP_TIP_MAX) lines.push(`+${near.length - MAP_TIP_MAX} more`);
+    this.mapTip.textContent = lines.join("\n");
+    this.mapTip.hidden = false;
+    this.map.title = ""; // not the map's own tooltip over the bubble
+    // Next to the pointer, inside the window.
+    const width = this.mapTip.offsetWidth;
+    const height = this.mapTip.offsetHeight;
+    const x = e.clientX + 14 + width > window.innerWidth ? e.clientX - 14 - width : e.clientX + 14;
+    const y = Math.min(e.clientY + 14, window.innerHeight - height - 4);
+    this.mapTip.style.left = `${Math.max(4, x)}px`;
+    this.mapTip.style.top = `${Math.max(4, y)}px`;
+  }
+
+  private hideMapTip(): void {
+    this.mapTip.hidden = true;
+    this.map.title = this.mapTitle;
   }
 
   private drawMap(): void {
