@@ -64,6 +64,13 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **Tylko sieć prywatna.** Serwer nigdy nie wystawia się wprost do internetu;
   dostęp zdalny idzie przez VPN (Tailscale) i HTTPS. Nigdy nie używaj
   `tailscale funnel`: strona odrzuca żądania bez tożsamości z tailnetu.
+- **Łączności prowadzi operator.** Program daje narzędzia, żeby zobaczyć,
+  gdzie pasma są otwarte — okno Propagation, przegląd pasm FT8, spoty z
+  klastra — ale nie robi łączności za Ciebie i nie ma trybu pracy bez
+  operatora. FT8/FT4 prowadzi kolejne komunikaty łączności, którą zacząłeś,
+  tak jak WSJT-X, i przestaje nadawać po 6 minutach bez kliknięcia albo
+  naciśnięcia klawisza na stronie; zamknięta karta albo uśpiony telefon
+  kończą nadawanie w ciągu 2 sekund.
 
 ## Co potrafi
 
