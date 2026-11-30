@@ -1083,6 +1083,12 @@ class Connection {
         });
     }
 }
+// The FT8 band scan and transmitting from the page (review 2026-11-30, B1/B4;
+// owner's decision 2026-11-30): while the scan runs, PTT, an automatic call or
+// a tuning only stop it and put the radio back, and transmit nothing; the next
+// press transmits. A scan does not start while the page transmits or calls.
+const scanGate = { running: () => false, stopForTx: (_why) => { } };
+const txGate = { busy: () => false };
 class Radio {
     get modeName() {
         return this.currentMode;
@@ -1286,6 +1292,11 @@ class Radio {
         });
         // Tuning transmits a carrier the guard cannot stop (decisions.md D43): ask first.
         this.atuTune.addEventListener("click", () => {
+            // During an FT8 band scan it only stops the scan (review 2026-11-30, B1).
+            if (scanGate.running()) {
+                scanGate.stopForTx("antenna tuning");
+                return;
+            }
             const where = this.frequency.textContent ?? "the current frequency";
             if (window.confirm(`Tune: the radio will transmit a carrier on ${where} (1–1.5 s with a matched antenna, about 10 s with a poor one) and the tuning cannot be stopped. Tune?`)) {
                 this.send("atu_tune");
@@ -3235,6 +3246,11 @@ function installTxControls(connection) {
         await tx.prepare(raw ? "raw" : "opus", raw ? 0 : Number(bitrate.value));
     };
     const press = async () => {
+        if (scanGate.running()) {
+            held = false;
+            scanGate.stopForTx("PTT");
+            return;
+        }
         if (calling)
             stopCall(""); // PTT takes over from an automatic call
         if (!confirmed) {
@@ -3255,6 +3271,7 @@ function installTxControls(connection) {
         if (lease !== null || tx.sending)
             end("");
     };
+    txGate.busy = () => calling || held || lease !== null || tx.sending;
     // Recorder and automatic call (owner's decisions 2026-11-09): the recording
     // (at most 15 s) lives in this page only. A call is an ordinary transmission
     // — a new lease each time, renewed by this page, with every limit — that
@@ -3309,6 +3326,10 @@ function installTxControls(connection) {
     const sendCall = () => {
         if (!calling || recorded === null)
             return;
+        if (scanGate.running()) {
+            stopCall("Automatic call stopped: an FT8 band scan is running");
+            return;
+        }
         held = true;
         tx.startReplay(recorded); // played only once the lease is granted (tx.sending)
         txRequestId = connection.send("tx_request", { antenna_confirmed: true });
@@ -3345,6 +3366,10 @@ function installTxControls(connection) {
     callButton.addEventListener("click", () => {
         if (recorded === null)
             return;
+        if (scanGate.running()) {
+            scanGate.stopForTx("automatic call");
+            return;
+        }
         // Every automatic call is approved on its own (owner's request 2026-11-09).
         const approved = window.confirm(`Start the AUTOMATIC CALL on the antenna: ${onAir()}.\n\n` +
             `The recording (${(recorded.length / 48000).toFixed(1)} s) is transmitted, then again every ` +
@@ -4376,7 +4401,9 @@ class DigitalReceiver {
             }
             this.cqToInput.value = to;
             this.stored.cqTo = to;
-            this.changed();
+            // Only kept: it goes with the next CQ; a QSO or transmission under way
+            // goes on (review 2026-11-30, B2).
+            saveSetting(FT8_KEY, JSON.stringify(this.stored));
         });
         this.cqButton.addEventListener("click", () => {
             const to = cqTarget(this.cqToInput.value);
@@ -5184,14 +5211,18 @@ class RttyReceiver {
             this.give(text);
         else if (this.lease === null && !this.starting)
             void this.transmit(text, false);
+        else
+            errorBox.show(`RTTY macro "${macro.name}": the transmission is finishing; nothing sent (click it again after it ends)`);
     }
     // ---- Transmission
     // Typing: before a transmission the text area just holds it; during one,
     // each character goes to the server (in batches of RTTY_TYPE_BATCH_MS) and
     // cannot be taken back.
     typing(e) {
-        if (this.lease === null)
-            return; // ordinary editing until TX
+        // Ordinary editing until TX, and again while it finishes: that text waits
+        // for the next transmission (review 2026-11-30, A8).
+        if (this.lease === null || this.ending)
+            return;
         e.preventDefault();
         let add = "";
         if (e.inputType === "insertText" || e.inputType === "insertReplacementText")
@@ -5201,7 +5232,7 @@ class RttyReceiver {
         else if (e.inputType === "insertFromPaste")
             add = e.dataTransfer?.getData("text/plain") ?? e.data ?? "";
         const text = sendable(add);
-        if (text === "" || this.ending)
+        if (text === "")
             return;
         this.typeArea.value += text;
         this.typed += text;
@@ -5271,9 +5302,10 @@ class RttyReceiver {
             this.stopTx(`RTTY transmission refused: ${String(answer.message ?? answer.error)}`);
             return;
         }
-        this.given = text;
+        // Typed while it started: already given (or still waiting in `typed`, which
+        // endTx sends); it stays in the echo (review 2026-11-30, A9).
+        this.given = text + this.given;
         this.keyed = 0;
-        this.typed = "";
         if (fromTypeArea)
             this.typeArea.value = ""; // what was typed is on its way
         this.txState.textContent = "transmitting";
@@ -6179,16 +6211,13 @@ class Ft8BandScan {
         // A frequency change not made by the scan: ask; "continue" tunes back.
         // The listeners run before the page notes the new frequency: look once it has.
         radio.retuneListeners.push(() => window.setTimeout(() => this.retuned(), 0));
-        // PTT takes over at once (no dialog while transmitting).
-        el("ptt").addEventListener("pointerdown", () => this.stop("PTT"));
-        const keys = new Set();
-        window.addEventListener("keydown", (e) => {
-            keys.add(e.code);
-            if (keys.has("ControlLeft") && keys.has("AltLeft"))
-                this.stop("left Ctrl + left Alt (PTT keys)");
-        });
-        window.addEventListener("keyup", (e) => keys.delete(e.code));
-        window.addEventListener("blur", () => keys.clear());
+        // PTT, an automatic call: the scan stops and the radio goes back, and
+        // nothing is transmitted (scanGate, owner's decision 2026-11-30).
+        scanGate.running = () => this.running;
+        scanGate.stopForTx = (why) => {
+            this.stop(why);
+            errorBox.show(`FT8 band scan stopped (${why}); the radio is back as before the scan. Nothing was transmitted: press again to transmit.`);
+        };
         // A page closed or reloaded during the scan: try to put the radio back
         // (review 2026-11-30, B6; it may not reach the server).
         window.addEventListener("pagehide", () => this.stop("the page was closed"));
@@ -6221,6 +6250,11 @@ class Ft8BandScan {
     allows(type) {
         if (!this.running || this.asking || !(type.startsWith("set_") || type === "atu_tune"))
             return true;
+        // A tuning transmits: it only stops the scan (owner's decision 2026-11-30).
+        if (type === "atu_tune") {
+            scanGate.stopForTx("antenna tuning");
+            return false;
+        }
         if (!this.confirmStop("a radio setting is being changed")) {
             this.tunedAt = performance.now(); // the page may show the change for a moment
             return false;
@@ -6254,6 +6288,11 @@ class Ft8BandScan {
             errorBox.show("FT8 band scan: the radio's PRE/ATT is not known yet; try again in a moment");
             return;
         }
+        // Not while the page transmits or calls (review 2026-11-30, B1).
+        if (txGate.busy()) {
+            errorBox.show("FT8 band scan: not while transmitting or calling; stop that first");
+            return;
+        }
         if (!openingModeWindow("scan"))
             return;
         // One scan at a time, also while listening starts (review 2026-11-30, B5).
@@ -6269,7 +6308,7 @@ class Ft8BandScan {
             errorBox.show("FT8 band scan: listening could not start");
             return;
         }
-        if (this.running)
+        if (this.running || txGate.busy())
             return;
         const audio = this.listening.audio;
         this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState };
