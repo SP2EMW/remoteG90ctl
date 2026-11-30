@@ -56,6 +56,9 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   który nikomu nie ufa — także reszcie tego programu.
 - **Klientem jest przeglądarka.** Na laptopie ani telefonie nic nie trzeba
   instalować.
+- **Prosty interfejs.** Tylko to, czego potrzeba do pracy, bez ozdobników:
+  bez skórek, bez udawanych gałek i wskaźników wychyłowych. Strona działa
+  szybko na telefonie i na słabym łączu.
 - **Pod słabe łącza.** Dźwięk w Opus, wodospad, który można spowolnić albo
   wyłączyć, i nic nie jest wysyłane, jeśli nikt na to nie patrzy.
 - **Zmierzone, nie zgadywane.** G90 obsługuje tylko część CI-V Icoma, a

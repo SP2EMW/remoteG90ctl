@@ -53,6 +53,9 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   that can key the radio sits in one small, separate process, and it does not
   trust anybody — including the rest of this program.
 - **The browser is the client.** Nothing to install on a laptop or a phone.
+- **A plain interface.** Only what you need to operate, without decoration:
+  no skins, no imitation knobs or analogue meters. The page stays quick on a
+  phone and on a slow link.
 - **Built for weak links.** Opus audio, a waterfall you can slow down or
   switch off, nothing sent that nobody is looking at.
 - **Measured, not guessed.** The G90 implements only part of Icom's CI-V, and
