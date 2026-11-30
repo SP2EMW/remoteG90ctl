@@ -23,7 +23,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from remoteg90ctl.cluster.spots import MAX_COMMENT_CHARS, check_call, check_host, check_port
 from remoteg90ctl.logging_setup import kv
@@ -65,6 +65,15 @@ _UTC = re.compile(r"[0-2]\d[0-5]\d")
 _LOCATOR = re.compile(r"[A-R]{2}\d{2}(?:[A-X]{2})?")
 
 
+MAX_FREQ_KHZ = 1e9
+# A time in ms that a page can show (JavaScript's safe integers).
+_MAX_MS = 2**53 - 1
+
+
+def _valid_ms(value: object) -> TypeGuard[int]:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 < value <= _MAX_MS
+
+
 def valid_spot(message: Message) -> Message | None:
     """The spot fields of a message from the cluster process, checked again
     (it is the one process with network access), or None."""
@@ -75,11 +84,13 @@ def valid_spot(message: Message) -> Message | None:
         return None
     if not (isinstance(dx, str) and _CALL_TEXT.fullmatch(dx)):
         return None
+    # The range first: a huge integer cannot be turned into a float (review
+    # 2026-11-30, A2); comparing it with a float is exact and never fails.
     if (
         isinstance(freq, bool)
         or not isinstance(freq, int | float)
+        or not 0 < freq < MAX_FREQ_KHZ
         or not math.isfinite(freq)
-        or freq <= 0
     ):
         return None
     if not isinstance(comment, str) or len(comment) > MAX_COMMENT_CHARS:
@@ -90,7 +101,7 @@ def valid_spot(message: Message) -> Message | None:
         return None
     if locator is not None and not (isinstance(locator, str) and _LOCATOR.fullmatch(locator)):
         return None
-    if isinstance(received, bool) or not isinstance(received, int):
+    if not _valid_ms(received):
         return None
     return {
         "spotter": spotter,
@@ -111,7 +122,7 @@ def valid_solar(message: Message) -> Message | None:
         return None
     if isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23:
         return None
-    if isinstance(received, bool) or not isinstance(received, int):
+    if not _valid_ms(received):
         return None
     figures: dict[str, int | None] = {}
     for name, high in (("sfi", 999), ("a", 400), ("k", 9)):
@@ -136,7 +147,12 @@ def valid_solar(message: Message) -> Message | None:
     report = message.get("report_ms", received)  # the time the report is for
     if report is None:
         report = received
-    if isinstance(report, bool) or not isinstance(report, int):
+    if not _valid_ms(report):
+        return None
+    # A row of an old sh/wwv or sh/wcy answer is not a report for now (review
+    # 2026-11-30, B7): only those for the last SOLAR_KEEP_S, or up to an hour
+    # ahead (a clock a little off).
+    if not received - SOLAR_KEEP_S * 1000 <= report <= received + 3_600_000:
         return None
     return {
         "kind": kind,
@@ -241,7 +257,11 @@ class ClusterHub:
         """The reports received in the last SOLAR_KEEP_S, oldest first (by the
         time they are for)."""
         oldest = self._clock() * 1000 - SOLAR_KEEP_S * 1000
-        return [r for r in self._solar_reports if r["received_ms"] >= oldest]
+        return [
+            r
+            for r in self._solar_reports
+            if r["received_ms"] >= oldest and (r.get("report_ms") or r["received_ms"]) >= oldest
+        ]
 
     @property
     def solar(self) -> Message | None:
@@ -409,7 +429,15 @@ class ClusterHub:
             except ValueError:
                 continue
             if isinstance(message, dict) and message.get("v") == PROTOCOL_VERSION:
-                self._on_message(message)
+                # The process passes on data from the internet: nothing in a
+                # message may end the server (review 2026-11-30, A2).
+                try:
+                    self._on_message(message)
+                except Exception as exc:
+                    logger.warning(
+                        "cluster_message_failed",
+                        extra=kv(error=f"{type(exc).__name__}: {exc}"[:200]),
+                    )
 
     def _on_message(self, message: Message) -> None:
         kind = message.get("event")

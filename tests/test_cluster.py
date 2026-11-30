@@ -89,6 +89,11 @@ def test_control_characters_become_spaces() -> None:
         ),
         ("DX de W1AW:  3573.5  JA1ABC  2359Z", ("W1AW", 3573.5, "JA1ABC", "", "2359", None)),
         (
+            # AR-Cluster and CC Cluster: the spotter's state after the time.
+            "DX de W3LPL:     14025.0  DL1XYZ       CW 25 dB 28 WPM CQ     0012Z PA",
+            ("W3LPL", 14025.0, "DL1XYZ", "CW 25 dB 28 WPM CQ", "0012", None),
+        ),
+        (
             "dx de sp7abc: 14200.0 9a1a <b>bold</b> 1200Z",
             ("SP7ABC", 14200.0, "9A1A", "<b>bold</b>", "1200", None),
         ),
@@ -338,7 +343,9 @@ async def test_a_callsign_the_cluster_does_not_answer_is_no_connection(tmp_path:
                 client.send({"v": 1, "type": "query_solar"})  # not logged in: nothing
                 status = await client.next("status", state="retrying")
                 assert reason in status["message"]
-                assert bytes(cluster.received).startswith(b"SP2EMW\r\nbye\r\n")
+                # Not logged in: no bye (it would be typed as a callsign).
+                assert bytes(cluster.received).startswith(b"SP2EMW\r\n")
+                assert b"bye" not in bytes(cluster.received)
         finally:
             await cluster.stop()
 
@@ -613,8 +620,28 @@ def test_spots_from_the_process_are_checked_again() -> None:
         {"utc": "9999"},
         {"locator": "JO93 <b>"},
         {"received_ms": "now"},
+        {"received_ms": 2**60},  # no date a page can show
+        {"freq_khz": 10**400},  # too big for a float: refused, not an error
+        {"freq_khz": 0},
     ):
         assert valid_spot(spot_message(**bad)) is None, bad
+
+
+def test_no_message_from_the_process_ends_the_server(tmp_path: Path) -> None:
+    hub = ClusterHub(tmp_path / "c.sock", tmp_path / "state")
+    hub._on_message(spot_message(freq_khz=10**400))
+    hub._on_message(
+        {
+            "event": "solar",
+            "kind": "WWV",
+            "source": "VE7CC",
+            "hour": 1,
+            "k": 1,
+            "received_ms": 1_800_000_000_000,
+            "report_ms": 10**400,
+        }
+    )
+    assert hub.subscribe("p", lambda _m: None) == []
 
 
 async def test_the_hub_tells_the_process_the_saved_cluster_and_relays_spots(tmp_path: Path) -> None:
@@ -832,6 +859,19 @@ def test_solar_reports_from_the_process_are_checked_again() -> None:
         {"sfi": None, "a": None, "k": None},
     ):
         assert valid_solar({**good, **bad}) is None, bad
+    # A row of an old sh/wwv answer is not a report for now: only the last
+    # six hours, or up to an hour ahead.
+    now = 1_800_000_000_000
+    for report, kept in (
+        (now - 5 * 3_600_000, True),
+        (now - 7 * 3_600_000, False),
+        (now - 3 * 86_400_000, False),
+        (now + 3_000_000, True),
+        (now + 7_200_000, False),
+    ):
+        assert (
+            valid_solar({**good, "received_ms": now, "report_ms": report}) is not None
+        ) is kept, report
 
 
 def test_a_damaged_setting_means_no_cluster(tmp_path: Path) -> None:
