@@ -9,6 +9,11 @@ from the other end of the country over a phone connection. A small Linux box
 sits next to the radio; you open a page and get the waterfall, audio both
 ways, the controls, FT8/FT4 and a log.
 
+**It also works on a single computer connected straight to the radio** — for
+example a laptop on the desk next to the G90: install it there and open
+`http://127.0.0.1:8078` in that computer's browser. Remote access (Tailscale)
+is optional.
+
 > **This is a development version (0.x), tested on exactly one G90 — mine.**
 > It may behave differently with your radio, firmware or interface. Read
 > [Safety](#safety-and-the-risk-that-remains) before you let it key your
