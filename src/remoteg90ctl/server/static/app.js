@@ -1161,7 +1161,9 @@ class Radio {
         this.send = () => { };
         // The CW skimmer (D62): a narrow receive filter around an audio tone; the
         // filter from before is kept for restoreWide. Only in the sideband modes.
-        this.beforeNarrow = null;
+        // Per mode: a mode change with the window open keeps the other mode's
+        // filter from before too (review 2026-11-30, A3).
+        this.beforeNarrow = {};
         // A click or tap on the waterfall or scale: FT8/FT4 may take it (the TX
         // tone) while it runs; otherwise the radio is tuned there.
         this.onClickHz = null;
@@ -1305,9 +1307,8 @@ class Radio {
         const above = mode === "USB" || mode === "U-D";
         if (mode === null || (!below && !above))
             return false;
-        if (this.beforeNarrow === null || this.beforeNarrow.mode !== mode) {
-            this.beforeNarrow = { mode, band: this.overrides[mode] ?? null };
-        }
+        if (!(mode in this.beforeNarrow))
+            this.beforeNarrow[mode] = this.overrides[mode] ?? null;
         const low = Math.max(50, Math.round(audioHz - widthHz / 2));
         const high = low + Math.round(widthHz);
         this.overrides[mode] = below ? [-high, -low] : [low, high];
@@ -1320,20 +1321,22 @@ class Radio {
     renarrow(widthHz) {
         const mode = this.currentMode;
         const band = mode === null ? undefined : this.overrides[mode];
-        if (this.beforeNarrow === null || this.beforeNarrow.mode !== mode || band === undefined)
+        if (mode === null || !(mode in this.beforeNarrow) || band === undefined)
             return false;
         const centre = Math.abs(band[0] + band[1]) / 2;
         return this.narrowTo(centre, widthHz);
     }
     restoreWide() {
         const before = this.beforeNarrow;
-        if (before === null)
+        if (Object.keys(before).length === 0)
             return;
-        if (before.band === null)
-            delete this.overrides[before.mode];
-        else
-            this.overrides[before.mode] = before.band;
-        this.beforeNarrow = null;
+        for (const [mode, band] of Object.entries(before)) {
+            if (band === null)
+                delete this.overrides[mode];
+            else
+                this.overrides[mode] = band;
+        }
+        this.beforeNarrow = {};
         saveOverrides(this.overrides);
         this.updatePassband();
     }
@@ -4176,10 +4179,12 @@ class DigitalReceiver {
             // The frequency first: the mode is remembered for the band the radio
             // reports it on, so sent first it went to the FT8/FT4 band when that
             // band had been changed meanwhile.
+            // Through Radio, so the page knows what the radio was told: a window
+            // opening at once sets its own mode against it (review 2026-11-30, A1).
             if (before.hz !== null)
-                this.connection.send("set_frequency", { hz: before.hz });
+                this.radio.tuneTo(before.hz);
             if (mode !== null)
-                this.connection.send("set_mode", { mode });
+                this.radio.requestMode(mode);
         }
         this.before = null;
         this.worker?.terminate();
@@ -4873,9 +4878,14 @@ class RttyReceiver {
         // around it (owner's choice 2026-11-24).
         this.view.onRightClickHz = (hz) => {
             const dial = this.radio.frequencyHz;
-            if (!this.running || dial === null || this.sideband() === null)
+            const sideband = this.sideband();
+            if (!this.running || dial === null || sideband === null)
                 return false;
-            this.setMark(Math.abs(hz - dial) - RTTY_SHIFT_HZ / 2);
+            // On the other side of the dial there is nothing to hear: no mirrored
+            // tones (review 2026-11-30, A13).
+            const toneHz = sideband * (hz - dial);
+            if (toneHz > 0)
+                this.setMark(toneHz - RTTY_SHIFT_HZ / 2);
             return true;
         };
         // A click on a highlighted callsign, or a double click on any word that
@@ -4961,6 +4971,7 @@ class RttyReceiver {
         this.keep();
     }
     keep() {
+        const tones = `${this.stored.mark} ${this.stored.reverse}`;
         this.stored.mark = this.clampMark(Number(this.markInput.value) || RTTY_MARK_HZ);
         this.stored.reverse = this.reverseBox.checked;
         this.stored.afc = this.afcBox.checked;
@@ -4974,7 +4985,10 @@ class RttyReceiver {
         this.levelInput.value = String(this.stored.level);
         el("rtty-nr").value = String(this.stored.nr);
         saveSetting(RTTY_KEY, JSON.stringify(this.stored));
-        this.decoder.setTones(this.stored.mark, this.stored.reverse);
+        // Only new tones reset the decoder and AFC; "Log" or a macro does not
+        // (review 2026-11-30, A10).
+        if (`${this.stored.mark} ${this.stored.reverse}` !== tones)
+            this.decoder.setTones(this.stored.mark, this.stored.reverse);
         this.decoder.afc = this.stored.afc;
         this.showMarks();
     }
@@ -5003,6 +5017,9 @@ class RttyReceiver {
             this.state.textContent = "listening could not start";
             return;
         }
+        // Closed, or started again, while listening started (review 2026-11-30, A11).
+        if (this.running || this.box.hidden)
+            return;
         this.decoder.reset();
         this.listening.audio.onRttyPcm = (_seq, samples) => this.decoder.push(samples);
         this.running = true;
@@ -5426,6 +5443,9 @@ class CwWindow {
             this.state.textContent = "listening could not start";
             return;
         }
+        // Closed, or started again, while listening started (review 2026-11-30, A11).
+        if (this.running || this.box.hidden)
+            return;
         this.skimmer.reset();
         this.listening.audio.onCwPcm = (_seq, samples) => this.skimmer.push(samples);
         this.running = true;
@@ -5435,6 +5455,7 @@ class CwWindow {
     stop() {
         this.box.hidden = true;
         this.radio.leaveFixedMode("cw");
+        this.radio.restoreWide(); // the skimmer's narrow filter goes with it (review 2026-11-30, A3)
         if (!this.running)
             return;
         if (this.listening !== null)
@@ -5638,6 +5659,9 @@ class SstvWindow {
             this.state.textContent = "listening could not start";
             return;
         }
+        // Closed, or started again, while listening started (review 2026-11-30, A11).
+        if (this.worker !== null || this.box.hidden)
+            return;
         const worker = new Worker("/static/sstv-worker.js", { type: "module" });
         worker.onmessage = (e) => this.answer(e.data);
         worker.onerror = (e) => errorBox.show(`SSTV decoder: ${e.message}`);
@@ -6126,6 +6150,7 @@ class Ft8BandScan {
         this.lastClock = 0; // UTC ms of the newest clock frame
         this.bandOf = new Map(); // cycle start -> band, for the decodes
         this.asking = false;
+        this.starting = false; // listening starting for a new scan
         this.tunedAt = 0; // performance.now() of the scan's own tuning
         this.lastAudio = 0; // performance.now() of the last audio frame
         const kept = (() => {
@@ -6164,6 +6189,9 @@ class Ft8BandScan {
         });
         window.addEventListener("keyup", (e) => keys.delete(e.code));
         window.addEventListener("blur", () => keys.clear());
+        // A page closed or reloaded during the scan: try to put the radio back
+        // (review 2026-11-30, B6; it may not reach the server).
+        window.addEventListener("pagehide", () => this.stop("the page was closed"));
         // No mode is remembered for a band while the scan runs (as FT8/FT4).
         const before = radio.digitalActive;
         radio.digitalActive = () => before() || this.running;
@@ -6174,9 +6202,14 @@ class Ft8BandScan {
         const dial = this.dial;
         if (!this.running || dial === null || this.radio.frequencyHz === dial || this.asking)
             return;
-        // A reading of the old frequency may still come in just after tuning.
-        if (performance.now() - this.tunedAt < SCAN_TUNE_WAIT_MS)
+        // A reading of the old frequency may still come in just after tuning:
+        // look again once that time is over, so that a real change is not missed
+        // (review 2026-11-30, B12).
+        const since = performance.now() - this.tunedAt;
+        if (since < SCAN_TUNE_WAIT_MS) {
+            window.setTimeout(() => this.retuned(), SCAN_TUNE_WAIT_MS - since + 50);
             return;
+        }
         if (this.confirmStop("the frequency was changed"))
             this.stop("the frequency was changed");
         else
@@ -6208,19 +6241,36 @@ class Ft8BandScan {
     }
     // From the dialog's Start (a click: listening may start).
     async start(bands) {
-        if (this.running || bands.length === 0)
+        if (this.running || this.starting || bands.length === 0)
             return;
         saveSetting(SCAN_BANDS_KEY, JSON.stringify(bands));
         if (this.listening === null) {
             errorBox.show("FT8 band scan: receive audio does not work in this browser");
             return;
         }
+        // PRE/ATT must be known, to be put back after the scan (review 2026-11-30, B6).
+        if (this.radio.frontEndState === "") {
+            this.radio.send("get_front_end");
+            errorBox.show("FT8 band scan: the radio's PRE/ATT is not known yet; try again in a moment");
+            return;
+        }
         if (!openingModeWindow("scan"))
             return;
-        if (!(await this.listening.ensureListening())) {
+        // One scan at a time, also while listening starts (review 2026-11-30, B5).
+        this.starting = true;
+        let listening;
+        try {
+            listening = await this.listening.ensureListening();
+        }
+        finally {
+            this.starting = false;
+        }
+        if (!listening) {
             errorBox.show("FT8 band scan: listening could not start");
             return;
         }
+        if (this.running)
+            return;
         const audio = this.listening.audio;
         this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState };
         this.bands = bands;
@@ -6247,7 +6297,12 @@ class Ft8BandScan {
             }
         }, 1000);
         const worker = new Worker("/static/ft8-worker.js", { type: "module" });
-        worker.onmessage = (e) => this.decoded(e.data);
+        // Its decodes count for this scan only: after it ends (for a few seconds),
+        // not in a new scan started meanwhile (review 2026-11-30, B11).
+        worker.onmessage = (e) => {
+            if (this.worker === worker || !this.running)
+                this.decoded(e.data);
+        };
         this.worker = worker;
         this.asking = true; // the scan's own change
         this.radio.send("set_front_end", { state: "att" });
@@ -6362,7 +6417,7 @@ class Ft8BandScan {
             if (before.hz !== null)
                 this.radio.tuneTo(before.hz);
             if (before.mode !== null)
-                this.radio.send("set_mode", { mode: before.mode });
+                this.radio.requestMode(before.mode); // review 2026-11-30, B3
             if (before.frontEnd !== "")
                 this.radio.send("set_front_end", { state: before.frontEnd });
             this.asking = false;

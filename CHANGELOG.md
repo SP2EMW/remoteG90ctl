@@ -45,6 +45,26 @@ section 11:
     login, where it would be typed as a callsign).
 - Propagation window: the SFI and K trend arrows compare reports of the same
   kind (WWV with WWV, WCY with WCY).
+- The page (code review 2026-11-30):
+  - closing FT8/FT4 and the end of an FT8 band scan put the frequency and
+    mode back through the page's radio state, so a window opening at the
+    same moment (CW, SSTV, a spot) sets its own mode correctly; before, the
+    radio could stay in LSB/USB (no audio through the DE-19) or in the wrong
+    sideband, remembered for the band;
+  - FT8 band scan: one scan at a time (two could start while listening
+    started); it needs the radio's PRE/ATT read first, so the attenuator is
+    always put back; a page closed during the scan tries to put the radio
+    back; decodes of a scan just ended no longer count in a new one; a real
+    change of the frequency within 5 s of a "go on" is noticed;
+  - closing the CW window puts back the receive filter from before the
+    skimmer narrowed it, also for a mode changed while the window was open;
+  - CW, RTTY and SSTV windows closed while listening was starting no longer
+    go on decoding unseen (nor leave a second timer or decoder);
+  - RTTY: "Log", a macro edit or a name/QTH change no longer resets the
+    decoder and AFC; a right click on the other side of the dial no longer
+    sets mirrored tones;
+  - FT8/FT4: a CQ with a one-letter modifier (`CQ E …`) shows its sender,
+    its country, and counts in the band scan.
 - Receive audio: in U-D/L-D (FT8, FT4, RTTY, SSTV) both the automatic and the
   manual notch are off and cleared; neither can be set until the mode
   changes. Before, only CW turned the automatic notch off, although
