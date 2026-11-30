@@ -187,3 +187,11 @@ test("after sunset in winter the high bands close (JO93, 29 November 15 UTC)", a
   assert.equal(grade(24.9), "poor");
   assert.equal(grade(28.07), "poor");
 });
+
+test("distance for the map's bubble", async () => {
+  const { distanceKm } = await import("../../src/remoteg90ctl/server/static/propagation.js");
+  // Warsaw - Berlin, about 517 km; a quarter of the equator, about 10008 km.
+  assert.ok(Math.abs(distanceKm({ lat: 52.23, lon: 21.01 }, { lat: 52.52, lon: 13.40 }) - 517) < 5);
+  assert.ok(Math.abs(distanceKm({ lat: 0, lon: 0 }, { lat: 0, lon: 90 }) - 10008) < 5);
+  assert.equal(distanceKm({ lat: 10, lon: 10 }, { lat: 10, lon: 10 }), 0);
+});
