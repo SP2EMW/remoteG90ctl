@@ -56,7 +56,7 @@ the installer always matches the program it installs. A release whose
 `install.sh` cannot take over (an older one) is refused before anything
 changes.
 
-A specific release: `REMOTEG90CTL_RELEASE=v0.9.0rc4` (also a candidate newer
+A specific release: `REMOTEG90CTL_RELEASE=v0.10.1rc1` (also a candidate newer
 than the newest release without a suffix). A branch instead of releases:
 `REMOTEG90CTL_BRANCH=main` — development code, not checked on the radio; an
 installation that follows a branch keeps following it on later runs.

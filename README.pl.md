@@ -88,7 +88,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **Obróbka dźwięku w przeglądarce:** filtry, notch ręczny i automatyczny,
   redukcja szumów przy odbiorze; filtry, korektor, kompresor, bramka szumów i
   presety przy nadawaniu; nagrane CQ, które woła za Ciebie.
-- **FT8/FT4:** dekodowanie w przeglądarce, prowadzenie łączności jak w WSJT-X.
+- **FT8/FT4:** dekodowanie w przeglądarce, prowadzenie łączności jak w WSJT-X
+  i CQ kierunkowe (CQ DX, CQ JA, CQ POTA…).
 - **CW skimmer** w U-D/L-D: do 8 sygnałów CW odczytywanych naraz w
   przeglądarce, ich znaki na wodospadzie; kliknięcie sygnału zawęża filtr
   odbioru wokół niego (200, 300 albo 500 Hz).

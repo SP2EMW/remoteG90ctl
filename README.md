@@ -86,7 +86,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
 - **Audio processing in the browser:** filters, manual and automatic notch,
   noise reduction for receive; filters, equaliser, compressor, noise gate and
   presets for transmit; record a CQ and let it call for you.
-- **FT8/FT4:** decoding in the browser, QSOs sequenced like in WSJT-X.
+- **FT8/FT4:** decoding in the browser, QSOs sequenced like in WSJT-X, and a
+  directed CQ (CQ DX, CQ JA, CQ POTA…).
 - **CW skimmer** in U-D/L-D: up to 8 CW signals read at once in the browser,
   their calls over the waterfall; a click on one narrows the receive filter
   around it (200, 300 or 500 Hz).

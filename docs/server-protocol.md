@@ -50,6 +50,8 @@ Messages have the same envelope as the guard protocol:
 | `set_split` | `on` (boolean) | as `get_vfo`, read back; switching on with `radio.ssb_data_mode` puts the other VFO from USB/LSB into U-D/L-D (it is selected for a moment for that); `vfo_mismatch`; refused during a transmission |
 | `get_rf_gain` | — | `rf_gain` (1–100 %, `14 02`) |
 | `set_rf_gain` | `percent` (integer 1–100) | `rf_gain` (read back); `rf_gain_mismatch` when the radio reports another value; refused during a transmission (`tx_active`) |
+| `get_af` | — | `level` (the radio's speaker volume 0–255, `14 01`) |
+| `set_af` | `level` (integer 0–255) | `level` (read back); used by the CLI (`remoteg90ctl af`); with `radio.mute_speaker` the server itself sets 0 (D64) |
 | `get_alc` | — | `alc`: `level` (0–255, `15 13`; 0 in receive), `display` (the number on the radio's display, from the measured scale in `server/alc.py`) |
 | `get_s_meter` | — | `s_meter`: `level` (0–255, `15 02`), `db` (relative to S9, from the measured scale), `text` (`S0`–`S9`, `S9+10` …) |
 | `atu_tune` | — | `max_s`, `min_interval_s`; the guard's `atu_tune` (D43): it lasts until the power meter reads zero twice (at least 3 s; over 30 s: lockout), the real time counts towards the duty cycle, the next one 10 s after the end, logged in the TX log; errors as for `tx_request`; from a browser `out_of_band` when the selected VFO is outside the bands of the account's ITU region (D54) |
