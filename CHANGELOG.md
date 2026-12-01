@@ -15,6 +15,16 @@ section 11:
 
 ## [Unreleased]
 
+## [0.10.1rc1] — 2026-12-01
+
+A bug-fix release candidate after the code review of 2026-11-30. An FT8 band
+scan no longer lets anything transmit while it runs; closing FT8/FT4 or the
+end of a scan puts the radio's mode back correctly; the DX cluster cannot end
+the server and keeps more spots; the Propagation window estimates the bands
+closer to what an FT8 scan hears and shows the stations on its map in a
+bubble; the notch is off in U-D/L-D. Not yet checked with the hardware
+checklist on the radio.
+
 ### Safety
 
 - FT8 band scan (code review 2026-11-30, owner's decision 2026-11-30): while
