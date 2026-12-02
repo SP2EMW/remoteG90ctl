@@ -2798,6 +2798,7 @@ const errorBox = {
 el<HTMLButtonElement>("errors-close").addEventListener("click", () => errorBox.close());
 
 const AUDIO_BITRATE_KEY = "remoteg90ctl.audioBitrate";
+const AUDIO_BACKGROUND_KEY = "remoteg90ctl.audioBackground";
 // The Opus encoder's complexity on the server (owner's request 2026-11-15).
 const AUDIO_COMPLEXITY_KEY = "remoteg90ctl.audioComplexity";
 // FT8/FT4 reception: full quality for weak signals (owner's decision 2026-11-12).
@@ -2828,6 +2829,7 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
   const complexity = el<HTMLSelectElement>("audio-complexity");
   const volume = el<HTMLInputElement>("audio-volume");
   const state = el<HTMLElement>("audio-state");
+  const background = el<HTMLInputElement>("audio-background");
   const audio = new RxAudio();
   installRxDsp(audio, radio);
   bitrate.value = loadSetting(AUDIO_BITRATE_KEY) ?? "24";
@@ -2852,17 +2854,53 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
       raw ? { codec: "raw" } : { codec: "opus", bitrate: Number(chosen), complexity: level },
     );
   };
+  // Background test (owner's decision 2026-12-02): a media player notification
+  // with the frequency and mode; its pause and play stop and start listening.
+  const media = "mediaSession" in navigator ? navigator.mediaSession : null;
+  const showMedia = (): void => {
+    if (media === null) return;
+    if (!background.checked) {
+      media.metadata = null;
+      media.playbackState = "none";
+      return;
+    }
+    const hz = radio.frequencyHz;
+    const where = hz === null ? "" : `${(hz / 1e6).toFixed(3)} MHz`;
+    media.metadata = new MediaMetadata({
+      title: "remoteG90ctl",
+      artist: [where, radio.intendedMode ?? ""].filter((part) => part !== "").join(" "),
+    });
+    media.playbackState = audio.running ? "playing" : "paused";
+  };
   const stop = (): void => {
     connection.send("audio_unsubscribe");
     audio.stop();
     button.textContent = "Listen";
     state.textContent = "";
+    showMedia();
   };
   const listen = async (): Promise<void> => {
     await audio.start();
     button.textContent = "Stop";
     subscribe();
+    showMedia();
   };
+  background.checked = loadSetting(AUDIO_BACKGROUND_KEY) === "1";
+  audio.setBackground(background.checked);
+  background.addEventListener("change", () => {
+    saveSetting(AUDIO_BACKGROUND_KEY, background.checked ? "1" : "0");
+    audio.setBackground(background.checked);
+    showMedia();
+  });
+  if (media !== null) {
+    media.setActionHandler("pause", () => {
+      if (audio.running) stop();
+    });
+    media.setActionHandler("play", () => {
+      if (!audio.running) void listen();
+    });
+  }
+  radio.retuneListeners.push(showMedia);
   button.addEventListener("click", () => {
     if (audio.running) {
       stop();

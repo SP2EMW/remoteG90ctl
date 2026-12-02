@@ -25,6 +25,11 @@ section 11:
   `server_closed` (logout, takeover, end of the session) or `bad_message`,
   and how long it was connected. To tell why a phone's page drops when it
   goes to the background (owner's request 2026-12-02).
+- Receive audio: a "background (test)" switch (owner's decision 2026-12-02)
+  plays the audio through the browser's media player, with a player
+  notification (frequency and mode; pause and play stop and start
+  listening), to test whether a phone then keeps the page going in the
+  background. Off by default; transmitting and the decoders are unchanged.
 
 ### Fixed
 

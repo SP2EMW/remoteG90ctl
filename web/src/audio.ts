@@ -78,6 +78,12 @@ export class RxAudio {
   private gain: GainNode | null = null;
   private decoder: AudioDecoder | null = null;
   private volume = 0.8;
+  // Background test (owner's decision 2026-12-02): the audio goes out through
+  // an <audio> element, a media player Android keeps alive in the background,
+  // instead of straight to the speaker.
+  private background = false;
+  private player: HTMLAudioElement | null = null;
+  private stream: MediaStreamAudioDestinationNode | null = null;
   private highPass: BiquadFilterNode[] = [];
   private lowPass: BiquadFilterNode[] = [];
   private notchFilter: BiquadFilterNode | null = null;
@@ -155,7 +161,7 @@ export class RxAudio {
     ]) {
       last = last.connect(stage);
     }
-    last.connect(gain).connect(context.destination);
+    last.connect(gain);
     const decoder = new AudioDecoder({
       output: (data: AudioData) => {
         const samples = new Float32Array(data.numberOfFrames);
@@ -173,7 +179,39 @@ export class RxAudio {
     this.node = node;
     this.gain = gain;
     this.decoder = decoder;
+    this.route();
     this.apply();
+  }
+
+  // Through the <audio> element (background test) or straight to the speaker.
+  setBackground(on: boolean): void {
+    this.background = on;
+    this.route();
+  }
+
+  private route(): void {
+    const context = this.context;
+    const gain = this.gain;
+    if (context === null || gain === null) return;
+    gain.disconnect();
+    if (!this.background) {
+      this.stopPlayer();
+      gain.connect(context.destination);
+      return;
+    }
+    this.stream ??= context.createMediaStreamDestination();
+    gain.connect(this.stream);
+    this.player ??= new Audio();
+    this.player.srcObject = this.stream.stream;
+    this.player.play().catch((err: unknown) => console.warn("background audio:", err));
+  }
+
+  private stopPlayer(): void {
+    if (this.player !== null) {
+      this.player.pause();
+      this.player.srcObject = null;
+    }
+    this.stream = null;
   }
 
   // Audio band in Hz (null: no filter), from the passband sliders.
@@ -228,6 +266,7 @@ export class RxAudio {
   }
 
   stop(): void {
+    this.stopPlayer();
     if (this.decoder !== null && this.decoder.state !== "closed") this.decoder.close();
     void this.context?.close();
     this.context = this.node = this.gain = this.decoder = null;
