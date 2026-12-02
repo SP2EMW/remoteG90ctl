@@ -8,7 +8,7 @@
 // (AGPL-3.0, ideas only: one line drawn per frame, scrolled rather than
 // redrawn) and SDR++ (zoom as a window of the band, max of merged bins), see
 // docs/third-party.md. No code is copied.
-import { FRAME_AUDIO, RxAudio, TxAudio } from "./audio.js";
+import { FRAME_AUDIO, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
 import { CYCLE_MS, CycleCollector, cycleIndex, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, columnTemplate, dragColumns, parseColumns } from "./columns.js";
@@ -2607,6 +2607,7 @@ const errorBox = {
 };
 el("errors-close").addEventListener("click", () => errorBox.close());
 const AUDIO_BITRATE_KEY = "remoteg90ctl.audioBitrate";
+const AUDIO_BACKGROUND_KEY = "remoteg90ctl.audioBackground";
 // The Opus encoder's complexity on the server (owner's request 2026-11-15).
 const AUDIO_COMPLEXITY_KEY = "remoteg90ctl.audioComplexity";
 // FT8/FT4 reception: full quality for weak signals (owner's decision 2026-11-12).
@@ -2622,6 +2623,7 @@ function installAudioControls(connection, radio) {
     const complexity = el("audio-complexity");
     const volume = el("audio-volume");
     const state = el("audio-state");
+    const background = el("audio-background");
     const audio = new RxAudio();
     installRxDsp(audio, radio);
     bitrate.value = loadSetting(AUDIO_BITRATE_KEY) ?? "24";
@@ -2645,17 +2647,67 @@ function installAudioControls(connection, radio) {
         const level = override !== null ? FT8_COMPLEXITY : Number(complexity.value);
         connection.send("audio_subscribe", raw ? { codec: "raw" } : { codec: "opus", bitrate: Number(chosen), complexity: level });
     };
+    // Background test (owner's decision 2026-12-02): a media player notification
+    // with the frequency and mode; its pause and play stop and start listening.
+    const media = "mediaSession" in navigator ? navigator.mediaSession : null;
+    let player = null;
+    // Plays the quiet loop while listening with the switch on; called from a
+    // click (Listen, the switch), as browsers start media only after a gesture.
+    const keepAlive = () => {
+        if (background.checked && audio.running) {
+            player ?? (player = Object.assign(new Audio(quietLoopUrl()), { loop: true }));
+            player.play().catch((err) => console.warn("background audio:", err));
+        }
+        else {
+            player?.pause();
+        }
+        showMedia();
+    };
+    const showMedia = () => {
+        if (media === null)
+            return;
+        if (!background.checked) {
+            media.metadata = null;
+            media.playbackState = "none";
+            return;
+        }
+        const hz = radio.frequencyHz;
+        const where = hz === null ? "" : `${(hz / 1e6).toFixed(3)} MHz`;
+        media.metadata = new MediaMetadata({
+            title: "remoteG90ctl",
+            artist: [where, radio.intendedMode ?? ""].filter((part) => part !== "").join(" "),
+        });
+        media.playbackState = audio.running ? "playing" : "paused";
+    };
     const stop = () => {
         connection.send("audio_unsubscribe");
         audio.stop();
         button.textContent = "Listen";
         state.textContent = "";
+        keepAlive();
     };
     const listen = async () => {
         await audio.start();
         button.textContent = "Stop";
         subscribe();
+        keepAlive();
     };
+    background.checked = loadSetting(AUDIO_BACKGROUND_KEY) === "1";
+    background.addEventListener("change", () => {
+        saveSetting(AUDIO_BACKGROUND_KEY, background.checked ? "1" : "0");
+        keepAlive();
+    });
+    if (media !== null) {
+        media.setActionHandler("pause", () => {
+            if (audio.running)
+                stop();
+        });
+        media.setActionHandler("play", () => {
+            if (!audio.running)
+                void listen();
+        });
+    }
+    radio.retuneListeners.push(showMedia);
     button.addEventListener("click", () => {
         if (audio.running) {
             stop();
@@ -2703,6 +2755,7 @@ function installAudioControls(connection, radio) {
         audio.stop();
         button.textContent = "Listen";
         state.textContent = "";
+        keepAlive();
         errorBox.show(`Listen: ${text}`);
     };
     return {

@@ -629,3 +629,33 @@ export class TxAudio {
 function clip(samples) {
     return samples.map((v) => Math.max(-1, Math.min(1, v)));
 }
+// Background test (owner's decision 2026-12-02, way A): a looping recording,
+// practically silent, played by an ordinary <audio> element. Android keeps a
+// page that plays media (with a player notification) going in the background;
+// the radio's audio itself still goes the usual way, without extra delay. A
+// faint noise (about -80 dBFS), not digital zero, so that it counts as sound.
+export function quietLoopUrl(seconds = 10, rate = 8000) {
+    const samples = seconds * rate;
+    const buffer = new ArrayBuffer(44 + samples * 2);
+    const view = new DataView(buffer);
+    const text = (at, value) => {
+        for (let i = 0; i < value.length; i++)
+            view.setUint8(at + i, value.charCodeAt(i));
+    };
+    text(0, "RIFF");
+    view.setUint32(4, 36 + samples * 2, true);
+    text(8, "WAVE");
+    text(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    text(36, "data");
+    view.setUint32(40, samples * 2, true);
+    for (let i = 0; i < samples; i++)
+        view.setInt16(44 + i * 2, Math.round((Math.random() - 0.5) * 6), true);
+    return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
+}
