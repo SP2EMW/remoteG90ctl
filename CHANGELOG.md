@@ -15,6 +15,17 @@ section 11:
 
 ## [Unreleased]
 
+### Added
+
+- System log: when a page's connection ends, the server writes why
+  (`page_closed`): `client_closed` (the page closed it, with its close code),
+  `no_pong` (no answer to the server's ping within 10 s: a frozen page or a
+  cut network), `send_timeout`/`send_error` (with what could not be sent:
+  messages, audio or waterfall), `connection_lost`, `connection_error`,
+  `server_closed` (logout, takeover, end of the session) or `bad_message`,
+  and how long it was connected. To tell why a phone's page drops when it
+  goes to the background (owner's request 2026-12-02).
+
 ## [0.10.1rc1] — 2026-12-01
 
 A bug-fix release candidate after the code review of 2026-11-30. An FT8 band

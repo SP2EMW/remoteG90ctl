@@ -692,3 +692,89 @@ async def test_renewals_do_not_wait_behind_a_slow_request(
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     assert not system.ptt_active
     await ws.close()
+
+
+# Why a page's connection ended: page_closed in the System log (owner's request 2026-12-02)
+
+
+def page_closes(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
+    return [
+        dict(getattr(record, "kv_fields", {}))
+        for record in caplog.records
+        if record.getMessage() == "page_closed"
+    ]
+
+
+async def test_page_closed_by_the_browser_is_logged(
+    web: tuple[System, TestClient[Any, Any]], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "status"))["ok"]
+    await ws.close()
+    await async_wait_for(lambda: bool(page_closes(caplog)))
+    [closed] = page_closes(caplog)
+    assert closed["account"] == FIRST["callsign"]
+    assert closed["reason"] == "client_closed"
+    assert closed["close_code"] == 1000
+    assert isinstance(closed["connected_s"], float)
+
+
+async def test_page_that_stops_answering_pings_is_logged(
+    web: tuple[System, TestClient[Any, Any]],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from remoteg90ctl.server import web as web_module  # noqa: PLC0415
+
+    caplog.set_level("INFO")
+    monkeypatch.setattr(web_module, "HEARTBEAT_S", 0.2)
+    _, client = web
+    # A frozen page: it never reads, so it never answers the server's ping.
+    ws = await client.ws_connect("/ws", headers=OURS, autoping=False)
+    await async_wait_for(lambda: bool(page_closes(caplog)))
+    [closed] = page_closes(caplog)
+    assert closed["reason"] == "no_pong"
+    assert closed["close_code"] == 1006
+    await ws.close()
+
+
+async def test_page_closed_by_the_server_is_logged(
+    web: tuple[System, TestClient[Any, Any]], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "status"))["ok"]
+    response = await client.post("/api/logout", headers=OURS)
+    assert response.status == 200
+    await async_wait_for(lambda: bool(page_closes(caplog)))
+    [closed] = page_closes(caplog)
+    assert closed["reason"] == "server_closed"
+    await ws.close()
+
+
+async def test_page_the_server_cannot_send_to_is_logged(
+    web: tuple[System, TestClient[Any, Any]],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from remoteg90ctl.server import web as web_module  # noqa: PLC0415
+
+    caplog.set_level("INFO")
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "status"))["ok"]
+
+    async def stuck(*_args: object, **_kwargs: object) -> None:
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(web_module, "SEND_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(web_module.web.WebSocketResponse, "send_str", stuck)
+    await ws.send_json({"v": 1, "id": 1, "type": "status"})
+    await async_wait_for(lambda: bool(page_closes(caplog)))
+    [closed] = page_closes(caplog)
+    assert closed["reason"] == "send_timeout"
+    assert closed["stream"] == "messages"
+    await ws.close()
