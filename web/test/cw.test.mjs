@@ -178,6 +178,10 @@ test("callsigns are picked out of the text", () => {
   assert.equal(lastCall("CQ CQ DE SP2EMW SP2EMW K"), "SP2EMW");
   assert.equal(lastCall("UR 599 TU"), null);
   assert.equal(lastCall("DL1XYZ DE OK1ABC/P"), "OK1ABC/P");
+  // Special event calls: a suffix of up to 7 letters (owner's report 2026-12-02).
+  assert.equal(lastCall("CQ DE DM4RLENE DM4RLENE PSE K"), "DM4RLENE");
+  assert.equal(lastCall("DE OP4ABCDEFG K"), "OP4ABCDEFG");
+  assert.equal(lastCall("DE OP4ABCDEFGH K"), null);
   assert.equal(Math.round(wpm(60)), 20);
 });
 
