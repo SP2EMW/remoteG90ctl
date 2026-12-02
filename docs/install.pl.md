@@ -53,7 +53,7 @@ je i przekazuje pracę skryptowi `install.sh` z tego wydania — instalator
 zawsze pasuje do instalowanego programu. Wydanie, którego `install.sh` nie
 umie przejąć pracy (starsze), jest odrzucane, zanim cokolwiek się zmieni.
 
-Konkretne wydanie: `REMOTEG90CTL_RELEASE=v0.9.0rc4` (także kandydat nowszy od
+Konkretne wydanie: `REMOTEG90CTL_RELEASE=v0.10.1rc1` (także kandydat nowszy od
 ostatniego wydania bez sufiksu). Gałąź zamiast wydań:
 `REMOTEG90CTL_BRANCH=main` — kod rozwojowy, niesprawdzony na radiu; instalacja
 śledząca gałąź śledzi ją przy kolejnych uruchomieniach.

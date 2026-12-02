@@ -67,7 +67,7 @@ BCD values 0000–0255 stand for 0–100 % (XREF). **The G90 (firmware 1.81) gar
 
 | Sub-command | Function | Read | Write | Write cat. | Notes |
 |---|---|---|---|---|---|
-| 0x01 | AF (volume) | yes | yes | B | |
+| 0x01 | AF (volume) | yes | yes | B | **On the allowlist since 04.11.2026** (read and write; maintainer's decision): the server mutes the speaker of a remote station (`radio.mute_speaker`) |
 | 0x02 | RF gain | yes (EXT) | yes (EXT) | B | Not in the XREF extract; in the extended manual (firmware 1.80). **On the allowlist since 07.11.2026.** Measured (firmware 1.81): radio 1–100 % ↔ 0–255; a plain BCD write is truncated to a whole percent (0 → 1 %, 126 → 49 %, 127 → 50 %, 255 → 100 %), the read is ⌊(p − 1) · 255/99⌋ (50 % → 126), as on the radio. The server writes ⌈(p − 1) · 255/99⌉ |
 | 0x03 | SQL | yes (RDD) | yes (RDD) | B | Not in the XREF extract for the G90. **Left out** (maintainer's decision, 07.11.2026): of no use on HF |
 | 0x06 | NR | yes | — | — | **The G90 has no NR** (neither in the extended manual nor in the menu). Measured 07.11.2026: `14 06` answers `0000`, a write answers OK, but nothing changes — not added |
