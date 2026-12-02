@@ -488,6 +488,40 @@ outside. No locator or no frequency reading means refusal.
 - Accepted risk: a locator that does not match the transmitter's location
   gives the region of another place.
 
+## D65. Listening in the background on a phone: a silent loop (a test)
+
+A phone's page stopped playing soon after it went to the background, on Wi-Fi
+and on mobile data. The server's `page_closed` log (owner's tests,
+2026-12-02) showed `connection_lost` (close code 1006) after 7–76 s: Android
+stops a browser in the background, connection and all, unless it plays media
+with a player notification. The page plays the radio through Web Audio, which
+Android does not count as media.
+
+**Way chosen (owner's decision 2026-12-02, on test):** a "background (test)"
+switch in Receive audio. While listening with it on, an ordinary `<audio>`
+element plays a looping, practically silent recording made in the browser
+(10 s of noise at about -80 dBFS, not digital zero), and the page sets a Media
+Session (remoteG90ctl, frequency and mode; pause and play stop and start
+listening). Android then shows a player notification and keeps the page
+going. The radio's audio still goes through Web Audio, so the delay does not
+change.
+
+Ways tried or weighed:
+
+- The radio's audio itself through `<audio>` (Web Audio →
+  `MediaStreamAudioDestinationNode` → `srcObject`): no player notification in
+  Chrome on Android, which treats a `MediaStream` like a WebRTC call; the
+  page still stopped (owner's test 2026-12-02).
+- A stream from the server played by `<audio src=…>` (Ogg/Opus over HTTP, as
+  an internet radio): the "proper" way, but it needs a new server endpoint and
+  its buffering adds 1–3 s of delay. Kept in reserve.
+- A native Android app with a foreground service: against "the browser is the
+  client".
+
+Accepted risk: the silent loop is a workaround; a browser update may stop
+honouring it. Receiving only: hiding the page still stops transmitting, and
+nothing here keeps a lease alive.
+
 ## D64. The radio's settings change only by the operator or named automation
 
 The program does not change the radio's settings by itself (AGENTS.md
