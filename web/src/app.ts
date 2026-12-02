@@ -9,7 +9,7 @@
 // redrawn) and SDR++ (zoom as a window of the band, max of merged bins), see
 // docs/third-party.md. No code is copied.
 
-import { FRAME_AUDIO, RxAudio, TxAudio } from "./audio.js";
+import { FRAME_AUDIO, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
 import {
   CYCLE_MS,
   type Cycle,
@@ -2857,6 +2857,18 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
   // Background test (owner's decision 2026-12-02): a media player notification
   // with the frequency and mode; its pause and play stop and start listening.
   const media = "mediaSession" in navigator ? navigator.mediaSession : null;
+  let player: HTMLAudioElement | null = null;
+  // Plays the quiet loop while listening with the switch on; called from a
+  // click (Listen, the switch), as browsers start media only after a gesture.
+  const keepAlive = (): void => {
+    if (background.checked && audio.running) {
+      player ??= Object.assign(new Audio(quietLoopUrl()), { loop: true });
+      player.play().catch((err: unknown) => console.warn("background audio:", err));
+    } else {
+      player?.pause();
+    }
+    showMedia();
+  };
   const showMedia = (): void => {
     if (media === null) return;
     if (!background.checked) {
@@ -2877,20 +2889,18 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
     audio.stop();
     button.textContent = "Listen";
     state.textContent = "";
-    showMedia();
+    keepAlive();
   };
   const listen = async (): Promise<void> => {
     await audio.start();
     button.textContent = "Stop";
     subscribe();
-    showMedia();
+    keepAlive();
   };
   background.checked = loadSetting(AUDIO_BACKGROUND_KEY) === "1";
-  audio.setBackground(background.checked);
   background.addEventListener("change", () => {
     saveSetting(AUDIO_BACKGROUND_KEY, background.checked ? "1" : "0");
-    audio.setBackground(background.checked);
-    showMedia();
+    keepAlive();
   });
   if (media !== null) {
     media.setActionHandler("pause", () => {
@@ -2947,6 +2957,7 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
     audio.stop();
     button.textContent = "Listen";
     state.textContent = "";
+    keepAlive();
     errorBox.show(`Listen: ${text}`);
   };
   return {
