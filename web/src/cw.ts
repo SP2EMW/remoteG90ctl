@@ -300,8 +300,9 @@ export function speedFrom(marks: readonly number[], dotMs: number): number {
   return Math.min(MAX_DOT_MS, Math.max(MIN_DOT_MS, dotMs * (1 - weight) + estimate * weight));
 }
 
-// A callsign in text: a prefix with a digit and a suffix of letters.
-const CALL = /\b(?:[A-Z]{1,2}\d?|\d[A-Z])\d[A-Z]{1,4}(?:\/[A-Z0-9]{1,4})?\b/g;
+// A callsign in text: a prefix with a digit and a suffix of letters, up to 7
+// for special event calls such as DM4RLENE (owner's decision 2026-12-02).
+const CALL = /\b(?:[A-Z]{1,2}\d?|\d[A-Z])\d[A-Z]{1,7}(?:\/[A-Z0-9]{1,4})?\b/g;
 
 export function lastCall(text: string): string | null {
   const calls = text.match(CALL);

@@ -26,6 +26,11 @@ section 11:
   and how long it was connected. To tell why a phone's page drops when it
   goes to the background (owner's request 2026-12-02).
 
+### Fixed
+
+- RTTY and CW windows: special event callsigns with a suffix of up to 7
+  letters (e.g. DM4RLENE) are highlighted and picked up; before, at most 4.
+
 ## [0.10.1rc1] — 2026-12-01
 
 A bug-fix release candidate after the code review of 2026-11-30. An FT8 band
