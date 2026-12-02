@@ -312,6 +312,9 @@ class WebTransport:
                 self._sockets.discard(ws)
                 self._pages.pop(ws, None)
                 await ws.close()
+                # Why the page went, for the System log window (owner's request
+                # 2026-12-02: a phone's page dropping in the background).
+                logger.info("page_closed", extra=kv(account=account.callsign, **client.end()))
         return ws
 
     # Accounts and sessions (D48)
@@ -641,18 +644,64 @@ class _WebClient:
         # Requests answered one after another, in the order they came.
         self._in_order: asyncio.Queue[str] = asyncio.Queue()
         self._lease_tasks: set[asyncio.Task[None]] = set()
+        # Why the connection ended (page_closed in the log): the first reason wins.
+        self._end_reason: str | None = None
+        self._end_stream: str | None = None
+
+    def _ended(self, reason: str, stream: str | None = None) -> None:
+        if self._end_reason is None:
+            self._end_reason = reason
+            self._end_stream = stream
+
+    def end(self) -> dict[str, object]:
+        """Why and after how long the page's connection ended (a log record)."""
+        reason = self._end_reason
+        if reason is None:
+            # serve() was cancelled when the connection was lost: aiohttp keeps
+            # the heartbeat's timeout (no pong to a ping within HEARTBEAT_S).
+            exc = self._ws.exception()
+            if isinstance(exc, TimeoutError):
+                reason = "no_pong"
+            else:
+                reason = "connection_error" if exc is not None else "connection_lost"
+        record: dict[str, object] = {"reason": reason}
+        if self._end_stream is not None:
+            record["stream"] = self._end_stream
+        record["close_code"] = self._ws.close_code
+        record["connected_s"] = round(time.monotonic() - self._connected_at, 1)
+        return record
+
+    async def _send_failed(self, stream: str, exc: BaseException) -> None:
+        self._ended("send_timeout" if isinstance(exc, TimeoutError) else "send_error", stream)
+        await self._ws.close()
 
     async def serve(self) -> None:
         self._tasks.append(asyncio.create_task(self._send_messages()))
         self._tasks.append(asyncio.create_task(self._answer_in_order()))
-        async for message in self._ws:
+        while True:
+            message = await self._ws.receive()
+            if message.type is WSMsgType.CLOSE:
+                self._ended("client_closed")  # the page closed it; its code is close_code
+                break
+            if message.type is WSMsgType.ERROR:
+                lost = isinstance(self._ws.exception(), TimeoutError)  # see end()
+                self._ended("no_pong" if lost else "connection_error")
+                break
+            if message.type is WSMsgType.CLOSED:
+                self._ended("connection_lost")  # gone without a closing handshake
+                break
+            if message.type is WSMsgType.CLOSING:
+                self._ended("server_closed")
+                break
             if message.type is WSMsgType.BINARY:
                 # Audio for the radio (stage 4): played only during this session's lease.
                 self._count("received", len(message.data))
                 self._core.tx_audio_frame(self._session, message.data)
                 continue
             if message.type is not WSMsgType.TEXT:
-                break  # text requests and binary audio only; anything else ends the session
+                # text requests and binary audio only; anything else ends the session
+                self._ended("bad_message")
+                break
             self._count("received", len(message.data))
             if _lease_keeping(message.data):
                 # Renewing or releasing the lease never waits behind this page's
@@ -790,8 +839,8 @@ class _WebClient:
             self._count("audio", len(frame))
             try:
                 await asyncio.wait_for(self._ws.send_bytes(frame), SEND_TIMEOUT_S)
-            except (TimeoutError, ConnectionError, RuntimeError):
-                await self._ws.close()
+            except (TimeoutError, ConnectionError, RuntimeError) as exc:
+                await self._send_failed("audio", exc)
                 return
 
     # Resource window: /proc is read only while it is open (server/sysmon.py).
@@ -857,8 +906,8 @@ class _WebClient:
             self._count("messages", len(text))
             try:
                 await asyncio.wait_for(self._ws.send_str(text), SEND_TIMEOUT_S)
-            except (TimeoutError, ConnectionError, RuntimeError):
-                await self._ws.close()
+            except (TimeoutError, ConnectionError, RuntimeError) as exc:
+                await self._send_failed("messages", exc)
                 return
 
     async def _send_lines(self, subscriber: Subscriber) -> None:
@@ -867,8 +916,8 @@ class _WebClient:
             self._count("waterfall", len(frame))
             try:
                 await asyncio.wait_for(self._ws.send_bytes(frame), SEND_TIMEOUT_S)
-            except (TimeoutError, ConnectionError, RuntimeError):
-                await self._ws.close()
+            except (TimeoutError, ConnectionError, RuntimeError) as exc:
+                await self._send_failed("waterfall", exc)
                 return
 
     def stop(self) -> None:
