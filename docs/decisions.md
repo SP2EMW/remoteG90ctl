@@ -488,7 +488,7 @@ outside. No locator or no frequency reading means refusal.
 - Accepted risk: a locator that does not match the transmitter's location
   gives the region of another place.
 
-## D65. Listening in the background on a phone: a silent loop (a test)
+## D65. Listening in the background on a phone: a silent loop
 
 A phone's page stopped playing soon after it went to the background, on Wi-Fi
 and on mobile data. The server's `page_closed` log (owner's tests,
@@ -497,8 +497,8 @@ stops a browser in the background, connection and all, unless it plays media
 with a player notification. The page plays the radio through Web Audio, which
 Android does not count as media.
 
-**Way chosen (owner's decision 2026-12-02, on test):** a "background (test)"
-switch in Receive audio. While listening with it on, an ordinary `<audio>`
+**Way chosen (owner's decision 2026-12-02, on test; kept for good
+2026-12-03):** a "background" switch in Receive audio. While listening with it on, an ordinary `<audio>`
 element plays a looping, practically silent recording made in the browser
 (10 s of noise at about -80 dBFS, not digital zero), and the page sets a Media
 Session (remoteG90ctl, frequency and mode; pause and play stop and start

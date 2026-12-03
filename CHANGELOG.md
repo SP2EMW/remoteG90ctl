@@ -25,12 +25,13 @@ section 11:
   `server_closed` (logout, takeover, end of the session) or `bad_message`,
   and how long it was connected. To tell why a phone's page drops when it
   goes to the background (owner's request 2026-12-02).
-- Receive audio: a "background (test)" switch (owner's decision 2026-12-02):
-  while listening, the browser's media player also plays a silent loop, with
-  a player notification (frequency and mode; pause and play stop and start
-  listening), to test whether a phone then keeps the page going in the
-  background. The radio's audio goes the usual way, without extra delay. Off
-  by default; transmitting and the decoders are unchanged.
+- Receive audio: a "background" switch (owner's decisions 2026-12-02 and
+  2026-12-03) lets the receive audio keep playing in the background (screen
+  locked or another app open): while listening, the browser's media player
+  also plays a silent loop, with a player notification (frequency and mode;
+  pause and play stop and start listening), so a phone keeps the page going.
+  The radio's audio goes the usual way, without extra delay. Off by default;
+  transmitting and the decoders are unchanged.
 
 ### Fixed
 
