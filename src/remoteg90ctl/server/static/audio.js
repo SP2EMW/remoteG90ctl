@@ -73,6 +73,8 @@ export class RxAudio {
         this.eqNodes = [];
         this.eqGains = EQ_BANDS.map(() => 0);
         this.analyser = null;
+        // The Record button's tap (after the processing, before the volume).
+        this.recordTap = null;
         this.band = null;
         this.notchHz = null;
         this.dsp = { anf: false, nr: "off", level: 0.5 };
@@ -208,7 +210,26 @@ export class RxAudio {
         this.eqNodes.forEach((f, i) => f.gain.setValueAtTime(this.eqGains[i] ?? 0, time));
         this.dspNode?.port.postMessage({ ...this.dsp, anf: this.dsp.anf && !this.digital });
     }
+    // Calls back with each block of what is heard (48 kHz), after the
+    // processing and before the volume, until stopRecording() or stop().
+    startRecording(onSamples) {
+        if (this.context === null || this.analyser === null)
+            return;
+        this.stopRecording();
+        const tap = new AudioWorkletNode(this.context, "rx-tap", { numberOfInputs: 1, numberOfOutputs: 0 });
+        tap.port.onmessage = (e) => onSamples(e.data);
+        this.analyser.connect(tap);
+        this.recordTap = tap;
+    }
+    stopRecording() {
+        if (this.recordTap === null)
+            return;
+        this.recordTap.port.onmessage = null;
+        this.analyser?.disconnect(this.recordTap);
+        this.recordTap = null;
+    }
     stop() {
+        this.stopRecording();
         if (this.decoder !== null && this.decoder.state !== "closed")
             this.decoder.close();
         void this.context?.close();
@@ -635,15 +656,22 @@ function clip(samples) {
 // the radio's audio itself still goes the usual way, without extra delay. A
 // faint noise (about -80 dBFS), not digital zero, so that it counts as sound.
 export function quietLoopUrl(seconds = 10, rate = 8000) {
-    const samples = seconds * rate;
-    const buffer = new ArrayBuffer(44 + samples * 2);
+    const samples = new Int16Array(seconds * rate);
+    for (let i = 0; i < samples.length; i++)
+        samples[i] = Math.round((Math.random() - 0.5) * 6);
+    return URL.createObjectURL(new Blob([wavFile(samples, rate)], { type: "audio/wav" }));
+}
+// A 16-bit mono PCM WAV file.
+export function wavFile(samples, rate) {
+    const bytes = samples.length * 2;
+    const buffer = new ArrayBuffer(44 + bytes);
     const view = new DataView(buffer);
     const text = (at, value) => {
         for (let i = 0; i < value.length; i++)
             view.setUint8(at + i, value.charCodeAt(i));
     };
     text(0, "RIFF");
-    view.setUint32(4, 36 + samples * 2, true);
+    view.setUint32(4, 36 + bytes, true);
     text(8, "WAVE");
     text(12, "fmt ");
     view.setUint32(16, 16, true);
@@ -654,8 +682,56 @@ export function quietLoopUrl(seconds = 10, rate = 8000) {
     view.setUint16(32, 2, true);
     view.setUint16(34, 16, true);
     text(36, "data");
-    view.setUint32(40, samples * 2, true);
-    for (let i = 0; i < samples; i++)
-        view.setInt16(44 + i * 2, Math.round((Math.random() - 0.5) * 6), true);
-    return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
+    view.setUint32(40, bytes, true);
+    for (let i = 0; i < samples.length; i++)
+        view.setInt16(44 + i * 2, samples[i], true);
+    return buffer;
+}
+// Recording of what is heard (Record in Receive audio, owner's order
+// 2026-12-03): 48 kHz in, 24 kHz 16-bit mono out (each pair of samples
+// averaged: the radio's audio has nothing near 12 kHz), at most MAX_HEARD_S.
+export const MAX_HEARD_S = 300;
+export const HEARD_RATE = 24000;
+export class HeardRecorder {
+    constructor() {
+        this.samples = new Int16Array(MAX_HEARD_S * HEARD_RATE);
+        this.length = 0;
+        this.odd = null;
+    }
+    get seconds() {
+        return this.length / HEARD_RATE;
+    }
+    get full() {
+        return this.length === this.samples.length;
+    }
+    // 48 kHz samples, -1..1; past the limit the rest is dropped.
+    push(input) {
+        for (const value of input) {
+            if (this.odd === null) {
+                this.odd = value;
+                continue;
+            }
+            if (this.full)
+                return;
+            const mean = Math.max(-1, Math.min(1, (this.odd + value) / 2));
+            this.samples[this.length++] = Math.round(mean * 32767);
+            this.odd = null;
+        }
+    }
+    wav() {
+        return wavFile(this.samples.subarray(0, this.length), HEARD_RATE);
+    }
+}
+// remoteG90ctl-20261203-161200Z-14230000Hz-USB.wav (owner's choice 2026-12-03):
+// the start in UTC, the frequency and the mode when recording started.
+export function heardFileName(at, hz, mode) {
+    const two = (n) => String(n).padStart(2, "0");
+    const stamp = `${at.getUTCFullYear()}${two(at.getUTCMonth() + 1)}${two(at.getUTCDate())}-` +
+        `${two(at.getUTCHours())}${two(at.getUTCMinutes())}${two(at.getUTCSeconds())}Z`;
+    const parts = ["remoteG90ctl", stamp];
+    if (hz !== null)
+        parts.push(`${Math.round(hz)}Hz`);
+    if (mode !== null && mode !== "")
+        parts.push(mode.replace(/[^A-Za-z0-9-]/g, ""));
+    return `${parts.join("-")}.wav`;
 }

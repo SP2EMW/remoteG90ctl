@@ -8,7 +8,7 @@
 // (AGPL-3.0, ideas only: one line drawn per frame, scrolled rather than
 // redrawn) and SDR++ (zoom as a window of the band, max of merged bins), see
 // docs/third-party.md. No code is copied.
-import { FRAME_AUDIO, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
+import { FRAME_AUDIO, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
 import { CYCLE_MS, CycleCollector, cycleIndex, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, columnTemplate, dragColumns, parseColumns } from "./columns.js";
@@ -2679,17 +2679,66 @@ function installAudioControls(connection, radio) {
         });
         media.playbackState = audio.running ? "playing" : "paused";
     };
+    // Record (owner's order 2026-12-03): what is heard, after the processing
+    // and before the volume, to a WAV file on this device; nothing goes to the
+    // server or the radio. Ends on Stop, after 5 min or when listening stops.
+    const record = el("rx-record");
+    let recording = null;
+    const showRecord = () => {
+        record.disabled = !audio.running;
+        if (recording === null) {
+            record.textContent = "● Record";
+            return;
+        }
+        const s = Math.floor(recording.recorder.seconds);
+        record.textContent = `■ Stop ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    };
+    const endRecording = () => {
+        if (recording === null)
+            return;
+        const { recorder, name, timer } = recording;
+        recording = null;
+        window.clearInterval(timer);
+        audio.stopRecording();
+        showRecord();
+        if (recorder.seconds === 0)
+            return;
+        const url = URL.createObjectURL(new Blob([recorder.wav()], { type: "audio/wav" }));
+        const link = Object.assign(document.createElement("a"), { href: url, download: name });
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    };
+    record.addEventListener("click", () => {
+        if (recording !== null) {
+            endRecording();
+            return;
+        }
+        if (!audio.running)
+            return;
+        const recorder = new HeardRecorder();
+        const name = heardFileName(new Date(), radio.frequencyHz, radio.modeName);
+        recording = { recorder, name, timer: window.setInterval(showRecord, 1000) };
+        audio.startRecording((samples) => {
+            recorder.push(samples);
+            if (recorder.full)
+                endRecording();
+        });
+        showRecord();
+    });
     const stop = () => {
+        endRecording();
         connection.send("audio_unsubscribe");
         audio.stop();
         button.textContent = "Listen";
         state.textContent = "";
+        showRecord();
         keepAlive();
     };
     const listen = async () => {
         await audio.start();
         button.textContent = "Stop";
         subscribe();
+        showRecord();
         keepAlive();
     };
     background.checked = loadSetting(AUDIO_BACKGROUND_KEY) === "1";
@@ -2752,7 +2801,9 @@ function installAudioControls(connection, radio) {
     };
     radio.onRetune = () => audio.flush();
     radio.onAudioRefused = (text) => {
+        endRecording();
         audio.stop();
+        showRecord();
         button.textContent = "Listen";
         state.textContent = "";
         keepAlive();

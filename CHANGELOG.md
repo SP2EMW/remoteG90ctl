@@ -32,6 +32,12 @@ section 11:
   pause and play stop and start listening), so a phone keeps the page going.
   The radio's audio goes the usual way, without extra delay. Off by default;
   transmitting and the decoders are unchanged.
+- Receive audio: **● Record** (owner's order 2026-12-03) records what you
+  hear, after the processing (filters, notch, noise reduction, equaliser) and
+  before the volume, to a WAV file downloaded to your device (24 kHz, 16 bit,
+  mono; the name gives the start in UTC, the frequency and the mode). It ends
+  on Stop, after 5 minutes or when listening stops. Nothing goes to the
+  server or the radio; it has nothing to do with Rec in Transmit audio.
 
 ### Fixed
 
