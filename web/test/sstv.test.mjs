@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SstvDecoder } from "../../src/remoteg90ctl/server/static/sstv.js";
+import { SstvDecoder, sstvTuneHint } from "../../src/remoteg90ctl/server/static/sstv.js";
 
 const RATE = 48000;
 // Four vertical bars: red, green, blue, white.
@@ -202,4 +202,54 @@ test("noise alone gives no picture", () => {
   seed = 5;
   const noise = new Float32Array(RATE * 20).map(() => random());
   assert.equal(decode(noise).length, 0);
+});
+
+// A VIS header off by more than robot36's 50 Hz (owner's report 2026-12-03:
+// most pictures "joined late" although the signal was strong).
+test("a picture 140 Hz off still starts from its VIS code, with its offset", () => {
+  for (const offsetHz of [-140, -100, -60, 60, 100, 140]) {
+    seed = 13;
+    const segments = [];
+    vis(segments, 8);
+    robot36(segments, 60);
+    const pictures = decode(synth(segments, { offsetHz, noise: 0.3 }));
+    assert.equal(pictures.length, 1, `${offsetHz} Hz`);
+    assert.equal(pictures[0].mode, "Robot 36");
+    assert.ok(pictures[0].vis, `${offsetHz} Hz: not from its VIS code`);
+    assert.ok(Math.abs(pictures[0].offsetHz - offsetHz) <= 10, `${offsetHz} Hz measured as ${pictures[0].offsetHz}`);
+    checkBars(pictures[0], 4, 56, 60);
+  }
+});
+
+test("a header 250 Hz off is not taken from its VIS code", () => {
+  seed = 13;
+  const segments = [];
+  vis(segments, 8);
+  robot36(segments, 20);
+  assert.ok(decode(synth(segments, { offsetHz: 250 })).every((p) => !p.vis));
+});
+
+test("a picture joined late reports its offset too", () => {
+  const segments = [];
+  martin1(segments, 30);
+  const pictures = decode(synth(segments, { offsetHz: 30 }));
+  assert.equal(pictures.length, 1);
+  assert.ok(Math.abs(pictures[0].offsetHz - 30) <= 10, `measured ${pictures[0].offsetHz}`);
+});
+
+test("noise alone gives no picture, also with the wider header search", () => {
+  for (const level of [0.1, 0.5, 1]) {
+    seed = 17;
+    const noise = new Float32Array(RATE * 60).map(() => level * random());
+    assert.equal(decode(noise).length, 0, `noise ${level}`);
+  }
+});
+
+test("tuning hint: from 20 Hz, sign by sideband, rounded to 5 Hz", () => {
+  assert.equal(sstvTuneHint(12, false), "");
+  assert.equal(sstvTuneHint(-19, true), "");
+  assert.equal(sstvTuneHint(61, false), "offset +60 Hz → tune +60 Hz");
+  assert.equal(sstvTuneHint(61, true), "offset +60 Hz → tune −60 Hz");
+  assert.equal(sstvTuneHint(-37, false), "offset −35 Hz → tune −35 Hz");
+  assert.equal(sstvTuneHint(-37, true), "offset −35 Hz → tune +35 Hz");
 });

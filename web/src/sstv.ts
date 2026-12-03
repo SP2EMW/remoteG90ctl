@@ -16,7 +16,10 @@
 // SimpleMovingAverage/SimpleMovingSum). Our changes: the Android scope and
 // HF fax are left out; decoded lines go to a callback instead of a bitmap; a
 // picture also starts when the sync pulses alone show a mode (joined after
-// the VIS code); no manual mode lock. Listed in docs/third-party.md.
+// the VIS code); no manual mode lock; a VIS header off by up to 150 Hz is
+// taken (robot36: 50 Hz), its break pulse found by a second, wider search and
+// checked against the leader tone; the picture's frequency offset is reported
+// with a tuning hint. Listed in docs/third-party.md.
 
 // ---- Small DSP blocks
 
@@ -161,6 +164,9 @@ function freqToLevel(frequency: number, offset: number): number {
 // ---- Demodulator: FM to a normalised frequency, and the sync pulses
 
 const SYNC_PULSE_HZ = 1200;
+// Our change: how far off a VIS header may be and still start a picture
+// (the leader tone, and the break pulse measured against it); robot36 takes 50 Hz.
+const HEADER_OFFSET_HZ = 150;
 const BLACK_HZ = 1500;
 const WHITE_HZ = 2300;
 
@@ -170,6 +176,17 @@ class Demodulator {
   private readonly syncPulseFilter: SimpleMovingAverage;
   private readonly syncPulseValueDelay: Delay;
   private readonly syncPulseTrigger: SchmittTrigger;
+  // Our change: the VIS header's break pulse found with thresholds halfway
+  // between the break (1200 Hz) and the leader tone (1900 Hz), so a signal
+  // off by up to HEADER_OFFSET_HZ still shows it; checked against the leader
+  // tone in SstvDecoder.readHeader. The sync pulses are not affected.
+  private readonly breakTrigger: SchmittTrigger;
+  private readonly breakMinSamples: number;
+  private readonly breakMaxSamples: number;
+  private breakCounter = 0;
+  breakOffset = 0;
+  breakWidth = 0;
+  breakFound = false;
   private readonly taps: Float32Array;
   private readonly bufRe: Float32Array;
   private readonly bufIm: Float32Array;
@@ -223,6 +240,9 @@ class Demodulator {
     const highHz = (SYNC_PULSE_HZ + porchHz) / 2;
     const lowHz = (SYNC_PULSE_HZ + highHz) / 2;
     this.syncPulseTrigger = new SchmittTrigger(this.normalize(lowHz), this.normalize(highHz));
+    this.breakTrigger = new SchmittTrigger(this.normalize(1450), this.normalize(1650));
+    this.breakMinSamples = Math.round(0.007 * sampleRate);
+    this.breakMaxSamples = Math.round(0.014 * sampleRate);
   }
 
   private normalize(hz: number): number {
@@ -233,6 +253,7 @@ class Demodulator {
   // (its place, width and frequency offset are then set).
   process(input: Float32Array, output: Float32Array): boolean {
     let detected = false;
+    this.breakFound = false;
     const taps = this.taps;
     const length = taps.length;
     for (let i = 0; i < input.length; ++i) {
@@ -263,6 +284,19 @@ class Demodulator {
       const syncPulseValue = this.syncPulseFilter.avg(frequency);
       const delayed = this.syncPulseValueDelay.push(syncPulseValue);
       output[i] = frequency;
+      if (!this.breakTrigger.latch(syncPulseValue)) {
+        ++this.breakCounter;
+      } else if (this.breakCounter > 0) {
+        if (
+          this.breakCounter >= this.breakMinSamples &&
+          this.breakCounter <= this.breakMaxSamples
+        ) {
+          this.breakOffset = i - this.filterDelay;
+          this.breakWidth = this.breakCounter;
+          this.breakFound = true;
+        }
+        this.breakCounter = 0;
+      }
       if (!this.syncPulseTrigger.latch(syncPulseValue)) {
         ++this.counter;
       } else if (
@@ -652,6 +686,20 @@ export interface SstvPicture {
   width: number;
   height: number;
   vis: boolean; // started by its VIS code (false: found by its sync pulses)
+  offsetHz: number; // how far its tones are from where they should be (+: higher)
+}
+
+// Our change (owner's choice 2026-12-03): the hint shown beside a picture
+// whose tones are off by SSTV_HINT_HZ or more: how far to tune the radio to
+// bring them back. In the upper sideband the audio rises with the signal, so
+// the dial goes up by the offset; in the lower sideband, down. Display only.
+export const SSTV_HINT_HZ = 20;
+
+export function sstvTuneHint(offsetHz: number, lowerSideband: boolean): string {
+  const rounded = Math.round(offsetHz / 5) * 5;
+  if (Math.abs(offsetHz) < SSTV_HINT_HZ || rounded === 0) return "";
+  const signed = (hz: number): string => `${hz > 0 ? "+" : "−"}${Math.abs(hz)} Hz`;
+  return `offset ${signed(rounded)} → tune ${signed(lowerSideband ? -rounded : rounded)}`;
 }
 
 // The names of the modes the decoder knows, for the page.
@@ -700,6 +748,8 @@ export class SstvDecoder {
   private currentMode: Mode | null;
   private currentSample = 0;
   private leaderBreakIndex = 0;
+  private headerBreakIndex = 0;
+  private headerBreakWidth = 0;
   private lastSyncPulseIndex = 0;
   private currentScanLineSamples: number;
   private lastFrequencyOffset = 0;
@@ -765,6 +815,10 @@ export class SstvDecoder {
     const frequencies = this.frequencies.subarray(0, block.length);
     const detected = this.demodulator.process(block, frequencies);
     let syncPulseIndex = this.currentSample + this.demodulator.pulseOffset;
+    if (this.demodulator.breakFound) {
+      this.headerBreakIndex = this.currentSample + this.demodulator.breakOffset;
+      this.headerBreakWidth = this.demodulator.breakWidth;
+    }
     for (let j = 0; j < frequencies.length; ++j) {
       this.scanLineBuffer[this.currentSample++] = frequencies[j];
       if (this.currentSample >= this.scanLineBuffer.length) {
@@ -799,6 +853,7 @@ export class SstvDecoder {
     if (shift <= 0 || shift > this.currentSample) return;
     this.currentSample -= shift;
     this.leaderBreakIndex -= shift;
+    this.headerBreakIndex -= shift;
     this.lastSyncPulseIndex -= shift;
     for (const history of [this.history5ms, this.history9ms, this.history20ms]) {
       for (let i = 0; i < history.pulses.length; ++i) history.pulses[i] -= shift;
@@ -806,10 +861,12 @@ export class SstvDecoder {
     this.scanLineBuffer.copyWithin(0, shift, shift + this.currentSample);
   }
 
-  private startPicture(mode: Mode, vis: boolean): void {
+  // `frequencyOffset` as the demodulator gives it (400 Hz per unit).
+  private startPicture(mode: Mode, vis: boolean, frequencyOffset: number): void {
     if (this.picture !== null) this.onEnd();
     this.picture = { mode, line: 0 };
-    this.onPicture({ mode: mode.name, width: mode.width, height: mode.height, vis });
+    const offsetHz = Math.round(frequencyOffset * ((WHITE_HZ - BLACK_HZ) / 2));
+    this.onPicture({ mode: mode.name, width: mode.width, height: mode.height, vis, offsetHz });
   }
 
   private decodeLine(syncPulseIndex: number, scanLineSamples: number, frequencyOffset: number): void {
@@ -863,16 +920,35 @@ export class SstvDecoder {
   }
 
   // The leader tone, the break, the leader again and the VIS code.
+  private due(breakIndex: number): boolean {
+    return (
+      breakIndex >= this.visCodeBitSamples + this.leaderToneToleranceSamples &&
+      this.currentSample >= breakIndex + this.leaderToneSamples + this.leaderToneToleranceSamples + this.visCodeSamples + this.visCodeBitSamples
+    );
+  }
+
   private handleHeader(): boolean {
-    const line = this.scanLineBuffer;
-    if (
-      this.leaderBreakIndex < this.visCodeBitSamples + this.leaderToneToleranceSamples ||
-      this.currentSample < this.leaderBreakIndex + this.leaderToneSamples + this.leaderToneToleranceSamples + this.visCodeSamples + this.visCodeBitSamples
-    ) {
-      return false;
+    if (this.due(this.leaderBreakIndex)) {
+      const breakPulseIndex = this.leaderBreakIndex;
+      this.leaderBreakIndex = 0;
+      if (this.readHeader(breakPulseIndex, null)) {
+        this.headerBreakIndex = 0;
+        return true;
+      }
     }
-    const breakPulseIndex = this.leaderBreakIndex;
-    this.leaderBreakIndex = 0;
+    if (this.due(this.headerBreakIndex)) {
+      const breakPulseIndex = this.headerBreakIndex;
+      this.headerBreakIndex = 0;
+      return this.readHeader(breakPulseIndex, this.headerBreakWidth);
+    }
+    return false;
+  }
+
+  // `breakWidth` null: robot36's check. Otherwise the break pulse is that
+  // many samples long, ending at breakPulseIndex; its frequency is measured
+  // over the middle of it.
+  private readHeader(breakPulseIndex: number, breakWidth: number | null): boolean {
+    const line = this.scanLineBuffer;
     const tolerance = this.leaderToneToleranceSamples;
     let preBreakFreq = 0;
     for (let i = 0; i < tolerance; ++i) preBreakFreq += line[breakPulseIndex - this.visCodeBitSamples - tolerance + i];
@@ -881,12 +957,23 @@ export class SstvDecoder {
     const toleranceHz = 50;
     const halfBandWidth = 400;
     preBreakFreq = (preBreakFreq * halfBandWidth) / tolerance + centerHz;
-    if (Math.abs(preBreakFreq - leaderToneHz) > toleranceHz) return false;
     let leaderFreq = 0;
     for (let i = this.transitionSamples; i < this.leaderToneSamples - tolerance; ++i) leaderFreq += line[breakPulseIndex + i];
     const leaderFreqOffset = leaderFreq / (this.leaderToneSamples - this.transitionSamples - tolerance);
     leaderFreq = leaderFreqOffset * halfBandWidth + centerHz;
-    if (Math.abs(leaderFreq - leaderToneHz) > toleranceHz) return false;
+    if (breakWidth === null) {
+      if (Math.abs(preBreakFreq - leaderToneHz) > toleranceHz) return false;
+      if (Math.abs(leaderFreq - leaderToneHz) > toleranceHz) return false;
+    } else {
+      const offsetHz = leaderFreq - leaderToneHz;
+      if (Math.abs(offsetHz) > HEADER_OFFSET_HZ) return false;
+      if (Math.abs(preBreakFreq - leaderFreq) > toleranceHz) return false;
+      const edge = Math.round(breakWidth / 4);
+      let breakFreq = 0;
+      for (let i = breakPulseIndex - breakWidth + edge; i < breakPulseIndex - edge; ++i) breakFreq += line[i];
+      const breakHz = (breakFreq / (breakWidth - 2 * edge)) * halfBandWidth + centerHz;
+      if (Math.abs(breakHz - (SYNC_PULSE_HZ + offsetHz)) > toleranceHz) return false;
+    }
     const stopBitHz = 1200;
     const pulseThreshold = ((stopBitHz + leaderToneHz) / 2 - centerHz) / halfBandWidth;
     let visBegin = breakPulseIndex + this.leaderToneSamples - tolerance;
@@ -929,7 +1016,7 @@ export class SstvDecoder {
     const [mode, history] = found;
     mode.resetState();
     this.currentMode = mode;
-    this.startPicture(mode, true);
+    this.startPicture(mode, true, leaderFreqOffset);
     this.lastSyncPulseIndex = syncPulseIndex + mode.firstSyncPulseIndex;
     this.currentScanLineSamples = mode.scanLineSamples;
     this.lastFrequencyOffset = leaderFreqOffset;
@@ -958,6 +1045,9 @@ export class SstvDecoder {
     let variance = 0;
     for (const diff of lines) variance += (diff - mean) ** 2;
     if (Math.sqrt(variance / lines.length) > this.scanLineToleranceSamples) return;
+    let frequencyOffset = 0;
+    for (const offset of offsets) frequencyOffset += offset;
+    frequencyOffset /= offsets.length;
     let pictureChanged = false;
     if (this.picture !== null) {
       // A picture under way keeps its mode.
@@ -973,12 +1063,9 @@ export class SstvDecoder {
       // Joined after the VIS code: the sync pulses alone show the mode.
       if (pictureChanged && this.currentMode !== null) {
         this.currentMode.resetState();
-        this.startPicture(this.currentMode, false);
+        this.startPicture(this.currentMode, false, frequencyOffset);
       }
     }
-    let frequencyOffset = 0;
-    for (const offset of offsets) frequencyOffset += offset;
-    frequencyOffset /= offsets.length;
     if (pulses[0] >= scanLineSamples && pictureChanged) {
       // The lines already in the buffer, before the pulses that showed the mode.
       const endPulse = pulses[0];

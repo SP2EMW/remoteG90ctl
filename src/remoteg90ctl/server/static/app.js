@@ -25,6 +25,7 @@ import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
 import { SHORTCUTS, actionFor, adjacentBand, givesFocusBack, gridStep, nextAgc, rfGainStep, typingTarget, } from "./keys.js";
 import { SpikeRemover } from "./spike.js";
+import { sstvTuneHint } from "./sstv.js";
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
 const HEADER_BYTES = 28;
@@ -5832,6 +5833,7 @@ class SstvWindow {
                     mode: message.mode,
                     at: new Date(),
                     vis: message.vis,
+                    hint: sstvTuneHint(message.offsetHz, ["LSB", "L-D"].includes(this.radio.modeName ?? "")),
                     image: new ImageData(message.width, message.height),
                     lines: 0,
                     done: false,
@@ -5893,7 +5895,8 @@ class SstvWindow {
     describe(picture) {
         const time = picture.at.toISOString().slice(11, 19);
         const lines = picture.done ? `${picture.lines} lines` : `line ${picture.lines}/${picture.image.height}`;
-        return `${time} UTC  ${picture.mode}${picture.vis ? "" : " (joined late)"}  ${lines}`;
+        const hint = picture.hint === "" ? "" : `  ${picture.hint}`;
+        return `${time} UTC  ${picture.mode}${picture.vis ? "" : " (joined late)"}  ${lines}${hint}`;
     }
     showState() {
         const picture = this.shown;

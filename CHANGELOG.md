@@ -39,8 +39,20 @@ section 11:
   on Stop, after 5 minutes or when listening stops. Nothing goes to the
   server or the radio; it has nothing to do with Rec in Transmit audio.
 
+- SSTV window: when a picture's tones are 20 Hz or more off, the state line
+  shows by how much and how far to tune (e.g. "offset +60 Hz → tune +60 Hz";
+  the direction follows the sideband). Display only: the radio is not tuned.
+
 ### Fixed
 
+- SSTV: a picture whose signal is off by more than 50 Hz (a slightly
+  mistuned radio or sender) was not started from its VIS code, so most
+  pictures showed "(joined late)" (owner's report 2026-12-03). The header is
+  now taken up to 150 Hz off; the break pulse is found by a second, wider
+  search and checked against the leader tone. In tests (Robot 36 through
+  Opus 16 kbit/s, with noise) the VIS code is found from -120 to +120 Hz
+  where before only to about ±45 Hz, with no loss at 0 Hz and no false
+  pictures from noise alone.
 - RTTY and CW windows: special event callsigns with a suffix of up to 7
   letters (e.g. DM4RLENE) are highlighted and picked up; before, at most 4.
 

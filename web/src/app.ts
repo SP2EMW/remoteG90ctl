@@ -117,6 +117,7 @@ import {
   typingTarget,
 } from "./keys.js";
 import { SpikeRemover } from "./spike.js";
+import { sstvTuneHint } from "./sstv.js";
 
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
@@ -5949,6 +5950,7 @@ interface SstvShown {
   mode: string;
   at: Date; // UTC, when it began
   vis: boolean;
+  hint: string; // how far to tune, when its tones are off (sstvTuneHint)
   image: ImageData;
   lines: number; // received so far
   done: boolean;
@@ -5956,7 +5958,7 @@ interface SstvShown {
 }
 
 type SstvAnswer =
-  | { kind: "picture"; mode: string; width: number; height: number; vis: boolean }
+  | { kind: "picture"; mode: string; width: number; height: number; vis: boolean; offsetHz: number }
   | { kind: "lines"; first: number; rows: number; width: number; rgba: Uint8ClampedArray }
   | { kind: "end" }
   | { kind: "error"; message: string };
@@ -6062,6 +6064,7 @@ class SstvWindow {
           mode: message.mode,
           at: new Date(),
           vis: message.vis,
+          hint: sstvTuneHint(message.offsetHz, ["LSB", "L-D"].includes(this.radio.modeName ?? "")),
           image: new ImageData(message.width, message.height),
           lines: 0,
           done: false,
@@ -6120,7 +6123,8 @@ class SstvWindow {
   private describe(picture: SstvShown): string {
     const time = picture.at.toISOString().slice(11, 19);
     const lines = picture.done ? `${picture.lines} lines` : `line ${picture.lines}/${picture.image.height}`;
-    return `${time} UTC  ${picture.mode}${picture.vis ? "" : " (joined late)"}  ${lines}`;
+    const hint = picture.hint === "" ? "" : `  ${picture.hint}`;
+    return `${time} UTC  ${picture.mode}${picture.vis ? "" : " (joined late)"}  ${lines}${hint}`;
   }
 
   private showState(): void {
