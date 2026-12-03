@@ -630,7 +630,10 @@ sudo apt install libportaudio2
    The system's Opus library is needed (`sudo apt install libopus0`, usually
    already there) and `amixer` (package `alsa-utils`). On the page, the
    "Receive audio" section: **Listen**, quality (Opus 16–48 kbit/s, or "raw" on the same
-   computer), volume. One browser at a time can listen. The browser needs
+   computer), volume, **● Record** (what you hear, after the processing and
+   before the volume, to a WAV file on your device: 24 kHz, 16 bit, mono, at
+   most 5 min; nothing goes to the server or the radio). One browser at a
+   time can listen. The browser needs
    WebCodecs (Chrome, Edge, Firefox, recent Safari).
 
 7. **Transmitting voice from the browser**. The radio in **U-D/L-D**

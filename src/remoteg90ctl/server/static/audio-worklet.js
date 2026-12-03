@@ -188,6 +188,18 @@ class RxDspProcessor extends AudioWorkletProcessor {
     }
 }
 registerProcessor("rx-dsp", RxDspProcessor);
+// Tap of what is heard, after the processing and before the volume, for the
+// Record button of Receive audio (owner's order 2026-12-03): posts each block
+// to the page. No output: nothing goes on from here.
+class RxTap extends AudioWorkletProcessor {
+    process(inputs) {
+        const input = inputs[0]?.[0];
+        if (input !== undefined)
+            this.port.postMessage(input.slice());
+        return true;
+    }
+}
+registerProcessor("rx-tap", RxTap);
 // Noise gate of the transmit chain (stage 8), before the compressor.
 class TxGate extends AudioWorkletProcessor {
     constructor() {

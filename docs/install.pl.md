@@ -598,7 +598,10 @@ sudo apt install libportaudio2
    dźwięk do DE-19 tylko w U-D/L-D. Potrzebna jest systemowa biblioteka Opus
    (`sudo apt install libopus0`, zwykle już jest) i `amixer` (pakiet
    `alsa-utils`). Na stronie ramka „Receive audio” (pierwszy wiersz): **Listen**, quality (Opus 16–48
-   kbit/s albo „raw” na tym samym komputerze), volume. Słuchać może jedna
+   kbit/s albo „raw” na tym samym komputerze), volume, **● Record** (to, co
+   słychać, po obróbce i przed głośnością, do pliku WAV na Twoim urządzeniu:
+   24 kHz, 16 bit, mono, najwyżej 5 min; nic nie idzie na serwer ani do
+   radia). Słuchać może jedna
    przeglądarka naraz. Przeglądarka musi mieć WebCodecs (Chrome, Edge,
    Firefox, nowsze Safari).
 
