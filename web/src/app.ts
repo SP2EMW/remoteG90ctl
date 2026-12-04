@@ -5968,6 +5968,8 @@ class SstvWindow {
   private readonly openButton = el<HTMLButtonElement>("sstv-open");
   private readonly state = el<HTMLElement>("sstv-state");
   private readonly canvas = el<HTMLCanvasElement>("sstv-picture");
+  // The mode of the picture shown, on the picture (owner's request 2026-12-03).
+  private readonly modeLabel = el<HTMLElement>("sstv-mode");
   private readonly list = el<HTMLElement>("sstv-list");
   private readonly freqSelect = el<HTMLSelectElement>("sstv-freq");
   private worker: Worker | null = null;
@@ -6129,6 +6131,8 @@ class SstvWindow {
 
   private showState(): void {
     const picture = this.shown;
+    this.modeLabel.hidden = picture === null;
+    this.modeLabel.textContent = picture === null ? "" : `${picture.mode}${picture.vis ? "" : " (joined late)"}`;
     if (this.worker === null && picture === null) this.state.textContent = "";
     else if (picture === null) this.state.textContent = "waiting for a picture…";
     else this.state.textContent = this.describe(picture);
