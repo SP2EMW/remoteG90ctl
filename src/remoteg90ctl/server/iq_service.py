@@ -66,11 +66,11 @@ class IqService:
         self._pending = 0
         self._dropped = 0
         self._line_count = 0
-        self._last_line: Spectrum | None = None
         self._level_dbfs: float | None = None
         self._error: str | None = "not started"
         self._recording: list[Frames] | None = None
         self._record_frames = 0
+        self._recorded_frames = 0  # collected so far (no sum over the list per block)
         self._record_done: asyncio.Future[None] | None = None
         self.on_line: Callable[[Spectrum], None] | None = None
         # Whether anyone wants the lines (a browser watching the waterfall).
@@ -171,7 +171,6 @@ class IqService:
         self._level_dbfs = float(10 * np.log10(power + _TINY))
         for line in self._lines.feed(iq):
             self._line_count += 1
-            self._last_line = line
             if self.on_line is not None:
                 self.on_line(line)
 
@@ -187,6 +186,7 @@ class IqService:
             raise IqUnavailableError("a recording is already in progress")
         self._record_frames = round(seconds * self.config.sample_rate)
         self._recording = []
+        self._recorded_frames = 0
         self._record_done = asyncio.get_running_loop().create_future()
         try:
             await asyncio.wait_for(self._record_done, seconds + 5.0)
@@ -209,15 +209,11 @@ class IqService:
         if self._recording is None or self._record_done is None:
             return
         self._recording.append(frames)
-        collected = sum(f.shape[0] for f in self._recording)
-        if collected >= self._record_frames and not self._record_done.done():
+        self._recorded_frames += frames.shape[0]
+        if self._recorded_frames >= self._record_frames and not self._record_done.done():
             self._record_done.set_result(None)
 
     # State
-
-    @property
-    def last_line(self) -> Spectrum | None:
-        return self._last_line
 
     def status(self) -> dict[str, object]:
         source = self._source

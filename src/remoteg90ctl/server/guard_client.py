@@ -55,7 +55,6 @@ class GuardClient:
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._ids = itertools.count(1)
         self._write_lock = asyncio.Lock()
-        self._connected = asyncio.Event()
         # Pid of the guard process, from the socket credentials (SO_PEERCRED);
         # shown in the resource window (server/sysmon.py), None while not connected.
         self.peer_pid: int | None = None
@@ -63,11 +62,6 @@ class GuardClient:
     @property
     def connected(self) -> bool:
         return self._writer is not None
-
-    async def wait_connected(self, timeout: float) -> bool:
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self._connected.wait(), timeout)
-        return self.connected
 
     async def run(self) -> None:
         """Keep a connection to the guard until cancelled."""
@@ -82,7 +76,6 @@ class GuardClient:
                 continue
             self._writer = writer
             self.peer_pid = _peer_pid(writer)
-            self._connected.set()
             logger.info("guard_connected", extra=kv(socket=self._path))
             self._on_connection(True)
             try:
@@ -177,7 +170,6 @@ class GuardClient:
     def _drop_connection(self, reason: str) -> None:
         writer, self._writer = self._writer, None
         self.peer_pid = None
-        self._connected.clear()
         for future in self._pending.values():
             if not future.done():
                 future.set_exception(GuardUnavailableError(f"guard connection lost: {reason}"))

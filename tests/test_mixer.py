@@ -110,6 +110,22 @@ async def test_the_audio_service_restores_the_level_when_the_card_opens(tmp_path
     assert card.db == -12.0
 
 
+async def test_the_capture_gain_and_agc_are_set_when_the_card_opens(tmp_path: Path) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    async def amixer(*args: str) -> tuple[int, str]:
+        calls.append(args)
+        return 0, ""
+
+    config = AudioConfig(AudioSourceKind.ALSA, "hw:CARD=G90AUDIO,DEV=0", 14)
+    service = AudioService(config, state_dir=tmp_path, mixer=amixer)
+    await service._set_mixer()
+    assert calls == [
+        ("-q", "-c", "G90AUDIO", "sset", "Mic", "capture", "14dB"),
+        ("-q", "-c", "G90AUDIO", "sset", "Auto Gain Control", "off"),
+    ]
+
+
 async def test_the_page_sets_the_level_also_while_transmitting(tmp_path: Path) -> None:
     """Owner's decisions 2026-11-14: any account (transmit permission), live during
     TX; every page hears the new level."""

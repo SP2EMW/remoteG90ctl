@@ -151,7 +151,6 @@ class RttyTransmitter:
         self._made = 0  # samples made
         self._ramp_down_at: int | None = None  # sample at which the level falls
         self.sent = 0  # characters of the text keyed out completely
-        self.queued = 0  # characters ever taken in
         self.done = False
 
     @property
@@ -166,7 +165,6 @@ class RttyTransmitter:
         if len(self._text) + len(clean) > QUEUE_MAX:
             raise RttyError("invalid_value", f"at most {QUEUE_MAX} characters may wait")
         self._text.extend(clean)
-        self.queued += len(clean)
         return len(self._text)
 
     def end(self) -> None:
