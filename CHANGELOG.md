@@ -45,6 +45,9 @@ section 11:
 
 ### Fixed
 
+- The screen no longer flashes white for a moment before the page loads
+  (owner's report 2026-12-04): the page declares a dark colour scheme and a
+  black background before its stylesheet.
 - SSTV: a picture whose signal is off by more than 50 Hz (a slightly
   mistuned radio or sender) was not started from its VIS code, so most
   pictures showed "(joined late)" (owner's report 2026-12-03). The header is
