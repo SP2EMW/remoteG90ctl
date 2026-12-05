@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The band's mode on a band change from the page (owner's request 2026-12-05):
+// however the radio is tuned there, the band's last voice mode, or the usual
+// one (L-D below 10 MHz, U-D above) on a band never used.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { bandOf, modeForRetune, voiceMode } from "../../src/remoteg90ctl/server/static/bandmode.js";
+
+const base = {
+  beforeHz: 7_100_000,
+  hz: 14_200_000,
+  always: false,
+  ownMode: false,
+  windowOpen: false,
+  digital: false,
+  intended: "L-D",
+  kept: {},
+};
+
+test("bands and the usual mode", () => {
+  assert.equal(bandOf(3_700_000), "80m");
+  assert.equal(bandOf(3_850_000), undefined);
+  assert.equal(voiceMode(3_700_000, {}), "L-D");
+  assert.equal(voiceMode(14_200_000, {}), "U-D");
+  assert.equal(voiceMode(10_120_000, {}), "U-D");
+  assert.equal(voiceMode(14_200_000, { "20m": "L-D" }), "L-D");
+});
+
+test("a typed frequency on another band brings the band's mode", () => {
+  assert.equal(modeForRetune({ ...base, kept: { "20m": "USB" } }), "USB");
+  assert.equal(modeForRetune(base), "U-D"); // never used: the usual mode
+  assert.equal(modeForRetune({ ...base, intended: "U-D" }), null); // already in it
+  assert.equal(modeForRetune({ ...base, beforeHz: null }), "U-D"); // frequency not known yet
+});
+
+test("on the same band the mode stays, except from the band list", () => {
+  const same = { ...base, beforeHz: 14_100_000, kept: { "20m": "U-D" } };
+  assert.equal(modeForRetune(same), null);
+  assert.equal(modeForRetune({ ...same, always: true }), "U-D");
+});
+
+test("no mode outside the bands", () => {
+  assert.equal(modeForRetune({ ...base, hz: 3_850_000 }), null);
+  assert.equal(modeForRetune({ ...base, beforeHz: 3_850_000, hz: 3_700_000, intended: "U-D" }), "L-D"); // into a band
+});
+
+test("a spot, a decoding window or FT8/FT4 sets its own mode", () => {
+  assert.equal(modeForRetune({ ...base, ownMode: true }), null);
+  assert.equal(modeForRetune({ ...base, windowOpen: true }), null);
+  assert.equal(modeForRetune({ ...base, digital: true }), null);
+  assert.equal(modeForRetune({ ...base, always: true, windowOpen: true }), null);
+});

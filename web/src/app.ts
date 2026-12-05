@@ -9,6 +9,7 @@
 // redrawn) and SDR++ (zoom as a window of the band, max of merged bins), see
 // docs/third-party.md. No code is copied.
 
+import { BANDS, bandOf, modeForRetune, voiceMode } from "./bandmode.js";
 import { FRAME_AUDIO, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
 import {
   CYCLE_MS,
@@ -142,21 +143,6 @@ const MODES = ["LSB", "USB", "L-D", "U-D", "CW", "CW-R", "AM", "FM"];
 // Modes the page can switch to (owner's choice, 2026-11-08); the rest stay in
 // the list, greyed out, so a mode set on the radio's panel is still shown.
 const SELECTABLE_MODES = new Set(["LSB", "USB", "L-D", "U-D"]);
-// Amateur bands the G90 transmits on, IARU Region 1 edges in Hz (Poland's 60 m
-// allocation). Picking a band tunes to the last frequency used there in this
-// browser, or to the middle of the band (owner's request).
-const BANDS: readonly (readonly [string, number, number])[] = [
-  ["160m", 1_810_000, 2_000_000],
-  ["80m", 3_500_000, 3_800_000],
-  ["60m", 5_351_500, 5_366_500],
-  ["40m", 7_000_000, 7_200_000],
-  ["30m", 10_100_000, 10_150_000],
-  ["20m", 14_000_000, 14_350_000],
-  ["17m", 18_068_000, 18_168_000],
-  ["15m", 21_000_000, 21_450_000],
-  ["12m", 24_890_000, 24_990_000],
-  ["10m", 28_000_000, 29_700_000],
-];
 const BAND_MEMORY_KEY = "remoteg90ctl.bandMemory";
 // The last mode set on each band (owner's request 2026-11-15), next to the
 // last frequency: a band change brings both back.
@@ -1563,14 +1549,9 @@ class Radio {
     if (this.onBandChange?.(name) === true) return; // FT8/FT4 moves to its dial there
     const [, low, high] = band;
     const middle = Math.round((low + high) / 2 / 1000) * 1000;
-    this.setFrequency(this.bandMemory[name] ?? middle); // a decoding window sets its mode there
-    if (this.fixedMode !== null) return;
-    const mode = this.bandModes[name];
-    this.awaitedMode = null;
-    if (mode !== undefined && mode !== this.currentMode) {
-      this.awaitedMode = { mode, since: performance.now() };
-      this.send("set_mode", { mode });
-    }
+    // A decoding window sets its own mode there; else the band's mode, also
+    // when the band is the one the radio is on.
+    this.setFrequency(this.bandMemory[name] ?? middle, { always: true });
   }
 
   // A decoding window opens: its mode now, and on every band change until it
@@ -1650,8 +1631,10 @@ class Radio {
     if (hz !== null) this.setFrequency(gridStep(hz, stepHz ?? this.step(), direction));
   }
 
-  tuneTo(hz: number): void {
-    this.setFrequency(hz);
+  // `ownMode`: the caller sets the mode itself right after (a spot, a window
+  // giving back the mode from before), so the band's mode is not sent.
+  tuneTo(hz: number, ownMode = false): void {
+    this.setFrequency(hz, { ownMode });
   }
 
   get tuningStep(): number {
@@ -1672,10 +1655,7 @@ class Radio {
   // The voice mode for `hz` after FT8/FT4: the one remembered for its band
   // (never U-D since #179), or L-D below 10 MHz and U-D above, as on the air.
   voiceModeFor(hz: number): string {
-    const band = BANDS.find(([, low, high]) => hz >= low && hz <= high);
-    const kept = band === undefined ? undefined : this.bandModes[band[0]];
-    if (kept !== undefined) return kept;
-    return hz < 10_000_000 ? "L-D" : "U-D";
+    return voiceMode(hz, this.bandModes);
   }
 
   get bandName(): string | null {
@@ -1701,13 +1681,29 @@ class Radio {
 
   // The frequency first, then any mode: the radio reports a mode change with
   // the frequency it is on, and the mode is remembered for that band.
-  private setFrequency(hz: number): void {
+  //
+  // On a new band (owner's request 2026-12-05, bandmode.ts): a decoding
+  // window's mode, else the band's own, however the page tuned there; on the
+  // same band the operator may choose another mode. Never for a band change
+  // made at the radio itself (AGENTS.md rule 18): that is not tuned here.
+  private setFrequency(hz: number, how: { always?: boolean; ownMode?: boolean } = {}): void {
     const before = this.view.radioHz;
     this.send("set_frequency", { hz });
     this.showFrequency(hz); // at once; radio_state or the answer corrects it
-    // A decoding window: its mode on a new band (on the same band the operator
-    // may choose another mode; it is not remembered either).
     if (before === null || bandOf(before) !== bandOf(hz)) this.applyFixedMode(hz);
+    const mode = modeForRetune({
+      beforeHz: before,
+      hz,
+      always: how.always ?? false,
+      ownMode: how.ownMode ?? false,
+      windowOpen: this.fixedMode !== null,
+      digital: this.digitalActive(),
+      intended: this.intendedMode,
+      kept: this.bandModes,
+    });
+    if (mode === null) return;
+    this.awaitedMode = { mode, since: performance.now() };
+    this.send("set_mode", { mode });
   }
 
   private showError(text: string): void {
@@ -2190,10 +2186,6 @@ function fineTuneOffset(position: number): number {
   const p = Math.min(1, Math.abs(position));
   const hz = (FINE_TUNE_MAX_HZ * Math.expm1(FINE_TUNE_CURVE * p)) / Math.expm1(FINE_TUNE_CURVE);
   return Math.sign(position) * Math.round(hz / 10) * 10;
-}
-
-function bandOf(hz: number): string | undefined {
-  return BANDS.find(([, low, high]) => hz >= low && hz <= high)?.[0];
 }
 
 function loadBandMemory(): Record<string, number> {
@@ -4544,7 +4536,7 @@ class DigitalReceiver {
       // band had been changed meanwhile.
       // Through Radio, so the page knows what the radio was told: a window
       // opening at once sets its own mode against it (review 2026-11-30, A1).
-      if (before.hz !== null) this.radio.tuneTo(before.hz);
+      if (before.hz !== null) this.radio.tuneTo(before.hz, mode !== null);
       if (mode !== null) this.radio.requestMode(mode);
     }
     this.before = null;
@@ -5995,7 +5987,7 @@ class SstvWindow {
       const hz = Number(this.freqSelect.value);
       if (hz <= 0) return;
       // The frequency first, then the window's mode for it (as a cluster spot).
-      this.radio.tuneTo(hz);
+      this.radio.tuneTo(hz, true);
       const mode = windowModeFor("SSTV", hz);
       if (mode !== this.radio.intendedMode) this.radio.requestMode(mode);
     });
@@ -6440,7 +6432,7 @@ class ClusterWindow {
     const target = tuneFor(spot, mode, this.dials, this.rtty.markHz);
     // The frequency first: the radio reports the mode with the frequency it is
     // on, and a mode sent first was remembered for the band left behind.
-    this.radio.tuneTo(target.hz);
+    this.radio.tuneTo(target.hz, true);
     if (target.mode !== this.radio.intendedMode) this.radio.requestMode(target.mode);
   }
 
@@ -6720,7 +6712,7 @@ class Ft8BandScan {
     this.collector = collector;
     this.asking = true; // our own retune is not the operator's
     this.tunedAt = performance.now();
-    this.radio.tuneTo(dial);
+    this.radio.tuneTo(dial, true);
     if (this.radio.intendedMode !== "U-D") this.radio.send("set_mode", { mode: "U-D" });
     this.asking = false;
     const since = performance.now();
@@ -6805,7 +6797,7 @@ class Ft8BandScan {
     this.before = null;
     if (before !== null) {
       this.asking = true;
-      if (before.hz !== null) this.radio.tuneTo(before.hz);
+      if (before.hz !== null) this.radio.tuneTo(before.hz, before.mode !== null);
       if (before.mode !== null) this.radio.requestMode(before.mode); // review 2026-11-30, B3
       if (before.frontEnd !== "") this.radio.send("set_front_end", { state: before.frontEnd });
       this.asking = false;

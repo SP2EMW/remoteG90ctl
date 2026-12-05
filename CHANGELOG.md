@@ -15,6 +15,15 @@ section 11:
 
 ## [Unreleased]
 
+### Changed
+
+- The band's mode comes back whenever you move to another band from the page,
+  not only from the band list: a typed frequency, a click or a drag on the
+  waterfall, the arrow keys or Seek (owner's request 2026-12-05). A band never
+  used gets the mode usual on it: L-D below 10 MHz, U-D above. A DX cluster
+  spot and the decoding windows still set their own mode; a band changed at the
+  radio itself changes nothing (decisions.md D64).
+
 ### Added
 
 - SSTV: the mode of the picture shown (e.g. "Martin M1", with "(joined late)"
