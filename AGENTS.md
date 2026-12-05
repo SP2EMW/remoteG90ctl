@@ -31,7 +31,7 @@ private network (e.g. Tailscale), with a browser interface:
 - FT8/FT4 reception and transmission built in (no WSJT-X needed),
 - RTTY reception and transmission (45.45 baud, 170 Hz shift),
 - reading CW in the browser (a skimmer: several signals at once in the U-D/L-D passband),
-- SSTV reception (pictures) in the browser, without transmission,
+- SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1, Scottie 1, Robot 36),
 - DX cluster spots (telnet) in a browser window and over the waterfall; read only,
 - audio processing in the browser (filters, notch, noise reduction, compressor),
 - a station log per account (SQLite, ADIF); the operator uploads its ADIF export to LoTW with TQSL on their own computer.
@@ -124,7 +124,7 @@ browser / CLI
 | FT8/FT4 | decoder in the browser: `ft8ts` (GPL-3.0) in a Web Worker; encoder on the server: `ft8lib` (GPL-3.0-or-later) |
 | RTTY | decoder in the browser, encoder on the server; our own code (models: fldigi, minimodem, GPL-3.0) |
 | CW (reception) | decoder in the browser; our own code (ideas: fldigi, GPL-3.0) |
-| SSTV | decoder in the browser: our own port of the `robot36` decoder (0BSD) in a Web Worker; reception only |
+| SSTV | decoder in the browser: our own port of the `robot36` decoder (0BSD) in a Web Worker; encoder on the server, our own code (D66) |
 | DX cluster | a separate process `remoteg90ctl-cluster` (standard library, telnet over TCP); spots to the server as JSON Lines over a Unix socket |
 | Station log | SQLite (`sqlite3`), ADIF import/export; for LoTW, ARRL's TQSL signs and uploads the ADIF export on the operator's computer, not on the server |
 | Configuration | TOML (`tomllib`) |
@@ -188,7 +188,7 @@ The hardware checklist before connecting a radio is in
 
 ## 9. Out of scope
 
-- Digital modes other than FT8, FT4, RTTY and SSTV reception (no JS8, PSK, WSPR…). SSTV transmission needs a separate decision.
+- Digital modes other than FT8, FT4, RTTY and SSTV (no JS8, PSK, WSPR…). SSTV modes other than Martin 1, Scottie 1 and Robot 36 need a separate decision for transmission.
 - Integration of external digital-mode programs (WSJT-X, JTDX, fldigi) or exposing the radio through `rigctld`/flrig.
 - Radios other than the G90 (abstractions only when there is a real need).
 - Windows, macOS or Android as the server platform.
@@ -231,6 +231,20 @@ All rules of section 2 apply without exception, and in addition:
 - **The server generates the signal** from the text, within the page's lease, through the limiter and the audio path to the radio; the browser never sends RTTY audio to the radio. Idle characters while the operator types slowly are sent only during the lease.
 - **Audio to the radio only during a lease** (section 3).
 - **No automation:** macros transmit only on the operator's click; there is no automatic answering and no CQ in a loop.
+
+### Requirements for SSTV transmission (D66)
+
+All rules of section 2 apply without exception, and in addition:
+
+- **Each picture is a separate lease**, held and renewed by the operator's browser page (rule 5). A closed tab, a sleeping phone or a dropped VPN ends the transmission.
+- **Operator watchdog**: after **6 minutes** without a click or key press on the page the transmission ends; it cannot be turned off.
+- **Power:** above **10 W** the page warns and recommends 10 W, with the reason (up to 2 minutes of a continuous carrier heats the G90); above **15 W** the server refuses the transmission. The power is also within `safety.max_rf_power_w`.
+- **Pauses:** the next picture starts at the earliest **2 minutes plus the length of the last transmission** after its end; the server refuses an earlier one. The guard's duty cycle (D31) applies as well.
+- **Tone:** the whole signal (VIS header, sync and picture tones, 1100–2300 Hz, and their sidebands) must lie within 200–2800 Hz of the radio's audio passband.
+- **The server generates the signal** from the picture and the mode, within the page's lease, through the limiter and the audio path to the radio; the browser never sends SSTV audio to the radio. The server checks the picture (size, mode) and refuses anything else.
+- **Identification:** the operator's callsign is always on the picture.
+- **Audio to the radio only during a lease** (section 3).
+- **No automation:** a picture is sent only on the operator's click; no queue of pictures, no CQ in a loop, no automatic answer.
 
 ### Requirements for the DX cluster (D63)
 

@@ -488,6 +488,39 @@ outside. No locator or no frequency reading means refusal.
 - Accepted risk: a locator that does not match the transmitter's location
   gives the region of another place.
 
+## D66. SSTV transmission from the server
+
+The page transmits SSTV pictures (owner's decision 2026-12-05) in Martin 1,
+Scottie 1 and Robot 36. The page prepares the picture; the server checks it,
+generates the signal (VIS header and lines) and sends it to the radio within
+the page's lease, as RTTY (D61). The encoder is our own code; our decoder
+(D60) checks it in the tests.
+
+**The picture:** from a file on the device, from the phone's camera, or a
+received picture sent back; by default the program's logo with a small line
+at the very bottom, "remoteG90ctl v<version>". The operator's callsign is
+always written on the picture. A CQ text and a reply text (to a station that
+called CQ) can be written on it too. The page shows a preview of exactly what
+will be sent.
+
+**Power and pauses** (owner's decisions 2026-12-05): a picture is up to about
+2 minutes of a continuous carrier, and the G90 runs hot with digital modes
+(about 13 s of every 30 s in FT8). So:
+- above 10 W the page warns and recommends 10 W, with the reason; above 15 W
+  the server refuses the transmission (and the page says why);
+- the next picture may start at the earliest 2 minutes plus the length of the
+  last transmission after its end (234 s after Martin 1, 114 s).
+The guard's limits (180 s per transmission, D31 duty cycle) stay as they are
+and fit every mode of this decision.
+
+**Why:** pictures can be answered from the same page as they are received;
+transmit paths are always our own code (AGENTS.md section 6), and robot36
+has no encoder.
+
+**Consequences:** the same safeguards as RTTY: the page's lease, the operator
+watchdog, the duty cycle, the band check (rule 17); a picture is sent only on
+the operator's click, never in a queue or a loop.
+
 ## D65. Listening in the background on a phone: a silent loop
 
 A phone's page stopped playing soon after it went to the background, on Wi-Fi
@@ -678,7 +711,7 @@ no path to transmitting or to CAT.
 (0BSD, Ahmet Inan), with the author, licence and source in the files and in
 `docs/third-party.md`.
 
-**Out of this decision:** SSTV transmission; it needs a separate decision.
+**Out of this decision:** SSTV transmission; decided in D66.
 
 ## D59. LoTW through TQSL on the operator's computer
 
