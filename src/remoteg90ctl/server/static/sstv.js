@@ -21,7 +21,10 @@
 // checked against the leader tone; the picture's frequency offset is reported
 // with a tuning hint; a picture without sync pulses for LOST_LINES lines gives
 // way to a new train of pulses of another transmission (robot36 draws it to
-// its end by the timing first). Listed in docs/third-party.md.
+// its end by the timing first); with no picture, pulses in step with the last
+// transmission count as its own only while it is still heard (robot36: also
+// long after, so a new transmission in step never started). Listed in
+// docs/third-party.md.
 // ---- Small DSP blocks
 class SimpleMovingSum {
     constructor(length) {
@@ -572,8 +575,10 @@ export class SstvDecoder {
         this.lastFrequencyOffset = 0;
         // The picture being drawn: its mode and the next line; null between pictures.
         this.picture = null;
-        // Lines drawn by the timing alone since the last sync pulse of the picture.
-        this.missedLines = 0;
+        // Lines drawn by the timing alone since the last sync pulse. From LOST_LINES
+        // on there is no transmission to go on with: at the start, after the operator
+        // ended the picture, or when the pulses stopped.
+        this.missedLines = LOST_LINES;
         this.demodulator = new Demodulator(sampleRate);
         const pulseFilterSamples = Math.round(0.0025 * sampleRate) | 1;
         this.pulseFilterDelay = (pulseFilterSamples - 1) / 2;
@@ -621,7 +626,11 @@ export class SstvDecoder {
             this.process(samples.subarray(from, Math.min(samples.length, from + BLOCK)));
     }
     // Ends the picture being drawn, if any (the operator's "clear", a retune).
+    //
+    // The same transmission may then start a new picture, joined late (owner's
+    // choice 2026-12-05): its pulses no longer count as the old picture's.
     endPicture() {
+        this.missedLines = LOST_LINES;
         if (this.picture === null)
             return;
         this.picture = null;
@@ -915,8 +924,14 @@ export class SstvDecoder {
             if (lost && detected === null)
                 return;
             this.currentMode = detected;
+            // With no picture, pulses go on with the last transmission only while it
+            // is still heard: the timing runs on after it, and a new transmission
+            // falling in step with it was taken for the old one and never started
+            // (robot36; about 40% of Robot 36 pictures joined late).
+            const goesOn = this.picture !== null || this.missedLines < LOST_LINES;
             pictureChanged =
-                this.currentMode !== previous ||
+                !goesOn ||
+                    this.currentMode !== previous ||
                     Math.abs(this.currentScanLineSamples - scanLineSamples) > this.scanLineToleranceSamples ||
                     Math.abs(this.lastSyncPulseIndex + scanLineSamples - pulses[pulses.length - 1]) > this.syncPulseToleranceSamples;
             // Joined after the VIS code: the sync pulses alone show the mode.
