@@ -17,6 +17,12 @@ section 11:
 
 ### Changed
 
+- SSTV: a picture whose sync pulses are gone for 8 lines (the signal faded or
+  stopped) gives way to another transmission joined without its VIS code,
+  which starts its own picture; before, it waited until the lost picture had
+  been drawn to its end by the timing (up to about 2 minutes in Martin 1). The
+  same transmission coming back after a fade goes on in its picture (owner's
+  request 2026-12-05).
 - The band's mode comes back whenever you move to another band from the page,
   not only from the band list: a typed frequency, a click or a drag on the
   waterfall, the arrow keys or Seek (owner's request 2026-12-05). A band never
