@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bandOf, modeForRetune, voiceMode } from "../../src/remoteg90ctl/server/static/bandmode.js";
+import { bandOf, modeForRetune, stillUnkept, voiceMode } from "../../src/remoteg90ctl/server/static/bandmode.js";
 
 const base = {
   beforeHz: 7_100_000,
@@ -52,4 +52,13 @@ test("a spot, a decoding window or FT8/FT4 sets its own mode", () => {
   assert.equal(modeForRetune({ ...base, windowOpen: true }), null);
   assert.equal(modeForRetune({ ...base, digital: true }), null);
   assert.equal(modeForRetune({ ...base, always: true, windowOpen: true }), null);
+});
+
+test("a digital spot's U-D is not the band's mode while the radio stays in it", () => {
+  const unkept = { band: "80m", mode: "U-D" };
+  assert.equal(stillUnkept(unkept, 3_592_600, "U-D"), true);
+  assert.equal(stillUnkept(unkept, 3_700_000, "U-D"), true); // retuned on the same band
+  assert.equal(stillUnkept(unkept, 3_592_600, "L-D"), false); // the operator chose another mode
+  assert.equal(stillUnkept(unkept, 7_040_000, "U-D"), false); // another band
+  assert.equal(stillUnkept(null, 3_592_600, "U-D"), false);
 });

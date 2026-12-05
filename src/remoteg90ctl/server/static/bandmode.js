@@ -43,3 +43,6 @@ export function modeForRetune(r) {
     const mode = voiceMode(r.hz, r.kept);
     return mode === r.intended ? null : mode;
 }
+export function stillUnkept(unkept, hz, mode) {
+    return unkept !== null && unkept.mode === mode && unkept.band === bandOf(hz);
+}

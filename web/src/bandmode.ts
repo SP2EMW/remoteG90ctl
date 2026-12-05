@@ -56,3 +56,15 @@ export function modeForRetune(r: Retune): string | null {
   const mode = voiceMode(r.hz, r.kept);
   return mode === r.intended ? null : mode;
 }
+
+// A mode set for something other than voice (a DX cluster spot of another
+// digital mode: U-D, owner's request 2026-12-05) is not the band's mode while
+// the radio stays in it on that band; another mode or another band ends that.
+export interface Unkept {
+  band: string | undefined;
+  mode: string;
+}
+
+export function stillUnkept(unkept: Unkept | null, hz: number, mode: string): boolean {
+  return unkept !== null && unkept.mode === mode && unkept.band === bandOf(hz);
+}
