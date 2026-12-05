@@ -361,8 +361,17 @@ async def test_page_settings_are_kept_on_the_account(
     assert response.status == 200
     answer = await (await client.get("/api/settings", headers=headers)).json()
     assert answer["page"] == page
+    # Another device sends only what it changed: added, the rest kept.
+    other = {"remoteg90ctl.txGain": "-6", "remoteg90ctl.bandModes.20m": "U-D"}
+    response = await client.put("/api/settings", data=json.dumps({"page": other}), headers=headers)
+    assert response.status == 200
+    answer = await (await client.get("/api/settings", headers=headers)).json()
+    assert answer["page"] == {**page, **other}
     bad = await client.put("/api/settings", data=json.dumps({"page": {"x": 1}}), headers=headers)
     assert bad.status == 400
+    many = {f"k{i}": "v" for i in range(199)}  # 201 with the three kept
+    full = await client.put("/api/settings", data=json.dumps({"page": many}), headers=headers)
+    assert full.status == 400
     assert (await client.get("/api/settings", headers=OURS)).status == 401
 
 

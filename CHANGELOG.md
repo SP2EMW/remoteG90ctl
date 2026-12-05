@@ -58,6 +58,11 @@ section 11:
 
 ### Fixed
 
+- Two devices logged in to the same account no longer overwrite each
+  other's settings: a page sends only the settings it changed and the server
+  adds them to those kept; the band memory (frequency and mode) is kept per
+  band (owner's request 2026-12-05). Settings changed on another device show
+  after a reload.
 - A DX cluster spot of another digital mode (WSPR, PSK, JS8…) no longer
   leaves its U-D as the band's mode: back on the band later, your voice mode
   comes back (owner's report 2026-12-05).

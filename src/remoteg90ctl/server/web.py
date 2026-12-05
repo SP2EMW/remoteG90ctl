@@ -104,7 +104,7 @@ SESSION_CHECK_S = 30.0
 MAX_API_BODY = 4096
 # The page's own settings on the account (D48 part C): string keys and values.
 MAX_SETTINGS_BODY = 32 * 1024
-MAX_SETTINGS = 100
+MAX_SETTINGS = 200  # one per band for the mode and the frequency (2026-12-05)
 MAX_SETTING_VALUE = 8 * 1024
 # API error codes and their HTTP status.
 _API_STATUS = {
@@ -508,9 +508,16 @@ class WebTransport:
                 )
             ):
                 raise AccountsError("invalid_value", "page: an object of strings")
+            # The settings sent are added to the account's (owner's request
+            # 2026-12-05): a page sends only those it changed, so two devices of
+            # one account do not overwrite each other's.
+            kept = account.settings.get("page", {})
+            merged = {**(kept if isinstance(kept, dict) else {}), **page}
+            if len(merged) > MAX_SETTINGS:
+                raise AccountsError("invalid_value", f"at most {MAX_SETTINGS} settings")
         except AccountsError as exc:
             return self._api_error(exc.code, exc.message)
-        self._accounts.save_settings(account.callsign, {**account.settings, "page": page})
+        self._accounts.save_settings(account.callsign, {**account.settings, "page": merged})
         return web.json_response({"ok": True})
 
     # Station log, ADIF (stage 9, D50): the account's own log only.
