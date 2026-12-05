@@ -1516,7 +1516,7 @@ class Radio {
         if (band === undefined || this.bandModes[band[0]] === mode)
             return;
         this.bandModes[band[0]] = mode;
-        saveSetting(BAND_MODES_KEY, JSON.stringify(this.bandModes));
+        saveSetting(bandSetting(BAND_MODES_KEY, band[0]), mode);
     }
     // Keyboard shortcuts (keys.ts): what the controls do, without the controls.
     tuneBy(direction, stepHz) {
@@ -1970,7 +1970,7 @@ class Radio {
         const band = BANDS.find(([, low, high]) => hz >= low && hz <= high);
         if (band !== undefined && this.bandMemory[band[0]] !== hz) {
             this.bandMemory[band[0]] = hz; // the last frequency on this band
-            saveSetting(BAND_MEMORY_KEY, JSON.stringify(this.bandMemory));
+            saveSetting(bandSetting(BAND_MEMORY_KEY, band[0]), String(hz));
         }
         if (document.activeElement !== this.bandSelect)
             this.bandSelect.value = band?.[0] ?? "";
@@ -2059,44 +2059,64 @@ function fineTuneOffset(position) {
     const hz = (FINE_TUNE_MAX_HZ * Math.expm1(FINE_TUNE_CURVE * p)) / Math.expm1(FINE_TUNE_CURVE);
     return Math.sign(position) * Math.round(hz / 10) * 10;
 }
-function loadBandMemory() {
+// One setting per band (owner's request 2026-12-05): two devices of one
+// account each save only the bands they changed, not the other's too. The
+// single setting of before (all bands in one) is read for the bands without
+// their own yet.
+function bandSetting(key, band) {
+    return `${key}.${band}`;
+}
+function oldBandSettings(key) {
     try {
-        const stored = JSON.parse(loadSetting(BAND_MEMORY_KEY) ?? "{}");
-        const memory = {};
-        for (const [name, low, high] of BANDS) {
-            const hz = stored[name];
-            if (typeof hz === "number" && hz >= low && hz <= high)
-                memory[name] = hz;
-        }
-        return memory;
+        const stored = JSON.parse(loadSetting(key) ?? "{}");
+        return typeof stored === "object" && stored !== null ? stored : {};
     }
     catch {
         return {};
     }
+}
+function loadBandMemory() {
+    const old = oldBandSettings(BAND_MEMORY_KEY);
+    const memory = {};
+    for (const [name, low, high] of BANDS) {
+        const own = loadSetting(bandSetting(BAND_MEMORY_KEY, name));
+        const hz = own !== null ? Number(own) : old[name];
+        if (typeof hz === "number" && Number.isInteger(hz) && hz >= low && hz <= high)
+            memory[name] = hz;
+    }
+    return memory;
 }
 function loadBandModes() {
-    try {
-        const stored = JSON.parse(loadSetting(BAND_MODES_KEY) ?? "{}");
-        const modes = {};
-        for (const [name] of BANDS) {
-            const mode = stored[name];
-            if (typeof mode === "string" && SELECTABLE_MODES.has(mode))
-                modes[name] = mode;
-        }
-        return modes;
+    const old = oldBandSettings(BAND_MODES_KEY);
+    const modes = {};
+    for (const [name] of BANDS) {
+        const mode = loadSetting(bandSetting(BAND_MODES_KEY, name)) ?? old[name];
+        if (typeof mode === "string" && SELECTABLE_MODES.has(mode))
+            modes[name] = mode;
     }
-    catch {
-        return {};
-    }
+    return modes;
 }
+// Only the settings changed here are sent; the server adds them to the
+// account's (owner's request 2026-12-05: two devices of one account no longer
+// overwrite each other's settings). Not saved (no connection): sent again with
+// the next change.
+const unsaved = new Set();
 function saveSetting(key, value) {
     if (settings.get(key) === value)
         return;
     settings.set(key, value);
+    unsaved.add(key);
     window.clearTimeout(settingsTimer);
-    settingsTimer = window.setTimeout(() => {
-        void api("PUT", "/api/settings", { page: Object.fromEntries(settings) });
-    }, SETTINGS_SAVE_MS);
+    settingsTimer = window.setTimeout(() => void sendSettings(), SETTINGS_SAVE_MS);
+}
+async function sendSettings() {
+    const keys = [...unsaved];
+    unsaved.clear();
+    const page = Object.fromEntries(keys.map((key) => [key, settings.get(key) ?? ""]));
+    const answer = await api("PUT", "/api/settings", { page });
+    if (answer.ok !== true)
+        for (const key of keys)
+            unsaved.add(key);
 }
 // The page's layout (floating windows, the waterfall's height, the column
 // widths) belongs to the browser, not the account: a phone and a computer

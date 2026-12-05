@@ -313,7 +313,7 @@ A browser logs in to a station account over plain HTTP JSON routes, then opens
 | `POST /api/accounts` | `callsign`, `locator`, `password` | `account` (administrator only, 403 `forbidden` otherwise) |
 | `DELETE /api/accounts/{callsign}` | — | deletes it and closes its pages (administrator only; it cannot delete itself) |
 | `GET /api/settings` | — | `page`: the page's own settings kept on the account (string keys and values) |
-| `PUT /api/settings` | `page` (at most 100 strings, 32 KiB) | — |
+| `PUT /api/settings` | `page` (strings, 32 KiB): added to the settings kept, a key sent replacing the kept one; at most 200 in all | — |
 
 **Radio settings on the account.** While an account has pages open, the server
 saves its radio settings every 2 s when they changed (VFO, frequency, mode,

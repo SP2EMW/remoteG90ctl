@@ -1636,7 +1636,7 @@ class Radio {
     const band = BANDS.find(([, low, high]) => hz >= low && hz <= high);
     if (band === undefined || this.bandModes[band[0]] === mode) return;
     this.bandModes[band[0]] = mode;
-    saveSetting(BAND_MODES_KEY, JSON.stringify(this.bandModes));
+    saveSetting(bandSetting(BAND_MODES_KEY, band[0]), mode);
   }
 
   // Keyboard shortcuts (keys.ts): what the controls do, without the controls.
@@ -2110,7 +2110,7 @@ class Radio {
     const band = BANDS.find(([, low, high]) => hz >= low && hz <= high);
     if (band !== undefined && this.bandMemory[band[0]] !== hz) {
       this.bandMemory[band[0]] = hz; // the last frequency on this band
-      saveSetting(BAND_MEMORY_KEY, JSON.stringify(this.bandMemory));
+      saveSetting(bandSetting(BAND_MEMORY_KEY, band[0]), String(hz));
     }
     if (document.activeElement !== this.bandSelect) this.bandSelect.value = band?.[0] ?? "";
     this.renderVfo();
@@ -2202,41 +2202,64 @@ function fineTuneOffset(position: number): number {
   return Math.sign(position) * Math.round(hz / 10) * 10;
 }
 
-function loadBandMemory(): Record<string, number> {
+// One setting per band (owner's request 2026-12-05): two devices of one
+// account each save only the bands they changed, not the other's too. The
+// single setting of before (all bands in one) is read for the bands without
+// their own yet.
+function bandSetting(key: string, band: string): string {
+  return `${key}.${band}`;
+}
+
+function oldBandSettings(key: string): Record<string, unknown> {
   try {
-    const stored: unknown = JSON.parse(loadSetting(BAND_MEMORY_KEY) ?? "{}");
-    const memory: Record<string, number> = {};
-    for (const [name, low, high] of BANDS) {
-      const hz = (stored as Record<string, unknown>)[name];
-      if (typeof hz === "number" && hz >= low && hz <= high) memory[name] = hz;
-    }
-    return memory;
+    const stored: unknown = JSON.parse(loadSetting(key) ?? "{}");
+    return typeof stored === "object" && stored !== null ? (stored as Record<string, unknown>) : {};
   } catch {
     return {};
   }
 }
 
-function loadBandModes(): Record<string, string> {
-  try {
-    const stored: unknown = JSON.parse(loadSetting(BAND_MODES_KEY) ?? "{}");
-    const modes: Record<string, string> = {};
-    for (const [name] of BANDS) {
-      const mode = (stored as Record<string, unknown>)[name];
-      if (typeof mode === "string" && SELECTABLE_MODES.has(mode)) modes[name] = mode;
-    }
-    return modes;
-  } catch {
-    return {};
+function loadBandMemory(): Record<string, number> {
+  const old = oldBandSettings(BAND_MEMORY_KEY);
+  const memory: Record<string, number> = {};
+  for (const [name, low, high] of BANDS) {
+    const own = loadSetting(bandSetting(BAND_MEMORY_KEY, name));
+    const hz = own !== null ? Number(own) : old[name];
+    if (typeof hz === "number" && Number.isInteger(hz) && hz >= low && hz <= high) memory[name] = hz;
   }
+  return memory;
 }
+
+function loadBandModes(): Record<string, string> {
+  const old = oldBandSettings(BAND_MODES_KEY);
+  const modes: Record<string, string> = {};
+  for (const [name] of BANDS) {
+    const mode = loadSetting(bandSetting(BAND_MODES_KEY, name)) ?? old[name];
+    if (typeof mode === "string" && SELECTABLE_MODES.has(mode)) modes[name] = mode;
+  }
+  return modes;
+}
+
+// Only the settings changed here are sent; the server adds them to the
+// account's (owner's request 2026-12-05: two devices of one account no longer
+// overwrite each other's settings). Not saved (no connection): sent again with
+// the next change.
+const unsaved = new Set<string>();
 
 function saveSetting(key: string, value: string): void {
   if (settings.get(key) === value) return;
   settings.set(key, value);
+  unsaved.add(key);
   window.clearTimeout(settingsTimer);
-  settingsTimer = window.setTimeout(() => {
-    void api("PUT", "/api/settings", { page: Object.fromEntries(settings) });
-  }, SETTINGS_SAVE_MS);
+  settingsTimer = window.setTimeout(() => void sendSettings(), SETTINGS_SAVE_MS);
+}
+
+async function sendSettings(): Promise<void> {
+  const keys = [...unsaved];
+  unsaved.clear();
+  const page = Object.fromEntries(keys.map((key) => [key, settings.get(key) ?? ""]));
+  const answer = await api("PUT", "/api/settings", { page });
+  if (answer.ok !== true) for (const key of keys) unsaved.add(key);
 }
 
 // The page's layout (floating windows, the waterfall's height, the column
