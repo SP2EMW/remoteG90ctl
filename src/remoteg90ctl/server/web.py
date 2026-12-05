@@ -73,6 +73,7 @@ from remoteg90ctl.server.protocol import (
     ok,
     parse_request,
 )
+from remoteg90ctl.server.sstv_tx import SstvError, parse_picture
 from remoteg90ctl.server.sysmon import INTERVAL_S, SystemMonitor, find_process
 from remoteg90ctl.server.waterfall import DEFAULT_SPEED, MAX_BINS, MIN_BINS, SPEEDS, Subscriber
 
@@ -104,6 +105,8 @@ SESSION_CHECK_S = 30.0
 MAX_API_BODY = 4096
 # The page's own settings on the account (D48 part C): string keys and values.
 MAX_SETTINGS_BODY = 32 * 1024
+# The largest SSTV picture: 320x256 RGB (Martin 1, Scottie 1; D66).
+MAX_SSTV_PICTURE = 320 * 256 * 3
 MAX_SETTINGS = 200  # one per band for the mode and the frequency (2026-12-05)
 MAX_SETTING_VALUE = 8 * 1024
 # API error codes and their HTTP status.
@@ -200,6 +203,7 @@ class WebTransport:
         app.router.add_put("/api/settings", self._api_save_settings)
         app.router.add_get("/api/logbook.adi", self._api_export_log)
         app.router.add_post("/api/logbook/import", self._api_import_log)
+        app.router.add_post("/api/sstv/picture", self._api_sstv_picture)
         app.router.add_static("/static/", STATIC_DIR, follow_symlinks=False)
         return app
 
@@ -519,6 +523,33 @@ class WebTransport:
             return self._api_error(exc.code, exc.message)
         self._accounts.save_settings(account.callsign, {**account.settings, "page": merged})
         return web.json_response({"ok": True})
+
+    # SSTV transmission (D66): the picture, too large for a WebSocket message.
+
+    async def _api_sstv_picture(self, request: web.Request) -> web.Response:
+        """Raw RGB of the mode's size (``?mode=Martin 1``); an id for sstv_start."""
+        account = self._account_of(request)
+        if account is None:
+            return self._api_error("not_logged_in", "log in first")
+        busy = self._active_callsign()
+        if busy is not None and busy != account.callsign:
+            return self._api_error("account_busy", f"{busy} is using the station")
+        if request.content_length is not None and request.content_length > MAX_SSTV_PICTURE:
+            return self._api_error("invalid_value", "the picture is too large")
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in request.content.iter_chunked(65536):
+            size += len(chunk)
+            if size > MAX_SSTV_PICTURE:
+                return self._api_error("invalid_value", "the picture is too large")
+            chunks.append(chunk)
+        data = b"".join(chunks)
+        try:
+            mode, picture = parse_picture(request.query.get("mode"), data)
+        except SstvError as exc:
+            return self._api_error(exc.code, str(exc))
+        picture_id = self._core.sstv_picture(account.callsign, mode, picture)
+        return web.json_response({"ok": True, "picture": picture_id, "mode": mode.name})
 
     # Station log, ADIF (stage 9, D50): the account's own log only.
 

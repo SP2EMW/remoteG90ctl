@@ -29,6 +29,8 @@ OUT_OF_BAND = "out_of_band"
 POWER_TOO_HIGH = "power_too_high"
 CLOCK_NOT_SYNCHRONIZED = "clock_not_synchronized"
 TOO_LATE = "too_late"
+# SSTV (D66): the next picture before the pause after the last one is over.
+TOO_SOON = "too_soon"
 UNKNOWN_LEASE = "unknown_lease"
 TX_BUSY = "tx_busy"
 FORBIDDEN = "forbidden"
@@ -90,6 +92,7 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "rtty_start": frozenset({"lease", "mark_hz", "reverse", "level_db", "text"}),
     "rtty_text": frozenset({"lease", "text"}),
     "rtty_end": frozenset({"lease"}),
+    "sstv_start": frozenset({"lease", "picture", "level_db"}),
     "tx_unlock": frozenset(),
     "server_restart": frozenset(),
     "get_tx_output": frozenset(),
@@ -240,6 +243,7 @@ REQUEST_PERMISSIONS: dict[str, Permission] = {
     "rtty_start": Permission.TRANSMIT,
     "rtty_text": Permission.TRANSMIT,
     "rtty_end": Permission.TRANSMIT,
+    "sstv_start": Permission.TRANSMIT,
     "tx_unlock": Permission.TRANSMIT,
     "port_open": Permission.TRANSMIT,
     # Reading spots is receiving; which cluster, and as whom, is the

@@ -84,6 +84,7 @@ from remoteg90ctl.server.protocol import (
     RF_GAIN_MISMATCH,
     RF_POWER_DISABLED,
     RF_POWER_MISMATCH,
+    TOO_SOON,
     TX_BUSY,
     UNKNOWN_LEASE,
     UNKNOWN_TYPE,
@@ -96,6 +97,16 @@ from remoteg90ctl.server.protocol import (
 )
 from remoteg90ctl.server.rtty_tx import RttyError, RttyTransmitter, key
 from remoteg90ctl.server.smeter import BELOW_SCALE_FROM, db_to_text, level_to_db
+from remoteg90ctl.server.sstv_tx import (
+    MAX_POWER_W,
+    PAUSE_S,
+    Rgb,
+    SstvError,
+    SstvMode,
+    SstvTransmitter,
+    duration_s,
+    send,
+)
 from remoteg90ctl.server.tx_audio import TxAudio
 from remoteg90ctl.server.waterfall import WaterfallHub
 
@@ -262,6 +273,14 @@ class ServerCore:
     # RTTY transmission being keyed (D61): its lease and its signal.
     _rtty: "tuple[_Transmission, RttyTransmitter] | None" = None
     _rtty_task: "asyncio.Task[None] | None" = None
+    # SSTV transmission (D66): the picture being sent, and the time the next
+    # may start (monotonic; the pause after the last one, owner's decision
+    # 2026-12-05). Pictures sent by the page wait here by account.
+    _sstv_task: "asyncio.Task[None] | None" = None
+    _sstv_next_at = 0.0
+    # Pictures sent by the pages, by account: (id, mode, picture), the last
+    # one only; taken by sstv_start. Made at the first picture.
+    _sstv_pictures: "dict[str, tuple[str, SstvMode, Rgb]] | None" = None
     # True only while _end_tx clears the lease the guard still holds (tx_audio.stop).
     _ending_own_lease = False
 
@@ -839,6 +858,8 @@ class ServerCore:
                 return self._rtty_start(session, request)
             case "rtty_text" | "rtty_end":
                 return self._rtty_more(session, request)
+            case "sstv_start":
+                return await self._sstv_start(session, request)
             case "get_bandplan":
                 return self._bandplan(session, request)
             case "tx_unlock" | "port_open":
@@ -1114,6 +1135,8 @@ class ServerCore:
             return error(request.id, TX_BUSY, "an FT8/FT4 transmission is already playing")
         if self._rtty_busy():
             return error(request.id, TX_BUSY, "an RTTY transmission is being keyed")
+        if self._sstv_busy():
+            return error(request.id, TX_BUSY, "an SSTV picture is being sent")
         fields = request.fields
         try:
             signal = make_signal(
@@ -1180,7 +1203,11 @@ class ServerCore:
             return error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
         if self.tx_audio is None:
             return error(request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration")
-        if self._rtty_busy() or (self._ft8_task is not None and not self._ft8_task.done()):
+        if (
+            self._rtty_busy()
+            or self._sstv_busy()
+            or (self._ft8_task is not None and not self._ft8_task.done())
+        ):
             return error(request.id, TX_BUSY, "a transmission is already being played")
         fields = request.fields
         try:
@@ -1254,6 +1281,108 @@ class ServerCore:
             # without sound until the hard limit.
             logger.error("rtty_playback_failed", extra=kv(source=tx.session.context.source))
             await self._end_tx(tx, notify_reason="rtty_playback_failed")
+
+    # SSTV transmission (D66): the page sends the picture (POST /api/sstv/picture),
+    # then holds a lease and asks for it to be sent; the server makes the signal.
+
+    def sstv_picture(self, account: str, mode: SstvMode, picture: Rgb) -> str:
+        """Keeps the picture an account sent for its next sstv_start; its id."""
+        if self._sstv_pictures is None:
+            self._sstv_pictures = {}
+        picture_id = secrets.token_hex(8)
+        self._sstv_pictures[account] = (picture_id, mode, picture)
+        return picture_id
+
+    def _sstv_busy(self) -> bool:
+        return self._sstv_task is not None and not self._sstv_task.done()
+
+    async def _sstv_start(self, session: Session, request: Request) -> Message:
+        if session.context.kind != "web" or session.context.account is None:
+            # Only a browser's lease opens the audio path to the radio.
+            return error(request.id, FORBIDDEN, "SSTV transmission is for the web page")
+        tx = self._owned(session, request)
+        if tx is None:
+            return error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
+        if self.tx_audio is None:
+            return error(request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration")
+        if (
+            self._sstv_busy()
+            or self._rtty_busy()
+            or (self._ft8_task is not None and not self._ft8_task.done())
+        ):
+            return error(request.id, TX_BUSY, "a transmission is already being played")
+        pictures = self._sstv_pictures or {}
+        kept = pictures.get(session.context.account)
+        if kept is None or kept[0] != request.fields.get("picture"):
+            return error(request.id, INVALID_VALUE, "no such picture: send it first")
+        _, mode, picture = kept
+        wait = self._sstv_next_at - self.ft8_monotonic()
+        if wait > 0:
+            refused = error(
+                request.id,
+                TOO_SOON,
+                f"the next SSTV picture in {math.ceil(wait)} s (a pause of 2 minutes plus"
+                " the last picture's length)",
+            )
+            return {**refused, "wait_s": math.ceil(wait)}
+        level, _ = await self.cat.get_rf_power()
+        watts = setting_whole_watts(level)  # the radio sets whole watts (D44)
+        if watts > MAX_POWER_W:
+            return error(
+                request.id,
+                POWER_TOO_HIGH,
+                f"the radio is set to {watts:.0f} W; SSTV is sent with at most {MAX_POWER_W} W"
+                " (10 W recommended: up to 2 minutes of a continuous carrier heats the G90)",
+            )
+        try:
+            signal = SstvTransmitter(mode, picture, request.fields.get("level_db", -10))
+        except SstvError as exc:
+            return error(request.id, exc.code, str(exc))
+        del pictures[session.context.account]
+        self._sstv_task = asyncio.create_task(self._sstv_play(tx, signal))
+        logger.info(
+            "sstv_transmit", extra=kv(mode=mode.name, level_db=signal.level_db, watts=watts)
+        )
+        return ok(request.id, mode=mode.name, duration_s=round(duration_s(mode), 1))
+
+    async def _sstv_play(self, tx: _Transmission, signal: SstvTransmitter) -> None:
+        """Sends the picture while the lease lives; tells the page how it goes."""
+        audio = self.tx_audio
+        if audio is None:
+            return
+
+        def feed(pcm: Pcm) -> bool:
+            return self._tx is tx and audio.feed_pcm(tx.session, pcm)
+
+        def alive() -> bool:
+            return self._tx is tx and audio.active
+
+        def on_progress(seconds: float) -> None:
+            if not tx.session.closed:
+                tx.session.send(event("sstv_sent", lease=tx.token, seconds=round(seconds)))
+
+        try:
+            done = await send(
+                signal,
+                feed,
+                alive=alive,
+                on_progress=on_progress,
+                monotonic=self.ft8_monotonic,
+                sleep=self.ft8_sleep,
+            )
+        finally:
+            # The pause counts from the end, whatever ended it (D66).
+            self._sstv_next_at = self.ft8_monotonic() + PAUSE_S + signal.seconds_sent
+        if self._tx is not tx:
+            return  # the lease ended meanwhile; whoever ended it told the page
+        if done:
+            if not tx.session.closed:
+                tx.session.send(event("sstv_done", lease=tx.token))
+        else:
+            # The playback broke while the lease lives: the radio would key
+            # without sound until the hard limit.
+            logger.error("sstv_playback_failed", extra=kv(source=tx.session.context.source))
+            await self._end_tx(tx, notify_reason="sstv_playback_failed")
 
     # Band limits (D54): a browser transmits only inside the amateur bands of
     # the ITU region of its account's locator (regional allocations only).

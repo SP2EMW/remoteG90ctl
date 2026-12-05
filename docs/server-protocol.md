@@ -66,6 +66,7 @@ Messages have the same envelope as the guard protocol:
 | `rtty_start` | `lease` (this browser's), `mark_hz` (the mark tone; space is 170 Hz above it; 300–2530 Hz, so that the whole signal stays within 200–2800 Hz), `reverse` (boolean, default `false`: mark is then the higher tone), `level_db` (−40…0 dBFS, default −10), optional `text` | `waiting` (characters queued); the server keys RTTY (45.45 baud, 1.5 stop bits, Baudot) through the limiter, only within the lease: 0.3 s of mark, two LTRS, the text, and LTRS while nothing waits, until `rtty_end`. Browser only (`forbidden` otherwise); `tx_busy` (FT8/FT4 or RTTY already playing), `invalid_value` (decisions.md D61) |
 | `rtty_text` | `lease`, `text` (A–Z 0–9, space, new line and `- ? : ( ) . , ' / " $ ! & # ;`; lower case is raised) | `waiting`; at most 1000 characters may wait. `invalid_value` for other characters (nothing of the text is taken), with no RTTY transmission on this lease, or after `rtty_end` |
 | `rtty_end` | `lease` | `waiting`; what waits is sent, then 0.2 s of mark, then `rtty_done` (the page then releases the lease). A released or ended lease stops the sound at once and drops what waits |
+| `sstv_start` | `lease` (this browser's), `picture` (the id from `POST /api/sstv/picture`, used once), `level_db` (−40…0 dBFS, default −10) | `mode`, `duration_s`; the server sends the picture (VIS header and lines, 1100–2300 Hz) through the limiter, only within the lease, with `sstv_sent` about once a second, then `sstv_done` (the page then releases the lease); a released or ended lease stops it at once. Browser only (`forbidden` otherwise); `power_too_high` (the radio set above 15 W, decisions.md D66), `too_soon` with `wait_s` (the next picture at the earliest 2 minutes plus the last one's length after its end), `tx_busy` (FT8/FT4, RTTY or SSTV already playing), `invalid_value` |
 | `tx_unlock` | — | `was_locked` |
 | `get_tx_output` | — | `db` (the sound card's output level now, or `null` if `amixer` did not answer), `min_db`, `max_db`; `audio_unavailable` without a card for the radio |
 | `set_tx_output` | `db` | the level the card then has (`db`, `min_db`, `max_db`), kept on the server and set again whenever the card opens; allowed while transmitting (it drives the radio after the limiter: tuned watching the ALC); a `tx_output` event (`db`) goes to every page |
@@ -128,6 +129,8 @@ its value or a newer one.
 | `ft8_sent` | `lease`, `start_ms` | the owner, when the whole FT8/FT4 signal has been played (the page then releases the lease) |
 | `rtty_sent` | `lease`, `sent` (characters of the text keyed out so far), `waiting` | the owner, whenever another RTTY character is out |
 | `rtty_done` | `lease`, `sent` | the owner, when the RTTY transmission ended as asked by `rtty_end` |
+| `sstv_sent` | `lease`, `seconds` | the owner, about once a second while an SSTV picture goes out |
+| `sstv_done` | `lease` | the owner, when the whole SSTV picture went out |
 | `port_lost` | `message` | all clients |
 | `line_fault` | `message` | all clients |
 | `atu_tune_end` | `reason`, `duration_s`, `emitted` | all clients; an antenna tuning ended for the guard. The page warns in red when `emitted` is false with `reason` `meter_zero`: the radio did not tune (owner's decision 2026-11-14) |
@@ -158,7 +161,7 @@ Server codes: `bad_request`, `unsupported_version`, `unknown_type`,
 `out_of_band` (a browser's signal would leave the bands of its account's ITU
 region, or the region is unknown, D54),
 `invalid_value`, `guard_unavailable`, `dummy_load_required`, `unknown_lease`,
-`tx_busy`, `clock_not_synchronized`, `too_late`, `rf_power_disabled`, `rf_power_mismatch`, `front_end_mismatch`, `nb_mismatch`, `rf_gain_mismatch`, `vfo_mismatch`, `radio_timeout`, `radio_rejected` (radio answered NG),
+`tx_busy`, `clock_not_synchronized`, `too_late`, `too_soon` (SSTV, D66), `rf_power_disabled`, `rf_power_mismatch`, `front_end_mismatch`, `nb_mismatch`, `rf_gain_mismatch`, `vfo_mismatch`, `radio_timeout`, `radio_rejected` (radio answered NG),
 `radio_bad_reply`, `forbidden` (the client lacks the permission the request
 needs), `iq_unavailable` (no `[iq]` section, the I/Q input is not running, or a
 recording is already in progress). Guard codes are passed through unchanged (`tx_locked`,
@@ -313,6 +316,7 @@ A browser logs in to a station account over plain HTTP JSON routes, then opens
 | `POST /api/accounts` | `callsign`, `locator`, `password` | `account` (administrator only, 403 `forbidden` otherwise) |
 | `DELETE /api/accounts/{callsign}` | — | deletes it and closes its pages (administrator only; it cannot delete itself) |
 | `GET /api/settings` | — | `page`: the page's own settings kept on the account (string keys and values) |
+| `POST /api/sstv/picture?mode=…` | the picture as the body: raw RGB, 3 bytes a pixel, row by row; 320×256 for `Martin 1` and `Scottie 1`, 320×240 for `Robot 36` | `picture` (its id, for `sstv_start`), `mode`; the account's last picture only (D66). 409 `account_busy` while another account uses the station |
 | `PUT /api/settings` | `page` (strings, 32 KiB): added to the settings kept, a key sent replacing the kept one; at most 200 in all | — |
 
 **Radio settings on the account.** While an account has pages open, the server

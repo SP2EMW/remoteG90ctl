@@ -276,6 +276,7 @@ def test_every_request_type_needs_a_permission() -> None:
         "rtty_start",
         "rtty_text",
         "rtty_end",
+        "sstv_start",  # D66
         "tx_unlock",
         "port_open",
         # The sound card's output drives the radio (owner's decision 2026-11-14).
