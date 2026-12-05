@@ -253,3 +253,55 @@ test("tuning hint: from 20 Hz, sign by sideband, rounded to 5 Hz", () => {
   assert.equal(sstvTuneHint(-37, false), "offset −35 Hz → tune −35 Hz");
   assert.equal(sstvTuneHint(-37, true), "offset −35 Hz → tune +35 Hz");
 });
+
+// A picture without sync pulses (owner's request 2026-12-05): a carrier with no
+// pulses for `lines` Martin 1 lines, keeping the timing of the transmission.
+const MARTIN1_LINE_MS = 4.862 + 0.572 + 3 * (146.432 + 0.572);
+function fade(segments, lines) {
+  segments.push([1700, lines * MARTIN1_LINE_MS]);
+}
+
+test("a lost picture gives way to another transmission joined without VIS", () => {
+  const segments = [];
+  vis(segments, 44);
+  martin1(segments, 30);
+  fade(segments, 12);
+  robot36(segments, 40); // another station, already under way
+  const pictures = decode(synth(segments));
+  assert.equal(pictures.length, 2);
+  assert.equal(pictures[0].mode, "Martin 1");
+  assert.equal(pictures[0].ended, true);
+  assert.ok(pictures[0].rows.length < 256); // ended where it got to
+  assert.equal(pictures[1].mode, "Robot 36");
+  assert.equal(pictures[1].vis, false);
+  // As any picture joined late, it starts with the audio kept from before its
+  // pulses were found (here about 36 rows of the fade); then the picture.
+  checkBars(pictures[1], 40, 70);
+});
+
+test("the same transmission coming back after a fade goes on in its picture", () => {
+  const segments = [];
+  vis(segments, 44);
+  martin1(segments, 30);
+  fade(segments, 11);
+  martin1(segments, 40); // same timing: lines 41 on
+  const pictures = decode(synth(segments));
+  assert.equal(pictures.length, 1);
+  checkBars(pictures[0], 2, 28);
+  checkBars(pictures[0], 46, 78);
+});
+
+test("another Martin 1 out of step after a fade starts its own picture", () => {
+  const segments = [];
+  vis(segments, 44);
+  martin1(segments, 30);
+  fade(segments, 12);
+  segments.push([1700, MARTIN1_LINE_MS / 3]); // a third of a line out of step
+  martin1(segments, 40);
+  const pictures = decode(synth(segments));
+  assert.equal(pictures.length, 2);
+  assert.equal(pictures[1].mode, "Martin 1");
+  assert.equal(pictures[1].vis, false);
+  checkBars(pictures[1], 14, 45); // after about 11 rows of the fade kept from before
+  assert.ok(pictures[0].rows.length < 256);
+});
