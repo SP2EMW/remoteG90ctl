@@ -19,7 +19,9 @@
 // the VIS code); no manual mode lock; a VIS header off by up to 150 Hz is
 // taken (robot36: 50 Hz), its break pulse found by a second, wider search and
 // checked against the leader tone; the picture's frequency offset is reported
-// with a tuning hint. Listed in docs/third-party.md.
+// with a tuning hint; a picture without sync pulses for LOST_LINES lines gives
+// way to a new train of pulses of another transmission (robot36 draws it to
+// its end by the timing first). Listed in docs/third-party.md.
 
 // ---- Small DSP blocks
 
@@ -164,6 +166,9 @@ function freqToLevel(frequency: number, offset: number): number {
 // ---- Demodulator: FM to a normalised frequency, and the sync pulses
 
 const SYNC_PULSE_HZ = 1200;
+// Lines without a sync pulse after which a picture counts as lost: about 3.6 s
+// in Martin 1, 1.2 s in Robot 36 (owner's choice 2026-12-05).
+const LOST_LINES = 8;
 // Our change: how far off a VIS header may be and still start a picture
 // (the leader tone, and the break pulse measured against it); robot36 takes 50 Hz.
 const HEADER_OFFSET_HZ = 150;
@@ -749,6 +754,8 @@ export class SstvDecoder {
   private lastFrequencyOffset = 0;
   // The picture being drawn: its mode and the next line; null between pictures.
   private picture: { mode: Mode; line: number } | null = null;
+  // Lines drawn by the timing alone since the last sync pulse of the picture.
+  private missedLines = 0;
 
   constructor(readonly sampleRate: number) {
     this.demodulator = new Demodulator(sampleRate);
@@ -840,6 +847,7 @@ export class SstvDecoder {
       // No sync pulse where one was due: the line by the timing so far.
       this.decodeLine(this.lastSyncPulseIndex, this.currentScanLineSamples, this.lastFrequencyOffset);
       this.lastSyncPulseIndex += this.currentScanLineSamples;
+      this.missedLines++;
     }
   }
 
@@ -859,6 +867,7 @@ export class SstvDecoder {
   private startPicture(mode: Mode, vis: boolean, frequencyOffset: number): void {
     if (this.picture !== null) this.onEnd();
     this.picture = { mode, line: 0 };
+    this.missedLines = 0;
     const offsetHz = Math.round(frequencyOffset * ((WHITE_HZ - BLACK_HZ) / 2));
     this.onPicture({ mode: mode.name, width: mode.width, height: mode.height, vis, offsetHz });
   }
@@ -1043,13 +1052,21 @@ export class SstvDecoder {
     for (const offset of offsets) frequencyOffset += offset;
     frequencyOffset /= offsets.length;
     let pictureChanged = false;
-    if (this.picture !== null) {
+    // A picture without sync pulses for a while (owner's request 2026-12-05:
+    // the signal faded or stopped): new pulses are looked at as with no
+    // picture, so another transmission joined without its VIS code starts its
+    // own; the same one coming back (same mode and timing) goes on.
+    const lost = this.picture !== null && this.missedLines >= LOST_LINES;
+    if (this.picture !== null && !lost) {
       // A picture under way keeps its mode.
       const mode = this.currentMode;
       if (mode !== null && Math.abs(scanLineSamples - mode.scanLineSamples) > this.scanLineToleranceSamples) return;
     } else {
       const previous = this.currentMode;
-      this.currentMode = this.detectMode(history.modes, scanLineSamples);
+      const detected = this.detectMode(history.modes, scanLineSamples);
+      // Pulses of no known mode do not end a lost picture.
+      if (lost && detected === null) return;
+      this.currentMode = detected;
       pictureChanged =
         this.currentMode !== previous ||
         Math.abs(this.currentScanLineSamples - scanLineSamples) > this.scanLineToleranceSamples ||
@@ -1071,6 +1088,7 @@ export class SstvDecoder {
     this.lastSyncPulseIndex = pulses[pulses.length - 1];
     this.currentScanLineSamples = scanLineSamples;
     this.lastFrequencyOffset = frequencyOffset;
+    this.missedLines = 0;
     const first = this.currentMode?.firstPixelSampleIndex ?? 0;
     this.shiftSamples(this.lastSyncPulseIndex + first);
   }
