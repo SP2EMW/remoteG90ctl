@@ -8,7 +8,7 @@
 // (AGPL-3.0, ideas only: one line drawn per frame, scrolled rather than
 // redrawn) and SDR++ (zoom as a window of the band, max of merged bins), see
 // docs/third-party.md. No code is copied.
-import { BANDS, bandOf, modeForRetune, voiceMode } from "./bandmode.js";
+import { BANDS, bandOf, modeForRetune, stillUnkept, voiceMode } from "./bandmode.js";
 import { FRAME_AUDIO, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
 import { CYCLE_MS, CycleCollector, cycleIndex, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
@@ -1169,6 +1169,11 @@ class Radio {
         // A mode asked for by the page (a DX cluster spot): sent, and noted as the
         // one coming, so a window closing at the same moment does not override it.
         this.modeRequests = 0;
+        // The mode on the band of the radio's frequency now.
+        // A mode set for something other than voice on the band the radio is on:
+        // not remembered as the band's mode (a DX cluster spot of another digital
+        // mode). Called after the retune, so the band is the new one.
+        this.unkeptMode = null;
         // What the radio reported last, to put the controls back when a change is
         // not sent (the FT8 band scan goes on, owner's decision 2026-11-27).
         this.reportedHz = null;
@@ -1480,7 +1485,10 @@ class Radio {
         const pending = awaited !== null && performance.now() - awaited.since < BAND_MODE_SETTLE_MS;
         return pending ? awaited.mode : this.currentMode;
     }
-    // The mode on the band of the radio's frequency now.
+    keepModeUnremembered(mode) {
+        const hz = this.view.radioHz;
+        this.unkeptMode = hz === null ? null : { band: bandOf(hz), mode };
+    }
     rememberMode(mode) {
         const hz = this.view.radioHz;
         if (hz === null || !SELECTABLE_MODES.has(mode))
@@ -1491,6 +1499,12 @@ class Radio {
                 return;
             this.awaitedMode = null;
         }
+        // Not the U-D of a spot of another digital mode (owner's request
+        // 2026-12-05: a WSPR spot left 80 m in U-D), while the radio stays in it
+        // on that band.
+        if (stillUnkept(this.unkeptMode, hz, mode))
+            return;
+        this.unkeptMode = null;
         // Not FT8/FT4's U-D (owner's request 2026-11-16: after FT8 the next voice
         // QSO on 80 or 40 m came back in U-D): not while its reception runs, and
         // not U-D on one of its dial frequencies (readings around Start and Stop).
@@ -6206,6 +6220,8 @@ class ClusterWindow {
         // The frequency first: the radio reports the mode with the frequency it is
         // on, and a mode sent first was remembered for the band left behind.
         this.radio.tuneTo(target.hz, true);
+        if (mode === "DIGI")
+            this.radio.keepModeUnremembered(target.mode);
         if (target.mode !== this.radio.intendedMode)
             this.radio.requestMode(target.mode);
     }

@@ -58,6 +58,9 @@ section 11:
 
 ### Fixed
 
+- A DX cluster spot of another digital mode (WSPR, PSK, JS8…) no longer
+  leaves its U-D as the band's mode: back on the band later, your voice mode
+  comes back (owner's report 2026-12-05).
 - The screen no longer flashes white for a moment before the page loads
   (owner's report 2026-12-04): the page declares a dark colour scheme and a
   black background before its stylesheet.

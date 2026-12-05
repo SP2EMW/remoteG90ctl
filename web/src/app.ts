@@ -9,7 +9,7 @@
 // redrawn) and SDR++ (zoom as a window of the band, max of merged bins), see
 // docs/third-party.md. No code is copied.
 
-import { BANDS, bandOf, modeForRetune, voiceMode } from "./bandmode.js";
+import { BANDS, bandOf, modeForRetune, stillUnkept, type Unkept, voiceMode } from "./bandmode.js";
 import { FRAME_AUDIO, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
 import {
   CYCLE_MS,
@@ -1606,6 +1606,15 @@ class Radio {
   }
 
   // The mode on the band of the radio's frequency now.
+  // A mode set for something other than voice on the band the radio is on:
+  // not remembered as the band's mode (a DX cluster spot of another digital
+  // mode). Called after the retune, so the band is the new one.
+  private unkeptMode: Unkept | null = null;
+  keepModeUnremembered(mode: string): void {
+    const hz = this.view.radioHz;
+    this.unkeptMode = hz === null ? null : { band: bandOf(hz), mode };
+  }
+
   private rememberMode(mode: string): void {
     const hz = this.view.radioHz;
     if (hz === null || !SELECTABLE_MODES.has(mode)) return;
@@ -1614,6 +1623,11 @@ class Radio {
       if (mode !== awaited.mode && performance.now() - awaited.since < BAND_MODE_SETTLE_MS) return;
       this.awaitedMode = null;
     }
+    // Not the U-D of a spot of another digital mode (owner's request
+    // 2026-12-05: a WSPR spot left 80 m in U-D), while the radio stays in it
+    // on that band.
+    if (stillUnkept(this.unkeptMode, hz, mode)) return;
+    this.unkeptMode = null;
     // Not FT8/FT4's U-D (owner's request 2026-11-16: after FT8 the next voice
     // QSO on 80 or 40 m came back in U-D): not while its reception runs, and
     // not U-D on one of its dial frequencies (readings around Start and Stop).
@@ -6433,6 +6447,7 @@ class ClusterWindow {
     // The frequency first: the radio reports the mode with the frequency it is
     // on, and a mode sent first was remembered for the band left behind.
     this.radio.tuneTo(target.hz, true);
+    if (mode === "DIGI") this.radio.keepModeUnremembered(target.mode);
     if (target.mode !== this.radio.intendedMode) this.radio.requestMode(target.mode);
   }
 
