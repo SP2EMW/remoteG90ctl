@@ -305,3 +305,45 @@ test("another Martin 1 out of step after a fade starts its own picture", () => {
   checkBars(pictures[1], 14, 45); // after about 11 rows of the fade kept from before
   assert.ok(pictures[0].rows.length < 256);
 });
+
+// Joined late with no picture under way (owner's request 2026-12-05): the
+// timing of the last mode runs on (Robot 36 at the start), and pulses in step
+// with it were taken for the old transmission, so no picture started.
+test("a transmission joined late in step with the idle timing still starts", () => {
+  for (const leadMs of [300, 50]) {
+    const segments = [];
+    robot36(segments, 40);
+    const pictures = decode(synth(segments, { leadMs }));
+    assert.equal(pictures.length, 1, `lead ${leadMs} ms`);
+    assert.equal(pictures[0].mode, "Robot 36");
+    assert.equal(pictures[0].vis, false);
+  }
+});
+
+test("lines sent after a whole picture do not start another", () => {
+  const segments = [];
+  vis(segments, 8);
+  robot36(segments, 250); // 240 lines and 10 more
+  const pictures = decode(synth(segments));
+  assert.equal(pictures.length, 1);
+  assert.equal(pictures[0].ended, true);
+});
+
+test("after a retune the same transmission starts a new picture", () => {
+  const segments = [];
+  vis(segments, 44);
+  martin1(segments, 60);
+  const samples = synth(segments);
+  const decoder = new SstvDecoder(RATE);
+  const pictures = [];
+  decoder.onPicture = (p) => pictures.push(p);
+  const cut = Math.round(25 * MARTIN1_LINE_MS * RATE / 1000);
+  for (let i = 0; i < samples.length; i += 960) {
+    if (i <= cut && cut < i + 960) decoder.endPicture(); // the operator retuned
+    decoder.push(samples.subarray(i, i + 960));
+  }
+  assert.equal(pictures.length, 2);
+  assert.equal(pictures[0].vis, true);
+  assert.equal(pictures[1].mode, "Martin 1");
+  assert.equal(pictures[1].vis, false);
+});

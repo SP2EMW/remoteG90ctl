@@ -64,6 +64,13 @@ section 11:
 
 ### Fixed
 
+- SSTV: a transmission joined without its VIS code sometimes started no
+  picture at all (about 40% of Robot 36 pictures, 13% of Martin 1): pulses in
+  step with the timing of the last transmission, which ran on long after it,
+  were taken for that old transmission. They count as its own now only while
+  it is still heard. After a retune, the same transmission starts a new
+  picture (marked "joined late") instead of none until its next VIS code
+  (owner's choice 2026-12-05).
 - Two devices logged in to the same account no longer overwrite each
   other's settings: a page sends only the settings it changed and the server
   adds them to those kept; the band memory (frequency and mode) is kept per
