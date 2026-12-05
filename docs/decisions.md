@@ -530,7 +530,12 @@ the automatic changes below, which the maintainer has named (27.11.2026: every
 automatic change made so far is allowed):
 
 1. A band change (the band list, Alt + ↑/↓) brings back the band's last
-   frequency and mode.
+   frequency and mode. Moving to another band from the page in any other way
+   (a typed frequency, a click or a drag on the waterfall, the arrow keys,
+   Seek) brings back the band's mode (owner's request 2026-12-05). A band
+   never used gets the mode usual on it: L-D below 10 MHz, U-D above. Not
+   while a decoding window or FT8/FT4 sets its own mode, and not when the
+   band is changed at the radio itself.
 2. A click on a DX cluster spot sets the frequency and mode from the spot.
 3. FT8/FT4: starting sets U-D and the calling frequency; a band change while
    it runs moves to that band's calling frequency; closing the window (also
