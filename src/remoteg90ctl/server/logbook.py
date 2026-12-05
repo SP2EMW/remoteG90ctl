@@ -62,18 +62,6 @@ MODES: dict[str, tuple[str, str]] = {
     "FT4": ("MFSK", "FT4"),
     "RTTY": ("RTTY", ""),
 }
-# The radio's modes as logged by default (owner's station: U-D/L-D are voice).
-RADIO_TO_LOG = {
-    "USB": "USB",
-    "U-D": "USB",
-    "LSB": "LSB",
-    "L-D": "LSB",
-    "CW": "CW",
-    "CW-R": "CW",
-    "AM": "AM",
-    "FM": "FM",
-}
-
 # Special event calls are longer than ordinary ones (PH40EUDXF, owner's
 # report 2026-11-26); the whole field stays within 20 characters.
 CALL = re.compile(r"[A-Z0-9]{1,15}(/[A-Z0-9]{1,15}){0,2}")

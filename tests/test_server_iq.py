@@ -82,7 +82,7 @@ async def test_status_reports_a_running_iq_input(tmp_path: Path) -> None:
         await async_wait_for(lambda: system.core.iq.status()["level_dbfs"] is not None)  # type: ignore[union-attr]
         idle = (await client.request("status"))["iq"]
         subscriber = system.core.waterfall.subscribe(256)
-        await async_wait_for(lambda: system.core.iq.last_line is not None)  # type: ignore[union-attr]
+        await async_wait_for(lambda: system.core.iq.status()["lines"] > 0)  # type: ignore[union-attr]
         iq = (await client.request("status"))["iq"]
         system.core.waterfall.unsubscribe(subscriber)
         await client.close()

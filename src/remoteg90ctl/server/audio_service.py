@@ -120,6 +120,7 @@ class AudioService:
         self.config = config
         # The card's output level: drives the radio (server/mixer.py).
         self.output = OutputLevel(card_of(config.device), state_dir, mixer)
+        self._mixer = mixer
         self._source_factory = source_factory
         # FT8/FT4 cycles are cut from the audio by this clock (stage 6, D52).
         self.clock = clock if clock is not None else ClockWatch()
@@ -174,31 +175,17 @@ class AudioService:
         """The kept output level; capture gain and the card's own AGC off
         (clipping measured 2026-11-07)."""
         await self.output.restore()
-        gain, device = self.config.capture_gain_db, self.config.device
-        if gain is None or device is None:
+        gain, card = self.config.capture_gain_db, card_of(self.config.device)
+        if gain is None or card is None:
             return
-        card = device.split("CARD=", 1)[1].split(",", 1)[0]
         for args in (
             ("sset", "Mic", "capture", f"{gain:g}dB"),
             ("sset", "Auto Gain Control", "off"),
         ):
-            try:
-                process = await asyncio.create_subprocess_exec(
-                    "amixer",
-                    "-q",
-                    "-c",
-                    card,
-                    *args,
-                    stdout=asyncio.subprocess.DEVNULL,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                _, err = await process.communicate()
-            except OSError as exc:
-                logger.warning("audio_mixer_failed", extra=kv(error=exc))
-                return
-            if process.returncode != 0:
+            status, out = await self._mixer("-q", "-c", card, *args)
+            if status != 0:
                 logger.warning(
-                    "audio_mixer_failed", extra=kv(args=" ".join(args), error=err.decode().strip())
+                    "audio_mixer_failed", extra=kv(args=" ".join(args), error=out.strip())
                 )
 
     def _close_source(self) -> None:

@@ -546,11 +546,6 @@ export function sstvTuneHint(offsetHz, lowerSideband) {
     const signed = (hz) => `${hz > 0 ? "+" : "−"}${Math.abs(hz)} Hz`;
     return `offset ${signed(rounded)} → tune ${signed(lowerSideband ? -rounded : rounded)}`;
 }
-// The names of the modes the decoder knows, for the page.
-export const SSTV_MODES = [
-    "Martin 1", "Martin 2", "Scottie 1", "Scottie 2", "Scottie DX", "Robot 36", "Robot 72",
-    "PD 50", "PD 90", "PD 120", "PD 160", "PD 180", "PD 240", "PD 290", "Wraase SC2-180",
-];
 const BLOCK = 960; // samples demodulated at once (20 ms at 48 kHz)
 export class SstvDecoder {
     constructor(sampleRate) {
