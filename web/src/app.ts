@@ -118,6 +118,7 @@ import {
   typingTarget,
 } from "./keys.js";
 import { SpikeRemover } from "./spike.js";
+import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
 import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
 import {
   coverCrop,
@@ -215,33 +216,6 @@ export function parseLine(buffer: ArrayBuffer): Line | null {
   };
 }
 
-// Palette: dark blue -> blue -> cyan -> yellow -> red -> white (our own stops).
-const STOPS: Array<[number, number, number, number]> = [
-  [0.0, 0, 0, 20],
-  [0.2, 0, 20, 120],
-  [0.45, 0, 140, 200],
-  [0.65, 230, 220, 40],
-  [0.85, 230, 40, 20],
-  [1.0, 255, 255, 255],
-];
-
-function buildPalette(): Uint8ClampedArray {
-  const lut = new Uint8ClampedArray(256 * 3);
-  for (let i = 0; i < 256; i++) {
-    const t = i / 255;
-    let k = 0;
-    while (k < STOPS.length - 2 && t > STOPS[k + 1][0]) k++;
-    const [t0, r0, g0, b0] = STOPS[k];
-    const [t1, r1, g1, b1] = STOPS[k + 1];
-    const f = (t - t0) / (t1 - t0);
-    lut[i * 3] = r0 + (r1 - r0) * f;
-    lut[i * 3 + 1] = g0 + (g1 - g0) * f;
-    lut[i * 3 + 2] = b0 + (b1 - b0) * f;
-  }
-  return lut;
-}
-
-const PALETTE = buildPalette();
 
 function el<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -551,6 +525,8 @@ class Waterfall {
   }
 
   private row: ImageData | null = null;
+  // The operator's colours (waterfall-colours.ts); new lines take them.
+  palette = buildPalette(DEFAULT_COLOURS);
 
   private rowPixels(line: Line, width: number): ImageData {
     // One row reused: putImageData copies it at once.
@@ -559,12 +535,13 @@ class Waterfall {
     const values = this.visible(line, width);
     const range = this.highDb - this.lowDb;
     const dim = line.blanked ? 0.3 : 1;
+    const palette = this.palette;
     for (let x = 0; x < width; x++) {
       const t = Math.min(1, Math.max(0, (values[x] - this.lowDb) / range));
       const c = Math.round(t * 255) * 3;
-      row.data[x * 4] = PALETTE[c] * dim;
-      row.data[x * 4 + 1] = PALETTE[c + 1] * dim;
-      row.data[x * 4 + 2] = PALETTE[c + 2] * dim;
+      row.data[x * 4] = palette[c] * dim;
+      row.data[x * 4 + 1] = palette[c + 1] * dim;
+      row.data[x * 4 + 2] = palette[c + 2] * dim;
       row.data[x * 4 + 3] = 255;
     }
     return row;
@@ -2449,6 +2426,39 @@ function installLevelControls(view: Waterfall): void {
 }
 
 const SPIKE_KEY = "remoteg90ctl.removeCentreLine";
+const COLOURS_KEY = "remoteg90ctl.waterfallColours";
+
+// The waterfall's five colors (owner's requests 2026-12-06), on the account,
+// set in their own window opened from the Waterfall block; a change colors the
+// new lines, "default" brings the first palette back.
+function installColorControl(view: Waterfall): void {
+  const box = el<HTMLElement>("colors");
+  const inputs = Array.from(box.querySelectorAll<HTMLInputElement>("#colors-pickers input[type=color]"));
+  const preview = el<HTMLCanvasElement>("colors-preview");
+  const show = (colours: readonly string[]): void => {
+    inputs.forEach((input, i) => (input.value = colours[i]));
+    view.palette = buildPalette(colours);
+    const ctx = preview.getContext("2d");
+    if (ctx === null) return;
+    const row = new ImageData(256, 1);
+    for (let i = 0; i < 256; i++) {
+      row.data.set(view.palette.subarray(i * 3, i * 3 + 3), i * 4);
+      row.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(row, 0, 0);
+  };
+  show(parseColours(loadSetting(COLOURS_KEY)));
+  const save = (colours: readonly string[]): void => {
+    show(colours);
+    saveSetting(COLOURS_KEY, coloursText(colours));
+  };
+  for (const input of inputs) {
+    input.addEventListener("input", () => save(parseColours(coloursText(inputs.map((i) => i.value)))));
+  }
+  el<HTMLButtonElement>("colors-default").addEventListener("click", () => save(DEFAULT_COLOURS));
+  el<HTMLButtonElement>("colors-open").addEventListener("click", () => (box.hidden = !box.hidden));
+  el<HTMLButtonElement>("colors-close").addEventListener("click", () => (box.hidden = true));
+}
 
 // "DC fix" (was "remove artefacts"): switching it on starts learning the centre line anew, so
 // the remover adapts to the conditions of that moment. Remembered per browser.
@@ -5158,6 +5168,7 @@ async function main(): Promise<void> {
   const stationLog = new StationLog(connection, radio, account.callsign);
   installLevelControls(view);
   installSpikeControl(view);
+  installColorControl(view);
   const listening = installAudioControls(connection, radio);
   installTxControls(connection);
   // After the transmit controls: it chains their connection handlers.
@@ -5186,7 +5197,7 @@ async function main(): Promise<void> {
   // take it to a station from before the pause).
   installShortcuts(radio, digital, new Seeker(radio, view, () => digital.receiving || paused()));
   // Movable, resizable windows; place and size kept in this browser.
-  for (const id of ["logbook", "ft8", "rtty", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about"]) {
+  for (const id of ["logbook", "ft8", "rtty", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about", "colors"]) {
     const key = `${SETTINGS_PREFIX}window.${id}`;
     makeFloating(el(id), el(`${id}-title`), () => loadLayout(key), (text) => saveLayout(key, text));
   }

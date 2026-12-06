@@ -296,6 +296,18 @@
     <div id="system-log-title">System log (server, INFO and above) <button id="system-log-close" type="button" title="Close (stops sending the log)" aria-label="Close">×</button></div>
     <div id="system-log-lines"></div>
   </aside>
+  <aside id="colors" hidden aria-label="Waterfall colors">
+    <div id="colors-title">Waterfall colors <button id="colors-close" type="button" title="Close" aria-label="Close">×</button></div>
+    <div id="colors-pickers" title="From the weakest signal (left) to the strongest (right); kept on your account. On screen only.">
+      <label><input type="color"> weakest</label>
+      <label><input type="color"> weak</label>
+      <label><input type="color"> medium</label>
+      <label><input type="color"> strong</label>
+      <label><input type="color"> strongest</label>
+    </div>
+    <canvas id="colors-preview" width="256" height="1" aria-hidden="true"></canvas>
+    <div id="colors-actions"><button id="colors-default" type="button" title="Back to the default colors">default</button></div>
+  </aside>
   <aside id="resources" hidden aria-label="Resources">
     <div id="resources-title">Resources <button id="resources-close" type="button" title="Close (stops measuring)" aria-label="Close">×</button></div>
     <table>
@@ -441,6 +453,7 @@
       <label title="Removes the fixed line in the middle of the waterfall (on screen only). When switched on, it learns the current conditions for a few seconds."><input type="checkbox" id="remove-artefacts"> DC fix</label>
       <span id="artefacts-state" class="state-dot" data-state="off" role="status" title="Artefact removal off"></span>
       <label title="DX cluster spots of the last 15 minutes, as filtered in the DX cluster window, written at the top of the spectrum; a click on a call tunes to it"><input type="checkbox" id="spots-show"> spots</label>
+      <button id="colors-open" type="button" title="The waterfall's colors, in a window">colors</button>
     </fieldset>
     <div class="col-handle" data-bar="1" role="separator" aria-orientation="vertical" title="Drag to change the widths of the blocks beside it; double-click: default widths"></div>
     <fieldset id="rx-dsp" title="Listening, and the processing of the received audio in this browser (stage 8)">

@@ -15,6 +15,15 @@ section 11:
 
 ## [Unreleased]
 
+### Added
+
+- Waterfall: your own colors (owner's requests 2026-12-06). The "colors"
+  button in the Waterfall block opens the "Waterfall colors" window: five
+  colors, from the weakest signal to the strongest, with smooth steps between
+  them and the palette shown under them; a change colors the new lines,
+  "default" brings the default back. Kept on the account. The default is the
+  former palette in five colors, so the noise floor looks a little lighter.
+
 ## [0.11.0rc1] — 2026-12-06
 
 A release candidate that sends SSTV pictures: Martin 1 and 2, Scottie 1 and
