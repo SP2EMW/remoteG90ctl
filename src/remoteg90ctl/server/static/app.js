@@ -26,7 +26,7 @@ import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
 import { SHORTCUTS, actionFor, adjacentBand, givesFocusBack, gridStep, nextAgc, rfGainStep, typingTarget, } from "./keys.js";
 import { SpikeRemover } from "./spike.js";
-import { sstvTuneHint, sstvTuningLines } from "./sstv.js";
+import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
 import { coverCrop, fitFont, PAUSE_S, pictureTexts, powerState, powerText, replyCall, rgbOf, SEND_MODES, waitText, } from "./sstv-send.js";
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
@@ -5833,6 +5833,19 @@ class SstvWindow {
             if (mode !== this.radio.intendedMode)
                 this.radio.requestMode(mode);
         });
+        // A click on the waterfall or scale while the window is open puts the sync
+        // line there (owner's request 2026-12-06); FT8/FT4 reception, when it
+        // runs, keeps the click for its TX tone.
+        const before = this.radio.onClickHz;
+        this.radio.onClickHz = (hz) => {
+            if (before?.(hz) === true)
+                return true;
+            const lower = this.lowerSideband();
+            if (this.box.hidden || lower === null)
+                return false;
+            this.radio.tuneTo(sstvDialForSync(hz, lower));
+            return true;
+        };
         // After a retune the picture under way belongs to the old frequency.
         this.radio.retuneListeners.push(() => {
             this.worker?.postMessage({ kind: "end" });
@@ -5989,13 +6002,19 @@ class SstvWindow {
         else
             this.state.textContent = this.describe(picture);
     }
+    // The sideband SSTV is heard in: true lower, false upper, null neither.
+    lowerSideband() {
+        const mode = this.radio.modeName ?? "";
+        if (mode === "L-D" || mode === "LSB")
+            return true;
+        return mode === "U-D" || mode === "USB" ? false : null;
+    }
     // Tuning lines (owner's request 2026-12-06): sync, black and white of a
     // picture for the radio's frequency, in U-D (USB) above it, in L-D below.
     showLines() {
         const dial = this.radio.frequencyHz;
-        const mode = this.radio.modeName ?? "";
-        const lower = mode === "L-D" || mode === "LSB";
-        if (dial === null || !(lower || mode === "U-D" || mode === "USB")) {
+        const lower = this.lowerSideband();
+        if (dial === null || lower === null) {
             this.view.setMarks([]);
             return;
         }

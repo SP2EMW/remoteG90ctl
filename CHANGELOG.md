@@ -44,6 +44,10 @@ section 11:
 
 ### Added
 
+- SSTV window: a click on the waterfall or the scale tunes the radio so that
+  the sync line (1200 Hz) falls on the clicked place, to 10 Hz whatever the
+  tuning step; with FT8/FT4 reception running, the click still sets its TX
+  tone (owner's request 2026-12-06).
 - SSTV window: a "log" button, as in the RTTY window: the station log opens
   with the mode SSTV and the call taken from the reply under Send (owner's
   request 2026-12-06).
