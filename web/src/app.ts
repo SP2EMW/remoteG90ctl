@@ -118,7 +118,7 @@ import {
   typingTarget,
 } from "./keys.js";
 import { SpikeRemover } from "./spike.js";
-import { sstvTuneHint } from "./sstv.js";
+import { sstvTuneHint, sstvTuningLines } from "./sstv.js";
 import {
   coverCrop,
   fitFont,
@@ -277,8 +277,9 @@ const PLAN_KINDS: Record<string, string> = {
 interface DigitalMark {
   hz: number;
   text: string;
-  kind: "mine" | "cq" | "other" | "tx" | "rtty";
+  kind: "mine" | "cq" | "other" | "tx" | "rtty" | "sstvSync" | "sstvTone";
   widthHz?: number; // the TX mark: the band the signal takes above hz
+  shadeToHz?: number; // SSTV: the picture's band, from hz to here, on the spectrum
 }
 
 // A DX cluster spot over the waterfall (D63).
@@ -298,7 +299,11 @@ const MARK_COLOURS: Record<DigitalMark["kind"], string> = {
   other: "#e8eef6",
   tx: "#ffb070",
   rtty: "#ffb070",
+  sstvSync: "#ffb070",
+  sstvTone: "#7dff9a",
 };
+// Marks drawn as lines through the spectrum and the waterfall.
+const LINE_KINDS: ReadonlySet<DigitalMark["kind"]> = new Set(["rtty", "sstvSync", "sstvTone"]);
 
 class Waterfall {
   private readonly spectrum = el<HTMLCanvasElement>("spectrum");
@@ -401,7 +406,7 @@ class Waterfall {
   private readonly band = el<HTMLElement>("passband");
   private readonly txBand = el<HTMLElement>("tx-band");
   // RTTY: the mark and space tones as orange lines over the waterfall.
-  private readonly toneLines = [el<HTMLElement>("rtty-line-0"), el<HTMLElement>("rtty-line-1")];
+  private readonly toneLines = [el<HTMLElement>("rtty-line-0"), el<HTMLElement>("rtty-line-1"), el<HTMLElement>("rtty-line-2")];
   // Called with the frequency under a click or tap.
   onTune: ((hz: number) => void) | null = null;
   // Called with the frequency under a right click; true when it was used
@@ -680,15 +685,27 @@ class Waterfall {
     const width = ctx.canvas.width;
     let toneLine = 0;
     for (const mark of this.marks) {
-      if (mark.kind !== "rtty") continue;
-      // A tone of RTTY: a line through the spectrum and the waterfall.
+      if (mark.shadeToHz === undefined) continue;
+      // The SSTV picture's band (black to white), on the spectrum only.
+      const a = this.hzPixel(line, mark.hz, width);
+      const b = this.hzPixel(line, mark.shadeToHz, width);
+      const left = Math.max(0, Math.min(a, b));
+      const right = Math.min(width, Math.max(a, b));
+      if (right <= left) continue;
+      ctx.fillStyle = "rgba(125, 255, 154, 0.12)";
+      ctx.fillRect(left, 0, right - left, height);
+    }
+    for (const mark of this.marks) {
+      if (!LINE_KINDS.has(mark.kind)) continue;
+      // A tone of RTTY, or an SSTV tuning line: through the spectrum and the waterfall.
       const x = this.hzPixel(line, mark.hz, width);
       const tone = this.toneLines[toneLine++];
       if (tone === undefined || x < 0 || x > width) continue;
-      ctx.fillStyle = MARK_COLOURS.rtty;
+      ctx.fillStyle = MARK_COLOURS[mark.kind];
       ctx.fillRect(Math.round(x) - devicePixelRatio / 2, 0, devicePixelRatio, height);
       tone.hidden = false;
       tone.style.left = `${(x / width) * 100}%`;
+      tone.style.background = MARK_COLOURS[mark.kind];
     }
     for (const mark of this.marks) {
       if (mark.widthHz === undefined) continue;
@@ -5155,7 +5172,7 @@ async function main(): Promise<void> {
   // After FT8/FT4: it chains its click on the waterfall.
   const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
   const cw = new CwWindow(radio, view, listening, digital, rtty);
-  const sstv = new SstvWindow(connection, radio, listening, account.callsign.toUpperCase());
+  const sstv = new SstvWindow(connection, radio, view, listening, account.callsign.toUpperCase());
   const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
   const scan = new Ft8BandScan(radio, listening);
   // Every change of a radio setting from the page passes the band scan first:
@@ -6028,6 +6045,7 @@ class SstvWindow {
   constructor(
     private readonly connection: Connection,
     private readonly radio: Radio,
+    private readonly view: Waterfall,
     private readonly listening: AudioControl | null,
     private readonly mycall: string,
   ) {
@@ -6053,7 +6071,11 @@ class SstvWindow {
     // After a retune the picture under way belongs to the old frequency.
     this.radio.retuneListeners.push(() => {
       this.worker?.postMessage({ kind: "end" });
-      window.setTimeout(() => this.showFrequency(), 0); // once the new one is read
+      window.setTimeout(() => {
+        // Once the new one is read; the tuning lines follow it at once.
+        this.showFrequency();
+        if (!this.box.hidden) this.showLines();
+      }, 0);
     });
   }
 
@@ -6102,6 +6124,7 @@ class SstvWindow {
   private stop(): void {
     this.box.hidden = true;
     if (this.lease !== null || this.starting) this.stopTx("");
+    this.view.setMarks([]);
     this.radio.leaveFixedMode("sstv");
     if (this.worker === null) return;
     if (this.listening !== null) this.listening.audio.onSstvPcm = null;
@@ -6192,6 +6215,24 @@ class SstvWindow {
     if (this.worker === null && picture === null) this.state.textContent = "";
     else if (picture === null) this.state.textContent = "waiting for a picture…";
     else this.state.textContent = this.describe(picture);
+  }
+
+  // Tuning lines (owner's request 2026-12-06): sync, black and white of a
+  // picture for the radio's frequency, in U-D (USB) above it, in L-D below.
+  private showLines(): void {
+    const dial = this.radio.frequencyHz;
+    const mode = this.radio.modeName ?? "";
+    const lower = mode === "L-D" || mode === "LSB";
+    if (dial === null || !(lower || mode === "U-D" || mode === "USB")) {
+      this.view.setMarks([]);
+      return;
+    }
+    const at = sstvTuningLines(dial, lower);
+    this.view.setMarks([
+      { hz: at.sync, text: "sync", kind: "sstvSync" },
+      { hz: at.black, text: "black", kind: "sstvTone", shadeToHz: at.white },
+      { hz: at.white, text: "white", kind: "sstvTone" },
+    ]);
   }
 
   // ---- Sending a picture (decisions.md D66): the page draws it, the server
@@ -6352,11 +6393,13 @@ class SstvWindow {
     outlined(texts.bottom, logo ? h - 56 : h - 20, kind === "cq" ? 36 : 32);
   }
 
-  // Once a second while the window is open: the power and the pause shown.
+  // Once a second while the window is open: the tuning lines, the power and
+  // the pause shown.
   private tick(): void {
     window.clearTimeout(this.tickTimer);
     this.tickTimer = undefined;
     if (this.box.hidden) return;
+    this.showLines();
     const watts = this.radio.powerWatts;
     this.sendPower.textContent = powerText(watts);
     this.sendPower.dataset.state = powerState(watts);

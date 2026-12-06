@@ -547,6 +547,13 @@ class PaulDon {
 // bring them back. In the upper sideband the audio rises with the signal, so
 // the dial goes up by the offset; in the lower sideband, down. Display only.
 export const SSTV_HINT_HZ = 20;
+// Tuning lines on the waterfall (owner's request 2026-12-06): where the sync
+// (1200 Hz), black (1500 Hz) and white (2300 Hz) of a picture fall for the
+// radio's frequency; below it in the lower sideband.
+export function sstvTuningLines(dialHz, lowerSideband) {
+    const side = lowerSideband ? -1 : 1;
+    return { sync: dialHz + side * 1200, black: dialHz + side * 1500, white: dialHz + side * 2300 };
+}
 export function sstvTuneHint(offsetHz, lowerSideband) {
     const rounded = Math.round(offsetHz / 5) * 5;
     if (Math.abs(offsetHz) < SSTV_HINT_HZ || rounded === 0)
