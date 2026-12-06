@@ -215,6 +215,20 @@
     </div>
     <div id="sstv-view"><canvas id="sstv-picture" width="320" height="256"></canvas><span id="sstv-mode" hidden></span></div>
     <div id="sstv-list" title="The last pictures (this page only); click to show one"></div>
+    <details id="sstv-send">
+      <summary title="Send a picture (decisions.md D66): Martin 1, Scottie 1 or Robot 36">Send</summary>
+      <div id="sstv-send-controls">
+        <label>mode <select id="sstv-send-mode"></select></label>
+        <label title="The picture under the texts">picture <select id="sstv-send-source"><option value="logo">logo</option><option value="received">received (shown above)</option><option value="file">file…</option><option value="camera">camera…</option></select></label>
+        <input id="sstv-send-file" type="file" accept="image/*" hidden>
+        <input id="sstv-send-camera" type="file" accept="image/*" capture="environment" hidden>
+        <label title="Calling CQ: this text at the top, &quot;de&quot; and your callsign at the bottom"><input type="radio" name="sstv-send-kind" value="cq" checked> CQ <input id="sstv-send-cq" value="CQ SSTV" size="10" maxlength="20"></label>
+        <label title="Answering a station: its call and report at the top, &quot;de&quot;, your callsign and 73 at the bottom"><input type="radio" name="sstv-send-kind" value="reply"> reply <input id="sstv-send-reply" placeholder="SP1ABC 595" size="10" maxlength="20"></label>
+        <label title="The level of the signal to the radio, before the server's limiter">level <input id="sstv-send-level" type="number" min="-40" max="0" step="1" value="-10"> dB</label>
+      </div>
+      <canvas id="sstv-send-preview" width="320" height="256" title="Exactly the picture that goes out"></canvas>
+      <div id="sstv-send-bar"><button id="sstv-send-button" type="button">Send</button> <span id="sstv-send-power"></span> <span id="sstv-send-state" role="status"></span></div>
+    </details>
   </aside>
   <aside id="cluster" hidden aria-label="DX cluster">
     <div id="cluster-title"><span>DX cluster</span> <button id="cluster-close" type="button" title="Close (spots stay over the waterfall while “spots” is checked)" aria-label="Close">×</button></div>

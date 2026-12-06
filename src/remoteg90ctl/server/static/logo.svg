@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- remoteG90ctl logo for the page header (a copy of docs/assets/logo.svg, which is not packaged). -->
+<!-- remoteG90ctl logo: a small HF transceiver in front of a globe. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="remoteG90ctl">
   <rect width="64" height="64" rx="14" fill="#1b2636"/>
   <circle cx="32" cy="27" r="21" fill="#2c3a50" stroke="#c8d3e0" stroke-width="2"/>

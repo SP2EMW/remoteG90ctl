@@ -27,6 +27,7 @@ import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
 import { SHORTCUTS, actionFor, adjacentBand, givesFocusBack, gridStep, nextAgc, rfGainStep, typingTarget, } from "./keys.js";
 import { SpikeRemover } from "./spike.js";
 import { sstvTuneHint } from "./sstv.js";
+import { coverCrop, fitFont, PAUSE_S, pictureTexts, powerState, powerText, rgbOf, SEND_MODES, waitText, } from "./sstv-send.js";
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
 const HEADER_BYTES = 28;
@@ -1634,6 +1635,10 @@ class Radio {
         }
         // Power on the radio's meter without a lease from us: microphone PTT, TUNE or VOX.
         this.txWarning.hidden = !(active && !leased);
+    }
+    // The radio's power setting in whole watts, as last reported (null until then).
+    get powerWatts() {
+        return this.powerShown;
     }
     // The radio's power setting (14 0A) in watts. The power meter is not shown:
     // on the G90 it ends its scale at about 3 W; it only tells that the radio emits.
@@ -4904,7 +4909,7 @@ async function main() {
     // After FT8/FT4: it chains its click on the waterfall.
     const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const cw = new CwWindow(radio, view, listening, digital, rtty);
-    const sstv = new SstvWindow(radio, listening);
+    const sstv = new SstvWindow(connection, radio, listening, account.callsign.toUpperCase());
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
     const scan = new Ft8BandScan(radio, listening);
     // Every change of a radio setting from the page passes the band scan first:
@@ -5736,6 +5741,7 @@ const SSTV_KEPT = 12; // pictures in the list
 // (owner's request 2026-11-29).
 // [Hz, shown]: a range is tuned at its start (owner's list and choices,
 // 2026-11-29).
+const SSTV_WATCHDOG_MS = 6 * 60 * 1000; // as RTTY (AGENTS.md section 10, D66)
 const SSTV_FREQUENCIES = [
     [3730000, "3730–3740 kHz 80m EU"],
     [3845000, "3845 kHz 80m NA"],
@@ -5757,9 +5763,11 @@ const SSTV_FREQUENCIES = [
     [28680000, "28680 kHz 10m main"],
 ];
 class SstvWindow {
-    constructor(radio, listening) {
+    constructor(connection, radio, listening, mycall) {
+        this.connection = connection;
         this.radio = radio;
         this.listening = listening;
+        this.mycall = mycall;
         this.box = el("sstv");
         this.openButton = el("sstv-open");
         this.state = el("sstv-state");
@@ -5772,6 +5780,31 @@ class SstvWindow {
         this.pictures = []; // newest first
         this.current = null; // being received
         this.shown = null; // in the big view
+        // ---- Sending a picture (decisions.md D66): the page draws it, the server
+        // checks it and makes the signal within this page's lease.
+        this.sendBox = el("sstv-send");
+        this.sendMode = el("sstv-send-mode");
+        this.sendSource = el("sstv-send-source");
+        this.sendFile = el("sstv-send-file");
+        this.sendCamera = el("sstv-send-camera");
+        this.sendCq = el("sstv-send-cq");
+        this.sendReply = el("sstv-send-reply");
+        this.sendLevel = el("sstv-send-level");
+        this.preview = el("sstv-send-preview");
+        this.sendButton = el("sstv-send-button");
+        this.sendPower = el("sstv-send-power");
+        this.sendState = el("sstv-send-state");
+        this.logo = new Image();
+        this.photo = null; // from a file or the camera
+        this.version = "";
+        this.lease = null;
+        this.starting = false;
+        this.confirmed = false;
+        this.lastActivity = performance.now();
+        this.sentAt = 0; // when the picture going out started (performance.now)
+        this.durationS = 0;
+        this.nextAt = 0; // the next picture at the earliest (performance.now)
+        this.installSending();
         modeWindows.set("sstv", () => this.stop());
         this.openButton.addEventListener("click", () => void this.start());
         el("sstv-close").addEventListener("click", () => this.stop());
@@ -5814,6 +5847,7 @@ class SstvWindow {
         this.radio.enterFixedMode("sstv", (hz) => windowModeFor("SSTV", hz));
         this.box.hidden = false;
         this.showFrequency();
+        this.tick();
         if (this.worker !== null)
             return;
         if (this.listening === null) {
@@ -5832,12 +5866,18 @@ class SstvWindow {
         worker.onerror = (e) => errorBox.show(`SSTV decoder: ${e.message}`);
         this.worker = worker;
         // A copy per listener (RxAudio.tap): it can be handed over.
-        this.listening.audio.onSstvPcm = (_seq, samples) => worker.postMessage({ kind: "audio", samples }, [samples.buffer]);
+        this.listening.audio.onSstvPcm = (_seq, samples) => {
+            // Not our own picture going out (D66).
+            if (this.lease === null)
+                worker.postMessage({ kind: "audio", samples }, [samples.buffer]);
+        };
         this.openButton.classList.add("active");
         this.showState();
     }
     stop() {
         this.box.hidden = true;
+        if (this.lease !== null || this.starting)
+            this.stopTx("");
         this.radio.leaveFixedMode("sstv");
         if (this.worker === null)
             return;
@@ -5936,6 +5976,301 @@ class SstvWindow {
             this.state.textContent = "waiting for a picture…";
         else
             this.state.textContent = this.describe(picture);
+    }
+    installSending() {
+        for (const mode of SEND_MODES)
+            this.sendMode.add(new Option(mode.name, mode.name));
+        this.logo.onload = () => this.drawPreview();
+        this.logo.src = "/static/logo.svg";
+        const redraw = () => this.drawPreview();
+        for (const control of [this.sendMode, this.sendCq, this.sendReply])
+            control.addEventListener("input", redraw);
+        for (const radio of Array.from(document.querySelectorAll('input[name="sstv-send-kind"]'))) {
+            radio.addEventListener("change", redraw);
+        }
+        this.sendSource.addEventListener("change", () => {
+            const source = this.sendSource.value;
+            if (source === "file")
+                this.sendFile.click();
+            else if (source === "camera")
+                this.sendCamera.click();
+            else if (source === "received" && this.shown === null)
+                errorBox.show("SSTV: no received picture yet");
+            this.drawPreview();
+        });
+        for (const input of [this.sendFile, this.sendCamera]) {
+            input.addEventListener("change", () => {
+                const file = input.files?.[0];
+                input.value = "";
+                if (file === undefined)
+                    return;
+                const image = new Image();
+                const url = URL.createObjectURL(file);
+                image.onload = () => {
+                    URL.revokeObjectURL(url);
+                    this.photo = image;
+                    this.drawPreview();
+                };
+                image.onerror = () => {
+                    URL.revokeObjectURL(url);
+                    errorBox.show("SSTV: the picture cannot be read");
+                };
+                image.src = url;
+            });
+        }
+        this.sendBox.addEventListener("toggle", () => {
+            if (!this.sendBox.open)
+                return;
+            if (this.version === "") {
+                void this.connection.request("status").then((answer) => {
+                    if (typeof answer.version === "string")
+                        this.version = answer.version;
+                    this.drawPreview();
+                });
+            }
+            this.drawPreview();
+            this.tick();
+        });
+        this.sendButton.addEventListener("click", () => {
+            if (this.lease !== null || this.starting)
+                this.stopTx("");
+            else
+                void this.transmit();
+        });
+        for (const kind of ["pointerdown", "keydown"]) {
+            document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
+        }
+        this.connection.eventHandlers.push((message) => this.onSendEvent(message));
+        const closed = this.connection.onClose;
+        this.connection.onClose = () => {
+            closed();
+            if (this.lease !== null)
+                this.cleanupTx("SSTV transmission stopped: the connection to the server broke");
+        };
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden && this.lease !== null)
+                this.stopTx("SSTV transmission stopped: the page was hidden");
+        });
+    }
+    get chosenMode() {
+        return SEND_MODES.find((m) => m.name === this.sendMode.value) ?? SEND_MODES[0];
+    }
+    get kind() {
+        const checked = document.querySelector('input[name="sstv-send-kind"]:checked');
+        return checked?.value === "reply" ? "reply" : "cq";
+    }
+    // The picture exactly as it goes out (owner's layout 2026-12-06): the
+    // source cut to fill the frame, the CQ text or the reply at the top, "de"
+    // and the callsign at the bottom; on the logo a line with the version.
+    drawPreview() {
+        const mode = this.chosenMode;
+        const canvas = this.preview;
+        canvas.width = mode.width;
+        canvas.height = mode.height;
+        const ctx = canvas.getContext("2d");
+        if (ctx === null)
+            return;
+        const { width: w, height: h } = canvas;
+        ctx.fillStyle = "#0b1018";
+        ctx.fillRect(0, 0, w, h);
+        const source = this.sendSource.value;
+        const logo = source === "logo" || (source === "received" && this.shown === null) || (source !== "received" && this.photo === null);
+        if (logo) {
+            const size = Math.round((128 * h) / 256);
+            if (this.logo.complete && this.logo.naturalWidth > 0)
+                ctx.drawImage(this.logo, (w - size) / 2, Math.round((40 * h) / 256), size, size);
+            if (this.version !== "") {
+                ctx.font = "20px sans-serif";
+                ctx.fillStyle = "#8fa3bb";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "alphabetic";
+                ctx.fillText(`remoteG90ctl v${this.version}`, w / 2, h - 6);
+            }
+        }
+        else if (source === "received" && this.shown !== null) {
+            const picture = document.createElement("canvas");
+            picture.width = this.shown.image.width;
+            picture.height = this.shown.image.height;
+            picture.getContext("2d")?.putImageData(this.shown.image, 0, 0);
+            const [x, y, cw, ch] = coverCrop(picture.width, picture.height, w, h);
+            ctx.drawImage(picture, x, y, cw, ch, 0, 0, w, h);
+        }
+        else if (this.photo !== null) {
+            const [x, y, cw, ch] = coverCrop(this.photo.naturalWidth, this.photo.naturalHeight, w, h);
+            ctx.drawImage(this.photo, x, y, cw, ch, 0, 0, w, h);
+        }
+        const kind = this.kind;
+        const texts = pictureTexts(kind, kind === "cq" ? this.sendCq.value : this.sendReply.value, this.mycall);
+        const outlined = (text, y, max) => {
+            const size = fitFont((s) => {
+                ctx.font = `bold ${s}px sans-serif`;
+                return ctx.measureText(text).width;
+            }, w - 12, max);
+            ctx.font = `bold ${size}px sans-serif`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "alphabetic";
+            ctx.lineJoin = "round";
+            ctx.lineWidth = Math.max(3, size / 6);
+            ctx.strokeStyle = "#000";
+            ctx.strokeText(text, w / 2, y);
+            ctx.fillStyle = "#fff";
+            ctx.fillText(text, w / 2, y);
+        };
+        if (texts.top !== "")
+            outlined(texts.top, 34, 30);
+        outlined(texts.bottom, logo ? h - 56 : h - 20, kind === "cq" ? 36 : 32);
+    }
+    // Once a second while the window is open: the power and the pause shown.
+    tick() {
+        window.clearTimeout(this.tickTimer);
+        this.tickTimer = undefined;
+        if (this.box.hidden)
+            return;
+        const watts = this.radio.powerWatts;
+        this.sendPower.textContent = powerText(watts);
+        this.sendPower.dataset.state = powerState(watts);
+        const busy = this.lease !== null || this.starting;
+        const wait = (this.nextAt - performance.now()) / 1000;
+        if (busy) {
+            if (this.lease !== null && this.durationS > 0) {
+                const done = Math.min(this.durationS, (performance.now() - this.sentAt) / 1000);
+                this.sendState.textContent = `sending ${Math.round(done)}/${Math.round(this.durationS)} s`;
+            }
+        }
+        else if (wait > 0) {
+            this.sendState.textContent = `next picture in ${waitText(wait)}`;
+        }
+        else {
+            this.sendState.textContent = "";
+        }
+        this.sendButton.textContent = busy ? "Stop" : "Send";
+        this.sendButton.disabled = !busy && (wait > 0 || powerState(watts) === "refuse" || powerState(watts) === "unknown");
+        this.tickTimer = window.setTimeout(() => this.tick(), 1000);
+    }
+    async transmit() {
+        const watts = this.radio.powerWatts;
+        const power = powerState(watts);
+        if (power === "refuse" || power === "unknown") {
+            errorBox.show(`SSTV: ${powerText(watts)}`);
+            return;
+        }
+        if (this.kind === "reply" && this.sendReply.value.trim() === "") {
+            errorBox.show("SSTV: the reply needs the station's call and report, e.g. SP1ABC 595");
+            return;
+        }
+        const mode = this.chosenMode;
+        if (!this.confirmed) {
+            const where = `${el("frequency").textContent ?? ""}, ${watts} W`;
+            this.confirmed = window.confirm(`You are transmitting SSTV ON THE ANTENNA: ${where}, ${mode.name}. Continue?`);
+            if (!this.confirmed)
+                return;
+        }
+        this.starting = true;
+        this.lastActivity = performance.now();
+        this.sendButton.classList.add("transmitting");
+        this.sendState.textContent = "starting…";
+        this.tick();
+        this.drawPreview();
+        const ctx = this.preview.getContext("2d");
+        if (ctx === null)
+            return;
+        const rgb = rgbOf(ctx.getImageData(0, 0, mode.width, mode.height).data);
+        let uploaded;
+        try {
+            const response = await fetch(`/api/sstv/picture?mode=${encodeURIComponent(mode.name)}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/octet-stream" },
+                body: rgb,
+                credentials: "same-origin",
+            });
+            uploaded = (await response.json());
+        }
+        catch {
+            uploaded = { ok: false, message: "the server does not answer" };
+        }
+        if (!this.starting)
+            return; // stopped meanwhile
+        if (uploaded.ok !== true || typeof uploaded.picture !== "string") {
+            this.starting = false;
+            this.cleanupTx(`SSTV picture refused: ${String(uploaded.message ?? uploaded.error)}`);
+            return;
+        }
+        const granted = await this.connection.request("tx_request", { antenna_confirmed: true });
+        if (granted.ok !== true || typeof granted.lease !== "string") {
+            this.starting = false;
+            this.cleanupTx(`SSTV transmission refused: ${String(granted.message ?? granted.error)}`);
+            return;
+        }
+        const lease = granted.lease;
+        if (!this.starting) {
+            void this.connection.request("tx_release", { lease }); // stopped while waiting
+            return;
+        }
+        this.lease = lease;
+        this.renewTimer = window.setInterval(() => this.renew(lease), RENEW_MS);
+        const level = Number(this.sendLevel.value);
+        const answer = await this.connection.request("sstv_start", {
+            lease,
+            picture: uploaded.picture,
+            level_db: Number.isFinite(level) ? Math.min(0, Math.max(-40, Math.round(level))) : -10,
+        });
+        this.starting = false;
+        if (this.lease !== lease)
+            return; // stopped meanwhile
+        if (answer.ok !== true) {
+            if (typeof answer.wait_s === "number")
+                this.nextAt = performance.now() + answer.wait_s * 1000;
+            this.stopTx(`SSTV transmission refused: ${String(answer.message ?? answer.error)}`);
+            return;
+        }
+        this.durationS = typeof answer.duration_s === "number" ? answer.duration_s : 0;
+        this.sentAt = performance.now();
+        this.worker?.postMessage({ kind: "end" }); // no picture of our own signal
+        this.tick();
+    }
+    renew(lease) {
+        if (this.lease !== lease)
+            return;
+        if (performance.now() - this.lastActivity > SSTV_WATCHDOG_MS) {
+            this.stopTx("SSTV transmission stopped: 6 minutes without operator activity");
+            return;
+        }
+        void this.connection.request("tx_renew", { lease });
+    }
+    // Stop: the lease is given back at once and the picture stops.
+    stopTx(why) {
+        const lease = this.lease;
+        this.starting = false;
+        if (lease !== null)
+            void this.connection.request("tx_release", { lease });
+        this.cleanupTx(why);
+    }
+    cleanupTx(why) {
+        window.clearInterval(this.renewTimer);
+        this.renewTimer = undefined;
+        if (this.lease !== null && this.sentAt > 0) {
+            // The pause as the server counts it: 2 minutes plus what went out (D66).
+            const sent = (performance.now() - this.sentAt) / 1000;
+            this.nextAt = performance.now() + (PAUSE_S + sent) * 1000;
+        }
+        this.lease = null;
+        this.sentAt = 0;
+        this.durationS = 0;
+        this.sendButton.classList.remove("transmitting");
+        this.tick();
+        if (why !== "")
+            errorBox.show(why);
+    }
+    onSendEvent(message) {
+        if (this.lease === null || message.lease !== this.lease)
+            return;
+        if (message.event === "sstv_done") {
+            void this.connection.request("tx_release", { lease: this.lease });
+            this.cleanupTx("");
+        }
+        else if (message.event === "tx_ended") {
+            this.cleanupTx(`SSTV transmission ended: ${String(message.reason)}`);
+        }
     }
     save() {
         const picture = this.shown;
