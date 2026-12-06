@@ -55,6 +55,7 @@ from remoteg90ctl.server.iq_service import IqService, IqUnavailableError, Source
 from remoteg90ctl.server.logbook import Logbook, LogbookError
 from remoteg90ctl.server.mixer import OUTPUT_MAX_DB, OUTPUT_MIN_DB
 from remoteg90ctl.server.power import (
+    SETTING_MAX_W,
     SETTING_MIN_W,
     meter_to_watts,
     setting_to_watts,
@@ -98,8 +99,8 @@ from remoteg90ctl.server.protocol import (
 from remoteg90ctl.server.rtty_tx import RttyError, RttyTransmitter, key
 from remoteg90ctl.server.smeter import BELOW_SCALE_FROM, db_to_text, level_to_db
 from remoteg90ctl.server.sstv_tx import (
-    MAX_POWER_W,
     PAUSE_S,
+    WARN_POWER_W,
     Rgb,
     SstvError,
     SstvMode,
@@ -1327,12 +1328,17 @@ class ServerCore:
             return {**refused, "wait_s": math.ceil(wait)}
         level, _ = await self.cat.get_rf_power()
         watts = setting_whole_watts(level)  # the radio sets whole watts (D44)
-        if watts > MAX_POWER_W:
+        # The installation's limit, or the G90's full power without one (owner's
+        # decision 2026-12-06); the page warns from WARN_POWER_W.
+        limit = self._config.safety.max_rf_power_w
+        allowed = SETTING_MAX_W if limit is None else limit
+        if watts > allowed:
             return error(
                 request.id,
                 POWER_TOO_HIGH,
-                f"the radio is set to {watts:.0f} W; SSTV is sent with at most {MAX_POWER_W} W"
-                " (10 W recommended: up to 2 minutes of a continuous carrier heats the G90)",
+                f"the radio is set to {watts:.0f} W; SSTV is sent with at most {allowed:g} W,"
+                f" the limit of this installation ({WARN_POWER_W} W recommended: up to"
+                " 2 minutes of a continuous carrier heats the G90)",
             )
         try:
             signal = SstvTransmitter(mode, picture, request.fields.get("level_db", -10))

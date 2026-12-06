@@ -43,8 +43,9 @@ FRAMES_AHEAD = 4
 DRAIN_S = 0.15
 MAX_STALL_S = 1.0
 STALL_STEP_S = 0.02
-# Above this the server refuses SSTV; above WARN_W the page warns (D66).
-MAX_POWER_W = 15
+# From this the page warns and recommends it (D66); the server refuses SSTV
+# above the installation's limit (safety.max_rf_power_w, else the G90's 20 W;
+# owner's decision 2026-12-06).
 WARN_POWER_W = 10
 # The next picture at the earliest this long plus the last one's length
 # after its end (owner's decision 2026-12-05).

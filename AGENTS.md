@@ -238,7 +238,7 @@ All rules of section 2 apply without exception, and in addition:
 
 - **Each picture is a separate lease**, held and renewed by the operator's browser page (rule 5). A closed tab, a sleeping phone or a dropped VPN ends the transmission.
 - **Operator watchdog**: after **6 minutes** without a click or key press on the page the transmission ends; it cannot be turned off.
-- **Power:** above **10 W** the page warns and recommends 10 W, with the reason (up to 2 minutes of a continuous carrier heats the G90); above **15 W** the server refuses the transmission. The power is also within `safety.max_rf_power_w`.
+- **Power:** from **10 W** the page warns and recommends 10 W, with the reason (up to 2 minutes of a continuous carrier heats the G90); above the installation's limit (`safety.max_rf_power_w`, or the G90's full 20 W when none is set) the server refuses the transmission.
 - **Pauses:** the next picture starts at the earliest **2 minutes plus the length of the last transmission** after its end; the server refuses an earlier one. The guard's duty cycle (D31) applies as well.
 - **Tone:** the whole signal (VIS header, sync and picture tones, 1100–2300 Hz, and their sidebands) must lie within 200–2800 Hz of the radio's audio passband.
 - **The server generates the signal** from the picture and the mode, within the page's lease, through the limiter and the audio path to the radio; the browser never sends SSTV audio to the radio. The server checks the picture (size, mode) and refuses anything else.

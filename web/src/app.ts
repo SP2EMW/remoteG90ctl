@@ -1927,8 +1927,12 @@ class Radio {
   }
 
   // Without safety.max_rf_power_w the server refuses to set the power.
+  // The installation's limit (safety.max_rf_power_w), null when none is set.
+  powerLimitW: number | null = null;
+
   private showPowerLimit(limit: unknown): void {
     const allowed = typeof limit === "number";
+    this.powerLimitW = allowed ? limit : null;
     this.powerInput.disabled = !allowed;
     if (allowed) this.powerInput.max = String(limit);
     this.powerSet.title = allowed
@@ -6401,8 +6405,8 @@ class SstvWindow {
     if (this.box.hidden) return;
     this.showLines();
     const watts = this.radio.powerWatts;
-    this.sendPower.textContent = powerText(watts);
-    this.sendPower.dataset.state = powerState(watts);
+    this.sendPower.textContent = powerText(watts, this.radio.powerLimitW);
+    this.sendPower.dataset.state = powerState(watts, this.radio.powerLimitW);
     const busy = this.lease !== null || this.starting;
     const wait = (this.nextAt - performance.now()) / 1000;
     if (busy) {
@@ -6416,15 +6420,15 @@ class SstvWindow {
       this.sendState.textContent = "";
     }
     this.sendButton.textContent = busy ? "Stop" : "Send";
-    this.sendButton.disabled = !busy && (wait > 0 || powerState(watts) === "refuse" || powerState(watts) === "unknown");
+    this.sendButton.disabled = !busy && (wait > 0 || powerState(watts, this.radio.powerLimitW) === "refuse" || powerState(watts, this.radio.powerLimitW) === "unknown");
     this.tickTimer = window.setTimeout(() => this.tick(), 1000);
   }
 
   private async transmit(): Promise<void> {
     const watts = this.radio.powerWatts;
-    const power = powerState(watts);
+    const power = powerState(watts, this.radio.powerLimitW);
     if (power === "refuse" || power === "unknown") {
-      errorBox.show(`SSTV: ${powerText(watts)}`);
+      errorBox.show(`SSTV: ${powerText(watts, this.radio.powerLimitW)}`);
       return;
     }
     if (this.kind === "reply" && this.sendReply.value.trim() === "") {

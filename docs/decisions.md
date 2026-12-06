@@ -503,11 +503,12 @@ always written on the picture. A CQ text and a reply text (to a station that
 called CQ) can be written on it too. The page shows a preview of exactly what
 will be sent.
 
-**Power and pauses** (owner's decisions 2026-12-05): a picture is up to about
-2 minutes of a continuous carrier, and the G90 runs hot with digital modes
-(about 13 s of every 30 s in FT8). So:
-- above 10 W the page warns and recommends 10 W, with the reason; above 15 W
-  the server refuses the transmission (and the page says why);
+**Power and pauses** (owner's decisions 2026-12-05, the power limit changed
+2026-12-06): a picture is up to about 2 minutes of a continuous carrier, and
+the G90 runs hot with digital modes (about 13 s of every 30 s in FT8). So:
+- from 10 W the page warns and recommends 10 W, with the reason; above the
+  installation's limit (`safety.max_rf_power_w`, or the G90's full 20 W when
+  none is set) the server refuses the transmission (and the page says why);
 - the next picture may start at the earliest 2 minutes plus the length of the
   last transmission after its end (234 s after Martin 1, 114 s).
 The guard's limits (180 s per transmission, D31 duty cycle) stay as they are

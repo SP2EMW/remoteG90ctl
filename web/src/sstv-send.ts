@@ -17,10 +17,11 @@ export const SEND_MODES: readonly SendMode[] = [
   { name: "Robot 36", width: 320, height: 240 },
 ];
 
-// Power (owner's decisions 2026-12-05): above WARN_W a warning, above MAX_W no
-// sending; the reason is shown with both.
+// Power (owner's decisions 2026-12-05 and 2026-12-06): from WARN_W a warning,
+// above the installation's limit (safety.max_rf_power_w, else the G90's
+// FULL_W) no sending; the reason is shown with both.
 export const WARN_W = 10;
-export const MAX_W = 15;
+export const FULL_W = 20;
 export const POWER_REASON = "up to 2 minutes of a continuous carrier heats the G90";
 // The next picture at the earliest this long plus the last one's length after
 // its end (the server keeps the same pause).
@@ -28,17 +29,18 @@ export const PAUSE_S = 120;
 
 export type PowerState = "ok" | "warn" | "refuse" | "unknown";
 
-export function powerState(watts: number | null): PowerState {
+// `limit`: the installation's (null: none set, the G90's full power).
+export function powerState(watts: number | null, limit: number | null): PowerState {
   if (watts === null) return "unknown";
-  if (watts > MAX_W) return "refuse";
-  return watts > WARN_W ? "warn" : "ok";
+  if (watts > (limit ?? FULL_W)) return "refuse";
+  return watts >= WARN_W ? "warn" : "ok";
 }
 
 // What the operator reads by the Send button about the power.
-export function powerText(watts: number | null): string {
-  switch (powerState(watts)) {
+export function powerText(watts: number | null, limit: number | null): string {
+  switch (powerState(watts, limit)) {
     case "refuse":
-      return `${watts} W: SSTV is sent with at most ${MAX_W} W (${WARN_W} W recommended: ${POWER_REASON})`;
+      return `${watts} W: SSTV is sent with at most ${limit ?? FULL_W} W, the limit of this installation (${WARN_W} W recommended: ${POWER_REASON})`;
     case "warn":
       return `${watts} W: ${WARN_W} W recommended for SSTV (${POWER_REASON})`;
     case "unknown":

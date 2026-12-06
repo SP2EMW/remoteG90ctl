@@ -7,6 +7,7 @@ src/remoteg90ctl/server/static/sstv.js) through ``node``, when it is there
 """
 
 import asyncio
+import dataclasses
 import json
 import shutil
 import subprocess
@@ -264,16 +265,30 @@ async def test_the_page_sends_a_picture_within_its_lease(web: Any) -> None:  # n
     await ws.close()
 
 
-async def test_more_than_15_w_is_refused(web: Any) -> None:  # noqa: F811
+async def test_power_above_the_installations_limit_is_refused(web: Any) -> None:  # noqa: F811
+    """Owner's decision 2026-12-06: safety.max_rf_power_w, else the G90's 20 W."""
     system, client, _, _ = web
-    set_watts(system, 16)
-    picture = await upload(client, MARTIN1)
     ws = await client.ws_connect("/ws", headers=OURS)
+    # No limit in the configuration: full power (20 W) is allowed.
+    set_watts(system, 20)
+    picture = await upload(client, ROBOT36)
+    lease = await lease_of(ws)
+    assert (await ask(ws, "sstv_start", lease=lease, picture=picture["picture"]))["ok"]
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await async_wait_for(lambda: not system.core._sstv_busy())
+    system.core._sstv_next_at = 0.0
+    config = system.core._config
+    system.core._config = dataclasses.replace(
+        config, safety=dataclasses.replace(config.safety, max_rf_power_w=12.0)
+    )
+    set_watts(system, 13)
+    picture = await upload(client, ROBOT36)
     lease = await lease_of(ws)
     refused = await ask(ws, "sstv_start", lease=lease, picture=picture["picture"])
     assert refused["error"] == "power_too_high"
+    assert "at most 12 W" in refused["message"]
     assert "10 W recommended" in refused["message"]
-    set_watts(system, 15)
+    set_watts(system, 12)
     assert (await ask(ws, "sstv_start", lease=lease, picture=picture["picture"]))["ok"]
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()

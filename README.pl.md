@@ -100,7 +100,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   częstotliwości SSTV; nadawanie obrazów (Martin 1, Scottie 1, Robot 36) z tego
   samego okna: logo, plik, aparat telefonu albo odebrany obraz, z CQ albo
   odpowiedzią i Twoim znakiem, z podglądem dokładnie tego, co pójdzie w eter;
-  najwyżej 15 W (zalecane 10 W: do 2 minut ciągłej nośnej grzeje G90) i przerwa
+  do limitu mocy instalacji (zalecane 10 W, ostrzeżenie od 10 W: do 2 minut
+  ciągłej nośnej grzeje G90) i przerwa
   2 minuty plus długość obrazu między obrazami.
 - **DX cluster:** spoty w oknie i nad wodospadem, z filtrem pasma i emisji,
   z krajem przy każdym znaku; kliknięcie stroi radio i otwiera odpowiednie
