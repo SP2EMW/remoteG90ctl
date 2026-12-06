@@ -26,7 +26,9 @@
 // long after, so a new transmission in step never started); a VIS header off
 // by up to FIND_OFFSET_HZ is found in the spectrum (HeaderFinder) and its
 // picture decoded with the demodulator moved by the offset, the radio left
-// where it is. Listed in docs/third-party.md.
+// where it is; a pixel is the mean over its width; lines with their sync
+// pulse lost are drawn by the whole picture's line length. Listed in
+// docs/third-party.md.
 
 import { fft } from "./rxdsp.js";
 
@@ -165,6 +167,17 @@ function packedYuvToRgb(yuv: number): number {
   return yuvBytesToRgb((yuv >>> 16) & 0xff, (yuv >>> 8) & 0xff, yuv & 0xff);
 }
 
+// Our change (owner's choice 2026-12-06): a pixel is the mean of the filtered
+// samples over its whole width (robot36: the one sample at its start), so it
+// sits in its place and carries less noise.
+function pixelAt(scratch: Float32Array, begin: number, i: number, samples: number, width: number): number {
+  const from = begin + Math.floor((i * samples) / width);
+  const to = Math.max(from + 1, begin + Math.floor(((i + 1) * samples) / width));
+  let sum = 0;
+  for (let k = from; k < to; ++k) sum += scratch[k];
+  return sum / (to - from);
+}
+
 // Demodulated value (-1..1 for 1500..2300 Hz) to a level 0..1.
 function freqToLevel(frequency: number, offset: number): number {
   return 0.5 * (frequency - offset + 1);
@@ -176,6 +189,8 @@ const SYNC_PULSE_HZ = 1200;
 // Lines without a sync pulse after which a picture counts as lost: about 3.6 s
 // in Martin 1, 1.2 s in Robot 36 (owner's choice 2026-12-05).
 const LOST_LINES = 8;
+// How many lines the mode's own line length counts as in the picture's (our change).
+const LINE_PRIOR = 32;
 // Our change: how far off a VIS header may be and still start a picture
 // (the leader tone, and the break pulse measured against it); robot36 takes 50 Hz.
 const HEADER_OFFSET_HZ = 150;
@@ -421,10 +436,11 @@ class RgbMode implements Mode {
     filter.reset();
     for (let i = count - 1; i >= 0; --i) scratch[i] = freqToLevel(filter.avg(scratch[i]), frequencyOffset);
     for (let i = 0; i < this.width; ++i) {
-      const red = this.redBegin + Math.floor((i * this.redSamples) / this.width);
-      const green = this.greenBegin + Math.floor((i * this.greenSamples) / this.width);
-      const blue = this.blueBegin + Math.floor((i * this.blueSamples) / this.width);
-      pixels.pixels[i] = rgb(scratch[red], scratch[green], scratch[blue]);
+      pixels.pixels[i] = rgb(
+        pixelAt(scratch, this.redBegin, i, this.redSamples, this.width),
+        pixelAt(scratch, this.greenBegin, i, this.greenSamples, this.width),
+        pixelAt(scratch, this.blueBegin, i, this.blueSamples, this.width),
+      );
     }
     pixels.width = this.width;
     pixels.height = 1;
@@ -541,14 +557,14 @@ class Robot36 implements Mode {
     filter.reset();
     for (let i = this.endSamples - 1; i >= begin; --i) scratch[i] = freqToLevel(filter.avg(scratch[i]), frequencyOffset);
     for (let i = 0; i < this.width; ++i) {
-      const luminance = begin + Math.floor((i * this.luminanceSamples) / this.width);
-      const chrominance = this.chrominanceBegin + Math.floor((i * this.chrominanceSamples) / this.width);
+      const luminance = pixelAt(scratch, begin, i, this.luminanceSamples, this.width);
+      const chrominance = pixelAt(scratch, this.chrominanceBegin, i, this.chrominanceSamples, this.width);
       if (even) {
         // Kept as packed YUV until the odd line brings U.
-        pixels.pixels[i] = rgb(scratch[luminance], 0, scratch[chrominance]);
+        pixels.pixels[i] = rgb(luminance, 0, chrominance);
       } else {
         const evenYuv = pixels.pixels[i];
-        const oddYuv = rgb(scratch[luminance], scratch[chrominance], 0);
+        const oddYuv = rgb(luminance, chrominance, 0);
         pixels.pixels[i] = packedYuvToRgb((evenYuv & 0x00ff00ff) | (oddYuv & 0x0000ff00));
         pixels.pixels[i + this.width] = packedYuvToRgb((oddYuv & 0x00ffff00) | (evenYuv & 0x000000ff));
       }
@@ -614,10 +630,10 @@ class Robot72 implements Mode {
     filter.reset();
     for (let i = this.endSamples - 1; i >= begin; --i) scratch[i] = freqToLevel(filter.avg(scratch[i]), frequencyOffset);
     for (let i = 0; i < this.width; ++i) {
-      const y = begin + Math.floor((i * this.luminanceSamples) / this.width);
-      const u = this.uBegin + Math.floor((i * this.chrominanceSamples) / this.width);
-      const v = this.vBegin + Math.floor((i * this.chrominanceSamples) / this.width);
-      pixels.pixels[i] = yuvToRgb(scratch[y], scratch[u], scratch[v]);
+      const y = pixelAt(scratch, begin, i, this.luminanceSamples, this.width);
+      const u = pixelAt(scratch, this.uBegin, i, this.chrominanceSamples, this.width);
+      const v = pixelAt(scratch, this.vBegin, i, this.chrominanceSamples, this.width);
+      pixels.pixels[i] = yuvToRgb(y, u, v);
     }
     pixels.width = this.width;
     pixels.height = 1;
@@ -681,11 +697,10 @@ class PaulDon implements Mode {
     filter.reset();
     for (let i = this.endSamples - 1; i >= begin; --i) scratch[i] = freqToLevel(filter.avg(scratch[i]), frequencyOffset);
     for (let i = 0; i < this.width; ++i) {
-      const position = Math.floor((i * this.channelSamples) / this.width);
-      const u = scratch[position + this.uAvgBegin];
-      const v = scratch[position + this.vAvgBegin];
-      pixels.pixels[i] = yuvToRgb(scratch[position + begin], u, v);
-      pixels.pixels[i + this.width] = yuvToRgb(scratch[position + this.yOddBegin], u, v);
+      const u = pixelAt(scratch, this.uAvgBegin, i, this.channelSamples, this.width);
+      const v = pixelAt(scratch, this.vAvgBegin, i, this.channelSamples, this.width);
+      pixels.pixels[i] = yuvToRgb(pixelAt(scratch, begin, i, this.channelSamples, this.width), u, v);
+      pixels.pixels[i + this.width] = yuvToRgb(pixelAt(scratch, this.yOddBegin, i, this.channelSamples, this.width), u, v);
     }
     pixels.width = this.width;
     pixels.height = 2;
@@ -889,6 +904,12 @@ export class SstvDecoder {
   private lastFrequencyOffset = 0;
   // The picture being drawn: its mode and the next line; null between pictures.
   private picture: { mode: Mode; line: number } | null = null;
+  // Our change (owner's choice 2026-12-06): the line length of the picture
+  // being drawn, from all its lines so far (robot36: the last four). Lines
+  // with their sync pulse lost in noise are drawn by it; four noisy lines
+  // were off by up to 8 samples a line, and the picture ran off sideways.
+  private lineTotal = 0;
+  private lineCount = 0;
   // Lines drawn by the timing alone since the last sync pulse. From LOST_LINES
   // on there is no transmission to go on with: at the start, after the operator
   // ended the picture, or when the pulses stopped.
@@ -1071,6 +1092,8 @@ export class SstvDecoder {
     if (this.picture !== null) this.onEnd();
     this.picture = { mode, line: 0 };
     this.missedLines = 0;
+    this.lineTotal = 0;
+    this.lineCount = 0;
     const offsetHz = Math.round(this.shiftHz + frequencyOffset * ((WHITE_HZ - BLACK_HZ) / 2));
     this.shiftHoldUntil = this.clock + SHIFT_HOLD_S * this.sampleRate;
     this.onPicture({ mode: mode.name, width: mode.width, height: mode.height, vis, offsetHz });
@@ -1289,14 +1312,29 @@ export class SstvDecoder {
     }
     if (pulses[0] >= scanLineSamples && pictureChanged) {
       // The lines already in the buffer, before the pulses that showed the mode.
+      // Spaced by the mode's own line length (our change): four noisy lines
+      // are no good measure for lines further back.
       const endPulse = pulses[0];
-      const extrapolate = Math.floor(endPulse / scanLineSamples);
-      const firstPulse = endPulse - extrapolate * scanLineSamples;
-      for (let pulse = firstPulse; pulse < endPulse; pulse += scanLineSamples) this.decodeLine(pulse, scanLineSamples, frequencyOffset);
+      const step = this.currentMode?.scanLineSamples ?? scanLineSamples;
+      const extrapolate = Math.floor(endPulse / step);
+      const firstPulse = endPulse - extrapolate * step;
+      for (let pulse = firstPulse; pulse < endPulse; pulse += step) this.decodeLine(pulse, step, frequencyOffset);
     }
     for (let i = pictureChanged ? 0 : lines.length - 1; i < lines.length; ++i) this.decodeLine(pulses[i], lines[i], frequencyOffset);
     this.lastSyncPulseIndex = pulses[pulses.length - 1];
     this.currentScanLineSamples = scanLineSamples;
+    const mode = this.currentMode;
+    if (this.picture !== null && mode !== null) {
+      for (let i = pictureChanged ? 0 : lines.length - 1; i < lines.length; ++i) {
+        if (Math.abs(lines[i] - mode.scanLineSamples) > this.scanLineToleranceSamples) continue;
+        this.lineTotal += lines[i];
+        this.lineCount++;
+      }
+      // The mode's own length counts as LINE_PRIOR lines: until the picture
+      // has shown its own, lines drawn by the timing keep to the mode.
+      const total = this.lineTotal + LINE_PRIOR * mode.scanLineSamples;
+      this.currentScanLineSamples = Math.round(total / (this.lineCount + LINE_PRIOR));
+    }
     this.lastFrequencyOffset = frequencyOffset;
     this.missedLines = 0;
     const first = this.currentMode?.firstPixelSampleIndex ?? 0;
