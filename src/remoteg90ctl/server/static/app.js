@@ -2358,10 +2358,31 @@ const PROCESS_NAMES = {
 // "System log": the server's recent log lines (INFO and above), then each new one,
 // sent only while the window is open (server/logbuffer.py).
 const LOG_LINES_KEPT = 500;
+// A text that grows at its end follows it, unless the reader scrolled back:
+// only a scroll by the reader stops the following, and scrolling to the end
+// starts it again. Its own height changing (a status line wrapping above it,
+// the window resized) keeps the end in view; before, it ended the following
+// for good (owner's report 2026-12-06). The returned function goes to the end
+// after new text, while following.
+function followEnd(box) {
+    let follow = true;
+    const toEnd = () => {
+        if (follow)
+            box.scrollTop = box.scrollHeight;
+    };
+    // Scroll events come after the change, our own included: at the end, follow.
+    box.addEventListener("scroll", () => {
+        if (box.clientHeight > 0)
+            follow = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+    });
+    new ResizeObserver(toEnd).observe(box);
+    return toEnd;
+}
 class LogWindow {
     constructor() {
         this.box = el("system-log");
         this.list = el("system-log-lines");
+        this.toEnd = followEnd(this.list);
         this.open = false;
         this.send = () => { };
         el("system-log-open").addEventListener("click", () => this.setOpen(!this.open));
@@ -2393,7 +2414,6 @@ class LogWindow {
         return false;
     }
     add(lines) {
-        const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 20;
         for (const line of lines) {
             const row = document.createElement("div");
             row.textContent = line;
@@ -2403,8 +2423,7 @@ class LogWindow {
         }
         while (this.list.children.length > LOG_LINES_KEPT)
             this.list.firstElementChild?.remove();
-        if (atEnd)
-            this.list.scrollTop = this.list.scrollHeight; // follow, unless scrolled back
+        this.toEnd();
     }
 }
 let installPrompt = null;
@@ -4987,6 +5006,7 @@ class RttyReceiver {
         this.afcShown = el("rtty-afc-offset");
         this.state = el("rtty-state");
         this.text = el("rtty-text");
+        this.toEnd = followEnd(this.text);
         this.callInput = el("rtty-call");
         this.levelInput = el("rtty-level");
         this.txButton = el("rtty-txbutton");
@@ -5250,7 +5270,6 @@ class RttyReceiver {
     append(text, sent) {
         if (text === "")
             return;
-        const atEnd = this.text.scrollTop + this.text.clientHeight >= this.text.scrollHeight - 4;
         const last = this.text.lastChild;
         if (sent) {
             this.finishRx();
@@ -5284,8 +5303,7 @@ class RttyReceiver {
             this.shown -= this.text.firstChild.textContent?.length ?? 0;
             this.text.firstChild.remove();
         }
-        if (atEnd)
-            this.text.scrollTop = this.text.scrollHeight; // follow, unless scrolled back
+        this.toEnd();
     }
     // The callsigns of received text highlighted (green, as in the CW window);
     // a click puts one in the call field.

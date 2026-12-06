@@ -2555,9 +2555,29 @@ const PROCESS_NAMES: Record<string, string> = {
 // sent only while the window is open (server/logbuffer.py).
 const LOG_LINES_KEPT = 500;
 
+// A text that grows at its end follows it, unless the reader scrolled back:
+// only a scroll by the reader stops the following, and scrolling to the end
+// starts it again. Its own height changing (a status line wrapping above it,
+// the window resized) keeps the end in view; before, it ended the following
+// for good (owner's report 2026-12-06). The returned function goes to the end
+// after new text, while following.
+function followEnd(box: HTMLElement): () => void {
+  let follow = true;
+  const toEnd = (): void => {
+    if (follow) box.scrollTop = box.scrollHeight;
+  };
+  // Scroll events come after the change, our own included: at the end, follow.
+  box.addEventListener("scroll", () => {
+    if (box.clientHeight > 0) follow = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+  });
+  new ResizeObserver(toEnd).observe(box);
+  return toEnd;
+}
+
 class LogWindow {
   private readonly box = el<HTMLElement>("system-log");
   private readonly list = el<HTMLElement>("system-log-lines");
+  private readonly toEnd = followEnd(this.list);
   private open = false;
   send: (type: string) => void = () => {};
 
@@ -2594,7 +2614,6 @@ class LogWindow {
   }
 
   private add(lines: string[]): void {
-    const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 20;
     for (const line of lines) {
       const row = document.createElement("div");
       row.textContent = line;
@@ -2602,7 +2621,7 @@ class LogWindow {
       this.list.append(row);
     }
     while (this.list.children.length > LOG_LINES_KEPT) this.list.firstElementChild?.remove();
-    if (atEnd) this.list.scrollTop = this.list.scrollHeight; // follow, unless scrolled back
+    this.toEnd();
   }
 }
 
@@ -5228,6 +5247,7 @@ class RttyReceiver {
   private readonly afcShown = el<HTMLElement>("rtty-afc-offset");
   private readonly state = el<HTMLElement>("rtty-state");
   private readonly text = el<HTMLElement>("rtty-text");
+  private readonly toEnd = followEnd(this.text);
   private readonly callInput = el<HTMLInputElement>("rtty-call");
   private readonly levelInput = el<HTMLInputElement>("rtty-level");
   private readonly txButton = el<HTMLButtonElement>("rtty-txbutton");
@@ -5501,7 +5521,6 @@ class RttyReceiver {
   // Received text plain, our own (as it is keyed out) in orange.
   private append(text: string, sent: boolean): void {
     if (text === "") return;
-    const atEnd = this.text.scrollTop + this.text.clientHeight >= this.text.scrollHeight - 4;
     const last = this.text.lastChild;
     if (sent) {
       this.finishRx();
@@ -5532,7 +5551,7 @@ class RttyReceiver {
       this.shown -= this.text.firstChild.textContent?.length ?? 0;
       this.text.firstChild.remove();
     }
-    if (atEnd) this.text.scrollTop = this.text.scrollHeight; // follow, unless scrolled back
+    this.toEnd();
   }
 
   // The callsigns of received text highlighted (green, as in the CW window);

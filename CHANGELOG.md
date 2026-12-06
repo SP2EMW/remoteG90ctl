@@ -21,6 +21,10 @@ section 11:
   narrower than the audio band: the noise floor is taken around the tones
   (±250 Hz), not over 200–2900 Hz, and the AFC moves only after 2 s of
   averaging.
+- RTTY window and System log: the text follows its end again. A status line
+  wrapping above the RTTY text (or the window resized) made the field
+  shorter, and it stopped following for good; now only scrolling back stops
+  it, and scrolling to the end starts it again.
 
 - Receive audio: the notches work in U-D/L-D again (owner's decision, D49):
   with the DE-19 those modes carry voice. The automatic notch is held off
