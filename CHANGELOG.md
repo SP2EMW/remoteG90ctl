@@ -124,6 +124,13 @@ section 11:
 - RTTY and CW windows: special event callsigns with a suffix of up to 7
   letters (e.g. DM4RLENE) are highlighted and picked up; before, at most 4.
 
+### Removed
+
+- Taking over the settings a browser kept before accounts existed: an account
+  with no settings now starts from the defaults. The single custom transmit
+  audio preset of the first version is no longer read; Custom 1 and Custom 2
+  are kept (code review 2026-12-04).
+
 ## [0.10.1rc1] — 2026-12-01
 
 A bug-fix release candidate after the code review of 2026-11-30. An FT8 band

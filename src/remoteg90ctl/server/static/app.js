@@ -2168,8 +2168,7 @@ function saveLayout(key, value) {
         // no storage: the layout lasts as long as the page
     }
 }
-// After login: the account's settings; the first time, those this browser kept
-// before accounts existed (localStorage) are taken over.
+// After login: the account's settings.
 async function loadSettings() {
     const answer = await api("GET", "/api/settings");
     const page = (answer.page ?? {});
@@ -2177,21 +2176,6 @@ async function loadSettings() {
         if (typeof value === "string")
             settings.set(key, value);
     }
-    if (settings.size > 0)
-        return;
-    try {
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            const value = key === null ? null : localStorage.getItem(key);
-            if (key !== null && value !== null && key.startsWith(SETTINGS_PREFIX))
-                settings.set(key, value);
-        }
-    }
-    catch {
-        return;
-    }
-    if (settings.size > 0)
-        void api("PUT", "/api/settings", { page: Object.fromEntries(settings) });
 }
 // Browser storage may be unavailable (private window, blocked site data):
 // the sliders then work for this page only.
@@ -3076,7 +3060,6 @@ const TX_PRESET_KEYS = {
     custom1: "remoteg90ctl.txPresetCustom1",
     custom2: "remoteg90ctl.txPresetCustom2",
 };
-const TX_PRESET_LEGACY_KEY = "remoteg90ctl.txPresetCustom"; // the single slot of the first version
 const TX_PRESET_CHOSEN_KEY = "remoteg90ctl.txPreset"; // the preset chosen or saved into last
 // Draws a 0-4 kHz audio spectrum of `analyser` (none: an empty frame).
 // One buffer per analyser, reused frame after frame.
@@ -3189,7 +3172,7 @@ function installTxDsp(tx) {
     // the operator's own, empty (the neutral chain) until a Save puts the current
     // settings in one of them.
     const customs = {
-        custom1: parseCustom(loadSetting(TX_PRESET_KEYS.custom1) ?? loadSetting(TX_PRESET_LEGACY_KEY)),
+        custom1: parseCustom(loadSetting(TX_PRESET_KEYS.custom1)),
         custom2: parseCustom(loadSetting(TX_PRESET_KEYS.custom2)),
     };
     const presetSelect = el("tx-preset");
