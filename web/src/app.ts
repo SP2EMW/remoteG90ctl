@@ -4052,7 +4052,7 @@ class AccountUi {
 // Station log (stage 9, D30, D50): this account's own log. The form takes the
 // frequency and mode from the radio; the time is the moment of saving (owner's
 // decision 2026-11-09). Saving never touches the radio.
-const LOG_MODES = ["SSB", "USB", "LSB", "CW", "AM", "FM", "FT8", "FT4", "RTTY"];
+const LOG_MODES = ["SSB", "USB", "LSB", "CW", "AM", "FM", "FT8", "FT4", "RTTY", "SSTV"];
 const RADIO_TO_LOG: Record<string, string> = {
   USB: "USB",
   "U-D": "USB",
@@ -4066,6 +4066,7 @@ const RADIO_TO_LOG: Record<string, string> = {
 
 function defaultRst(mode: string): string {
   if (mode === "CW" || mode === "RTTY") return "599";
+  if (mode === "SSTV") return "595"; // readability, strength, vision (RSV)
   if (mode === "FT8" || mode === "FT4") return "";
   return "59";
 }

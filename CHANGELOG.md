@@ -44,6 +44,8 @@ section 11:
 
 ### Added
 
+- Station log: the mode SSTV (ADIF `MODE` SSTV), with 595 as the default
+  report (owner's request 2026-12-06).
 - SSTV: tuning lines over the spectrum and the waterfall while the SSTV
   window is open: "sync" (1200 Hz, orange), "black" (1500 Hz) and "white"
   (2300 Hz, green) with the picture's band between them, above the radio's
