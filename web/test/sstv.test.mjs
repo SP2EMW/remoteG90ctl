@@ -417,3 +417,65 @@ test("a click puts the sync line on the clicked place, to 10 Hz", () => {
     assert.ok(Math.abs(sstvTuningLines(sstvDialForSync(hz, lower), lower).sync - hz) <= 5);
   }
 });
+
+// Where the red bar turns green (x = 80 in the picture sent), on average over
+// rows [from, to): the first column whose green is above its red.
+function edge(picture, from, to) {
+  let sum = 0;
+  let n = 0;
+  for (let y = from; y < to; y++) {
+    const row = picture.rows[y];
+    if (row === undefined) continue;
+    let x = 40;
+    while (x < 120 && row[4 * x + 1] <= row[4 * x]) x++;
+    sum += x;
+    n++;
+  }
+  return sum / n;
+}
+
+// Owner's choice 2026-12-06: lines whose sync pulse is lost are drawn by the
+// picture's line length, not by the last four noisy lines; the picture stays
+// straight (here the pulses of lines 40-99 are missing, as in a fade).
+test("a Robot 36 picture with its sync pulses lost stays straight", () => {
+  for (const s of [3, 5, 7, 11, 99]) {
+    seed = s;
+    const segments = [];
+    vis(segments, 8);
+    robot36(segments, 120);
+    let line = -1;
+    for (const segment of segments) {
+      if (segment[0] === 1200 && segment[1] === 9) line++;
+      if (line >= 40 && line < 100 && segment[0] === 1200 && segment[1] === 9) segment[0] = 1500;
+    }
+    const pictures = decode(synth(segments, { noise: 1.2 }));
+    assert.ok(pictures.length >= 1, `seed ${s}: no picture`);
+    const top = edge(pictures[0], 10, 30);
+    const late = edge(pictures[0], 80, 100);
+    assert.ok(Math.abs(late - top) <= 4, `seed ${s}: edge at ${top.toFixed(1)} and ${late.toFixed(1)}`);
+  }
+});
+
+// Owner's choice 2026-12-06: a pixel is the mean over its whole width, so
+// fine detail keeps its contrast (one-pixel stripes, black and white).
+test("Martin 1: stripes one pixel wide keep their contrast", () => {
+  const segments = [];
+  vis(segments, 44);
+  for (let y = 0; y < 16; y++) {
+    segments.push([1200, 4.862], [1500, 0.572]);
+    for (let c = 0; c < 3; c++) {
+      for (let x = 0; x < 320; x++) segments.push([x % 2 ? 1500 : 2300, 146.432 / 320]);
+      segments.push([1500, 0.572]);
+    }
+  }
+  const [picture] = decode(synth(segments));
+  let contrast = 0;
+  let n = 0;
+  for (let y = 4; y < 12; y++) {
+    for (let x = 20; x < 300; x++) {
+      contrast += Math.abs(picture.rows[y][4 * x + 1] - picture.rows[y][4 * x + 5]);
+      n++;
+    }
+  }
+  assert.ok(contrast / n >= 48, `contrast ${(contrast / n).toFixed(0)}`);
+});

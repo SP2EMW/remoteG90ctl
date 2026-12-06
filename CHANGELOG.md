@@ -26,6 +26,11 @@ section 11:
 
 ### Changed
 
+- SSTV reception: sharper and less noisy pictures. A pixel is the mean over
+  its whole width (before: one sample at its start), and a picture whose sync
+  pulses are lost in noise no longer runs off sideways: those lines are drawn
+  by the line length of the whole picture, not of its last four lines
+  (owner's choice 2026-12-06).
 - The other VFO's frequency is read once a second instead of twice, with the
   radio's other settings: two CAT exchanges a second fewer (code review
   2026-12-04).
