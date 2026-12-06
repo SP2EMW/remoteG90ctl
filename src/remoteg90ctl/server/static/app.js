@@ -5794,8 +5794,6 @@ class SstvWindow {
         this.openButton = el("sstv-open");
         this.state = el("sstv-state");
         this.canvas = el("sstv-picture");
-        // The mode of the picture shown, on the picture (owner's request 2026-12-03).
-        this.modeLabel = el("sstv-mode");
         this.list = el("sstv-list");
         this.freqSelect = el("sstv-freq");
         this.worker = null;
@@ -5996,8 +5994,6 @@ class SstvWindow {
     }
     showState() {
         const picture = this.shown;
-        this.modeLabel.hidden = picture === null;
-        this.modeLabel.textContent = picture === null ? "" : `${picture.mode}${picture.vis ? "" : " (joined late)"}`;
         if (this.worker === null && picture === null)
             this.state.textContent = "";
         else if (picture === null)
