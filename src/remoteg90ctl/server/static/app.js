@@ -27,7 +27,7 @@ import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
 import { SHORTCUTS, actionFor, adjacentBand, givesFocusBack, gridStep, nextAgc, rfGainStep, typingTarget, } from "./keys.js";
 import { SpikeRemover } from "./spike.js";
 import { sstvTuneHint, sstvTuningLines } from "./sstv.js";
-import { coverCrop, fitFont, PAUSE_S, pictureTexts, powerState, powerText, rgbOf, SEND_MODES, waitText, } from "./sstv-send.js";
+import { coverCrop, fitFont, PAUSE_S, pictureTexts, powerState, powerText, replyCall, rgbOf, SEND_MODES, waitText, } from "./sstv-send.js";
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
 const HEADER_BYTES = 28;
@@ -4932,7 +4932,7 @@ async function main() {
     // After FT8/FT4: it chains its click on the waterfall.
     const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const cw = new CwWindow(radio, view, listening, digital, rtty);
-    const sstv = new SstvWindow(connection, radio, view, listening, account.callsign.toUpperCase());
+    const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
     const scan = new Ft8BandScan(radio, listening);
     // Every change of a radio setting from the page passes the band scan first:
@@ -5786,11 +5786,12 @@ const SSTV_FREQUENCIES = [
     [28680000, "28680 kHz 10m main"],
 ];
 class SstvWindow {
-    constructor(connection, radio, view, listening, mycall) {
+    constructor(connection, radio, view, listening, log, mycall) {
         this.connection = connection;
         this.radio = radio;
         this.view = view;
         this.listening = listening;
+        this.log = log;
         this.mycall = mycall;
         this.box = el("sstv");
         this.openButton = el("sstv-open");
@@ -5827,6 +5828,8 @@ class SstvWindow {
         this.durationS = 0;
         this.nextAt = 0; // the next picture at the earliest (performance.now)
         this.installSending();
+        // As RTTY's: the station log with the call (from the reply) and SSTV.
+        el("sstv-log").addEventListener("click", () => this.log.startQso(replyCall(this.sendReply.value), "SSTV"));
         modeWindows.set("sstv", () => this.stop());
         this.openButton.addEventListener("click", () => void this.start());
         el("sstv-close").addEventListener("click", () => this.stop());
