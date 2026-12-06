@@ -88,6 +88,9 @@ body.scale-only #scale { height: 34px; }
 #controls > fieldset { grid-row: 2; align-content: flex-start; }
 #radio-block { grid-column: 1; }
 #waterfall-settings { grid-column: 3; }
+/* Five small colour swatches in a row (waterfall colours). */
+#waterfall-colours { display: inline-flex; align-items: center; gap: 0.25em; }
+#waterfall-colours input[type=color] { width: 1.6em; height: 1.4em; padding: 0; border: 1px solid #2c3a50; background: none; cursor: pointer; }
 #rx-dsp { grid-column: 5; }
 #tx-dsp { grid-column: 7; }
 /* A 2 px bar with a wider invisible grip, so it can be caught with a finger. */

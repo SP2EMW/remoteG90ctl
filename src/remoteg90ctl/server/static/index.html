@@ -441,6 +441,10 @@
       <label title="Removes the fixed line in the middle of the waterfall (on screen only). When switched on, it learns the current conditions for a few seconds."><input type="checkbox" id="remove-artefacts"> DC fix</label>
       <span id="artefacts-state" class="state-dot" data-state="off" role="status" title="Artefact removal off"></span>
       <label title="DX cluster spots of the last 15 minutes, as filtered in the DX cluster window, written at the top of the spectrum; a click on a call tunes to it"><input type="checkbox" id="spots-show"> spots</label>
+      <span id="waterfall-colours" title="The waterfall's colours, from the weakest signal (left) to the strongest (right); kept on your account. On screen only.">colours
+        <input type="color" aria-label="weakest signal"><input type="color" aria-label="weak signal"><input type="color" aria-label="medium signal"><input type="color" aria-label="strong signal"><input type="color" aria-label="strongest signal">
+        <button type="button" id="waterfall-colours-default" title="Back to the default colours">default</button>
+      </span>
     </fieldset>
     <div class="col-handle" data-bar="1" role="separator" aria-orientation="vertical" title="Drag to change the widths of the blocks beside it; double-click: default widths"></div>
     <fieldset id="rx-dsp" title="Listening, and the processing of the received audio in this browser (stage 8)">
