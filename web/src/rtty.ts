@@ -46,6 +46,8 @@ const AFC_RANGE_HZ = 100;
 const AFC_SHIFT_MIN_HZ = 150;
 const AFC_SHIFT_MAX_HZ = 220;
 const AFC_WINDOW_HZ = 60; // each tone's power is looked for this far each side
+const AFC_FLOOR_HZ = 250; // the noise floor is taken this far around the tones
+const AFC_SETTLE_LOOKS = 8; // no move in the first looks (2 s): the average settles
 const AFC_FIND = 0.5; // above the floor by this much a bin on average: a signal
 const AFC_KEEP = 0.8; // the spectrum averaged over about 1.25 s
 const AFC_GAIN = 0.5; // the part of the way moved at each look
@@ -104,6 +106,7 @@ export class RttyDecoder {
   private ringAt = 0;
   private sinceLook = 0;
   private power: Float64Array | null = null;
+  private looks = 0; // since the spectrum was started anew
   private readonly mark: MovingSum;
   private readonly space: MovingSum;
   private markEnv = 0;
@@ -143,6 +146,7 @@ export class RttyDecoder {
     this.offsetHz = 0;
     this.shiftHz = RTTY_SHIFT_HZ;
     this.power = null;
+    this.looks = 0;
     this.reset();
   }
 
@@ -231,8 +235,14 @@ export class RttyDecoder {
     const power = this.power;
     for (let k = 0; k < bins; k++) power[k] = AFC_KEEP * power[k] + (1 - AFC_KEEP) * (re[k] * re[k] + im[k] * im[k]);
     const perHz = AFC_FFT / this.rate;
-    const band = Array.from(power.slice(Math.round(200 * perHz), Math.round(2900 * perHz))).sort((a, b) => a - b);
-    const floor = band[Math.floor(band.length / 2)] || 1e-12;
+    const low = this.markHz + this.offsetHz;
+    // The floor near the tones, not over the whole audio band: the radio's
+    // filter shapes the noise, and a floor taken outside it made the noise
+    // inside stand above it, so the AFC wandered with no signal.
+    const nearFrom = Math.max(1, Math.round((low - AFC_FLOOR_HZ) * perHz));
+    const nearTo = Math.min(bins, Math.round((low + this.shiftHz + AFC_FLOOR_HZ) * perHz));
+    const near = Array.from(power.slice(nearFrom, nearTo)).sort((a, b) => a - b);
+    const floor = near[Math.floor(near.length / 2)] || 1e-12;
     // The centre of the power above the floor within AFC_WINDOW_HZ of `hz`,
     // and how much stands above the floor there (in floors per bin).
     const centre = (hz: number): { hz: number; strength: number } => {
@@ -247,9 +257,10 @@ export class RttyDecoder {
       }
       return { hz: sum > 0 ? moment / sum : hz, strength: sum / floor / (to - from + 1) };
     };
-    const low = this.markHz + this.offsetHz;
     const lowFound = centre(low);
     const highFound = centre(low + this.shiftHz);
+    // Until the average has settled, a moment of noise could look like a signal.
+    if (++this.looks < AFC_SETTLE_LOOKS) return;
     if (lowFound.strength < AFC_FIND || highFound.strength < AFC_FIND) return; // no signal: stay
     const newLow = low + (lowFound.hz - low) * AFC_GAIN;
     const newHigh = low + this.shiftHz + (highFound.hz - low - this.shiftHz) * AFC_GAIN;

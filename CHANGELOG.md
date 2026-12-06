@@ -17,6 +17,11 @@ section 11:
 
 ### Fixed
 
+- RTTY: the AFC no longer wanders with no signal when the radio's filter is
+  narrower than the audio band: the noise floor is taken around the tones
+  (±250 Hz), not over 200–2900 Hz, and the AFC moves only after 2 s of
+  averaging.
+
 - Receive audio: the notches work in U-D/L-D again (owner's decision, D49):
   with the DE-19 those modes carry voice. The automatic notch is held off
   only while FT8/FT4, RTTY or SSTV decodes; in CW and CW-R it stays off.
