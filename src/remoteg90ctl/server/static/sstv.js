@@ -554,6 +554,15 @@ export function sstvTuningLines(dialHz, lowerSideband) {
     const side = lowerSideband ? -1 : 1;
     return { sync: dialHz + side * 1200, black: dialHz + side * 1500, white: dialHz + side * 2300 };
 }
+// A click on the waterfall with the SSTV window open (owner's request
+// 2026-12-06): the radio's frequency that puts the sync line (1200 Hz) on the
+// clicked place, to SSTV_CLICK_STEP_HZ whatever the page's tuning step (the
+// decoder takes sync pulses up to 50 Hz off).
+export const SSTV_CLICK_STEP_HZ = 10;
+export function sstvDialForSync(clickedHz, lowerSideband) {
+    const dial = clickedHz + (lowerSideband ? 1200 : -1200);
+    return Math.round(dial / SSTV_CLICK_STEP_HZ) * SSTV_CLICK_STEP_HZ;
+}
 export function sstvTuneHint(offsetHz, lowerSideband) {
     const rounded = Math.round(offsetHz / 5) * 5;
     if (Math.abs(offsetHz) < SSTV_HINT_HZ || rounded === 0)

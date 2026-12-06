@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SstvDecoder, sstvTuneHint, sstvTuningLines } from "../../src/remoteg90ctl/server/static/sstv.js";
+import { SstvDecoder, sstvDialForSync, sstvTuneHint, sstvTuningLines } from "../../src/remoteg90ctl/server/static/sstv.js";
 
 const RATE = 48000;
 // Four vertical bars: red, green, blue, white.
@@ -351,4 +351,15 @@ test("after a retune the same transmission starts a new picture", () => {
 test("tuning lines: sync, black and white above the dial in U-D, below in L-D", () => {
   assert.deepEqual(sstvTuningLines(14_230_000, false), { sync: 14_231_200, black: 14_231_500, white: 14_232_300 });
   assert.deepEqual(sstvTuningLines(3_735_000, true), { sync: 3_733_800, black: 3_733_500, white: 3_732_700 });
+});
+
+test("a click puts the sync line on the clicked place, to 10 Hz", () => {
+  assert.equal(sstvDialForSync(14_231_200, false), 14_230_000);
+  assert.equal(sstvDialForSync(3_733_800, true), 3_735_000);
+  assert.equal(sstvDialForSync(14_231_234, false), 14_230_030);
+  assert.equal(sstvDialForSync(3_733_806, true), 3_735_010);
+  // The sync line lands within 5 Hz of the click.
+  for (const [hz, lower] of [[14_231_234, false], [7_171_017, true]]) {
+    assert.ok(Math.abs(sstvTuningLines(sstvDialForSync(hz, lower), lower).sync - hz) <= 5);
+  }
 });
