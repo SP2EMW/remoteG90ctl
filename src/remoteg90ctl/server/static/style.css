@@ -240,6 +240,20 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #sstv-list canvas { height: 48px; width: auto; flex: none; cursor: pointer; border: 1px solid #2c3a50; }
 #sstv-list canvas.sstv-shown { border-color: #7dff9a; }
 #sstv-open.active { background: #2a6a3a; color: #fff; }
+#sstv { overflow-y: auto; }
+/* Sending open: the window as tall as the screen, the received picture keeps room. */
+#sstv:has(#sstv-send[open]) { height: calc(100dvh - 24px); }
+#sstv:has(#sstv-send[open]) #sstv-view { min-height: 200px; }
+#sstv-view { min-height: 120px; }
+#sstv-send { padding-top: 0.4em; }
+#sstv-send summary { cursor: pointer; color: #fff; }
+#sstv-send-controls { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin: 0.4em 0; }
+#sstv-send-level { width: 4em; }
+#sstv-send-preview { display: block; width: 240px; max-width: 100%; height: auto; border: 1px solid #2c3a50; }
+#sstv-send-bar { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-top: 0.4em; }
+#sstv-send-button.transmitting { background: #a01818; color: #fff; }
+#sstv-send-power[data-state="warn"] { color: #e0b020; }
+#sstv-send-power[data-state="refuse"] { color: #ff6b6b; }
 #cluster { position: fixed; right: 12px; top: 12px; z-index: 14; width: min(46em, calc(100vw - 24px)); height: 50vh; display: flex; flex-direction: column; background: #0b1018; border: 1px solid #2c3a50; border-radius: 4px; padding: 0.5em 0.8em; box-shadow: 0 2px 16px #000c; }
 #cluster-title { display: flex; justify-content: space-between; align-items: center; color: #fff; font-weight: bold; margin-bottom: 0.4em; }
 #cluster-close { background: none; border: none; color: #c8d3e0; font-size: 18px; cursor: pointer; }

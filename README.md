@@ -94,8 +94,12 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
 - **RTTY** (45.45 baud, 170 Hz): reception in the browser, with a right click on
   the waterfall setting the tones (a left click tunes); transmitting what you type and macros for
   ordinary contacts and contests, keyed by the server within the page's lease.
-- **SSTV reception:** pictures decoded in the browser, with a list of the
-  usual SSTV frequencies; no SSTV transmitting.
+- **SSTV:** pictures decoded in the browser, with a list of the usual SSTV
+  frequencies; sending pictures (Martin 1, Scottie 1, Robot 36) from the same
+  window: the logo, a file, the phone's camera or a received picture, with a
+  CQ or a reply and your callsign on it, a preview of exactly what goes out;
+  at most 15 W (10 W recommended: up to 2 minutes of a continuous carrier heats
+  the G90) and a pause of 2 minutes plus the picture's length between pictures.
 - **DX cluster:** spots in a window and over the waterfall, filtered by band
   and mode, with the country next to each call; a click tunes the radio and
   opens the matching window (FT8/FT4, RTTY, CW, SSTV). The administrator sets
@@ -195,7 +199,7 @@ numbers are in [docs/g90-measurements.md](docs/g90-measurements.md) and
 - Over the internet there is always some audio delay; how much depends on
   your link.
 - G90 only, Linux only. No CW transmitting (CW can be received), no digital
-  modes other than FT8/FT4 and RTTY (SSTV only received), no
+  modes other than FT8/FT4, RTTY and SSTV, no
   WSJT-X/`rigctld` integration — all by choice.
 - I have passed the hardware checklist on the Futro S740 at a remote test
   station; the final solar-powered station is still being built.

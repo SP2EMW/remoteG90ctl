@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Sending an SSTV picture (decisions.md D66): the power limits, the pause,
+// the texts and the fit of a picture of other proportions (owner's decisions
+// 2026-12-05 and 2026-12-06).
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  coverCrop,
+  fitFont,
+  pictureTexts,
+  powerState,
+  powerText,
+  rgbOf,
+  SEND_MODES,
+  waitText,
+} from "../../src/remoteg90ctl/server/static/sstv-send.js";
+
+test("the modes and their sizes, as the server takes them", () => {
+  assert.deepEqual(
+    SEND_MODES.map((m) => `${m.name} ${m.width}x${m.height}`),
+    ["Martin 1 320x256", "Scottie 1 320x256", "Robot 36 320x240"],
+  );
+});
+
+test("power: up to 10 W fine, above it a warning, above 15 W no sending", () => {
+  assert.equal(powerState(5), "ok");
+  assert.equal(powerState(10), "ok");
+  assert.equal(powerState(11), "warn");
+  assert.equal(powerState(15), "warn");
+  assert.equal(powerState(16), "refuse");
+  assert.equal(powerState(null), "unknown");
+  assert.equal(powerText(10), "");
+  assert.match(powerText(12), /10 W recommended.*heats the G90/);
+  assert.match(powerText(20), /at most 15 W.*heats the G90/);
+});
+
+test("a picture of other proportions is cut to fill the frame", () => {
+  // 640x240 (wide) into 320x256: the height decides, the sides go.
+  const [x, y, w, h] = coverCrop(640, 240, 320, 256);
+  assert.equal(y, 0);
+  assert.equal(h, 240);
+  assert.equal(w, 300);
+  assert.equal(x, 170);
+  // Tall into wide: the width decides, top and bottom go.
+  const [x2, y2, w2, h2] = coverCrop(320, 640, 320, 256);
+  assert.deepEqual([x2, w2, h2], [0, 320, 256]);
+  assert.equal(y2, 192);
+});
+
+test("texts: CQ or the reply at the top, de and the callsign at the bottom", () => {
+  assert.deepEqual(pictureTexts("cq", " cq sstv ", "SP2EMW"), { top: "CQ SSTV", bottom: "de SP2EMW" });
+  assert.deepEqual(pictureTexts("reply", "sp1abc 595", "SP2EMW"), { top: "SP1ABC 595", bottom: "de SP2EMW 73" });
+  assert.deepEqual(pictureTexts("cq", "", "SP2EMW"), { top: "", bottom: "de SP2EMW" });
+});
+
+test("a text shrinks until it fits", () => {
+  const measure = (size) => size * 10; // ten characters wide
+  assert.equal(fitFont(measure, 308, 36), 30);
+  assert.equal(fitFont(measure, 400, 36), 36);
+  assert.equal(fitFont(measure, 50, 36), 12); // never below the minimum
+});
+
+test("the pause shown as m:ss, and RGB without alpha", () => {
+  assert.equal(waitText(234), "3:54");
+  assert.equal(waitText(0.2), "0:01");
+  assert.equal(waitText(-5), "0:00");
+  assert.deepEqual(Array.from(rgbOf(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 0]))), [1, 2, 3, 4, 5, 6]);
+});

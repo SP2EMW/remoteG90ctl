@@ -96,8 +96,12 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
   przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.
-- **Odbiór SSTV:** obrazy dekodowane w przeglądarce, z listą zwyczajowych
-  częstotliwości SSTV; bez nadawania SSTV.
+- **SSTV:** obrazy dekodowane w przeglądarce, z listą zwyczajowych
+  częstotliwości SSTV; nadawanie obrazów (Martin 1, Scottie 1, Robot 36) z tego
+  samego okna: logo, plik, aparat telefonu albo odebrany obraz, z CQ albo
+  odpowiedzią i Twoim znakiem, z podglądem dokładnie tego, co pójdzie w eter;
+  najwyżej 15 W (zalecane 10 W: do 2 minut ciągłej nośnej grzeje G90) i przerwa
+  2 minuty plus długość obrazu między obrazami.
 - **DX cluster:** spoty w oknie i nad wodospadem, z filtrem pasma i emisji,
   z krajem przy każdym znaku; kliknięcie stroi radio i otwiera odpowiednie
   okno (FT8/FT4, RTTY, CW, SSTV). Klaster ustawia administrator na stronie.
@@ -196,7 +200,7 @@ Szczegóły i liczby: [docs/g90-measurements.md](docs/g90-measurements.md) i
   słabe lustrzane odbicie (ok. 31–37 dB niżej).
 - Przez internet dźwięk zawsze ma jakieś opóźnienie; ile — zależy od łącza.
 - Tylko G90 i tylko Linux. Bez nadawania CW (odbiór CW działa), bez innych
-  emisji cyfrowych niż FT8/FT4 i RTTY (SSTV tylko odbiór), bez integracji
+  emisji cyfrowych niż FT8/FT4, RTTY i SSTV, bez integracji
   z WSJT-X/`rigctld` — to świadome wybory.
 - Listę kontrolną sprzętu przeszedłem na Futro S740 w testowej stacji
   zdalnej; docelowa stacja zasilana energią słoneczną jest jeszcze w budowie.

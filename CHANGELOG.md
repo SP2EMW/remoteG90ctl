@@ -39,6 +39,14 @@ section 11:
 
 ### Added
 
+- SSTV: sending pictures from the SSTV window ("Send", decisions.md D66):
+  Martin 1, Scottie 1 or Robot 36; the logo with the program's version, a
+  file, the phone's camera or the received picture shown, cut to fill the
+  frame; at the top a CQ text or a reply (one of them), at the bottom "de" and
+  your callsign (with "73" after a reply); a preview of exactly what goes out.
+  A warning above 10 W, no sending above 15 W, with the reason; the time to
+  the next picture is shown; a confirmation before the first picture, the
+  progress and Stop while it goes out; the decoder ignores our own picture.
 - SSTV transmission on the server (decisions.md D66; the page follows):
   Martin 1, Scottie 1 and Robot 36, our own encoder, checked by the page's
   decoder in the tests. `POST /api/sstv/picture` takes the picture, and
