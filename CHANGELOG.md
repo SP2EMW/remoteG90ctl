@@ -15,6 +15,16 @@ section 11:
 
 ## [Unreleased]
 
+## [0.11.0rc1] — 2026-12-06
+
+A release candidate that sends SSTV pictures: Martin 1 and 2, Scottie 1 and
+2, Robot 36, from the SSTV window, within the page's lease, with a power
+limit and a pause between pictures (D66). SSTV reception decodes pictures up
+to about 1 kHz off, sharper and less noisy, and a click on the waterfall
+tunes to a picture. Also: recording of receive audio, listening in the
+background on a phone, the band's mode remembered per band, and settings
+kept per account across devices.
+
 ### Safety
 
 - SSTV transmission (decisions.md D66), on the server: a picture goes out only
