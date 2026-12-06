@@ -1197,6 +1197,9 @@ class Radio {
         // not sent (the FT8 band scan goes on, owner's decision 2026-11-27).
         this.reportedHz = null;
         this.reported = { atu: null, nb: null, agc: "", frontEnd: "" };
+        // Without safety.max_rf_power_w the server refuses to set the power.
+        // The installation's limit (safety.max_rf_power_w), null when none is set.
+        this.powerLimitW = null;
         // USB/LSB on the radio (owner's request 2026-11-14): the DE-19 carries audio
         // only in U-D/L-D, so the page asks whether the radio's own microphone and
         // speaker will be used (keep USB/LSB) or this computer (switch to U-D/L-D).
@@ -1776,9 +1779,9 @@ class Radio {
                     ? "Attenuator on (−12 dB)"
                     : "Preamp and attenuator off";
     }
-    // Without safety.max_rf_power_w the server refuses to set the power.
     showPowerLimit(limit) {
         const allowed = typeof limit === "number";
+        this.powerLimitW = allowed ? limit : null;
         this.powerInput.disabled = !allowed;
         if (allowed)
             this.powerInput.max = String(limit);
@@ -6171,8 +6174,8 @@ class SstvWindow {
             return;
         this.showLines();
         const watts = this.radio.powerWatts;
-        this.sendPower.textContent = powerText(watts);
-        this.sendPower.dataset.state = powerState(watts);
+        this.sendPower.textContent = powerText(watts, this.radio.powerLimitW);
+        this.sendPower.dataset.state = powerState(watts, this.radio.powerLimitW);
         const busy = this.lease !== null || this.starting;
         const wait = (this.nextAt - performance.now()) / 1000;
         if (busy) {
@@ -6188,14 +6191,14 @@ class SstvWindow {
             this.sendState.textContent = "";
         }
         this.sendButton.textContent = busy ? "Stop" : "Send";
-        this.sendButton.disabled = !busy && (wait > 0 || powerState(watts) === "refuse" || powerState(watts) === "unknown");
+        this.sendButton.disabled = !busy && (wait > 0 || powerState(watts, this.radio.powerLimitW) === "refuse" || powerState(watts, this.radio.powerLimitW) === "unknown");
         this.tickTimer = window.setTimeout(() => this.tick(), 1000);
     }
     async transmit() {
         const watts = this.radio.powerWatts;
-        const power = powerState(watts);
+        const power = powerState(watts, this.radio.powerLimitW);
         if (power === "refuse" || power === "unknown") {
-            errorBox.show(`SSTV: ${powerText(watts)}`);
+            errorBox.show(`SSTV: ${powerText(watts, this.radio.powerLimitW)}`);
             return;
         }
         if (this.kind === "reply" && this.sendReply.value.trim() === "") {

@@ -25,16 +25,18 @@ test("the modes and their sizes, as the server takes them", () => {
   );
 });
 
-test("power: up to 10 W fine, above it a warning, above 15 W no sending", () => {
-  assert.equal(powerState(5), "ok");
-  assert.equal(powerState(10), "ok");
-  assert.equal(powerState(11), "warn");
-  assert.equal(powerState(15), "warn");
-  assert.equal(powerState(16), "refuse");
-  assert.equal(powerState(null), "unknown");
-  assert.equal(powerText(10), "");
-  assert.match(powerText(12), /10 W recommended.*heats the G90/);
-  assert.match(powerText(20), /at most 15 W.*heats the G90/);
+test("power: a warning from 10 W, no sending above the installation's limit", () => {
+  assert.equal(powerState(5, 15), "ok");
+  assert.equal(powerState(9, 15), "ok");
+  assert.equal(powerState(10, 15), "warn");
+  assert.equal(powerState(15, 15), "warn");
+  assert.equal(powerState(16, 15), "refuse");
+  assert.equal(powerState(20, null), "warn"); // no limit set: the G90's full 20 W
+  assert.equal(powerState(5, 4), "refuse");
+  assert.equal(powerState(null, 15), "unknown");
+  assert.equal(powerText(9, 15), "");
+  assert.match(powerText(10, 15), /10 W recommended.*heats the G90/);
+  assert.match(powerText(16, 15), /at most 15 W, the limit of this installation.*heats the G90/);
 });
 
 test("a picture of other proportions is cut to fill the frame", () => {

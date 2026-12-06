@@ -98,8 +98,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   frequencies; sending pictures (Martin 1, Scottie 1, Robot 36) from the same
   window: the logo, a file, the phone's camera or a received picture, with a
   CQ or a reply and your callsign on it, a preview of exactly what goes out;
-  at most 15 W (10 W recommended: up to 2 minutes of a continuous carrier heats
-  the G90) and a pause of 2 minutes plus the picture's length between pictures.
+  up to the installation's power limit (10 W recommended, with a warning from
+  10 W: up to 2 minutes of a continuous carrier heats the G90) and a pause of 2 minutes plus the picture's length between pictures.
 - **DX cluster:** spots in a window and over the waterfall, filtered by band
   and mode, with the country next to each call; a click tunes the radio and
   opens the matching window (FT8/FT4, RTTY, CW, SSTV). The administrator sets

@@ -19,7 +19,9 @@ section 11:
 
 - SSTV transmission (decisions.md D66), on the server: a picture goes out only
   within the page's lease and through the limiter; the server refuses it when
-  the radio is set above 15 W, and before 2 minutes plus the last picture's
+  the radio is set above the installation's limit (`safety.max_rf_power_w`,
+  or the G90's full 20 W without one; owner's decision 2026-12-06), and
+  before 2 minutes plus the last picture's
   length have passed since its end. The guard's limits are unchanged.
 
 ### Changed
@@ -52,7 +54,8 @@ section 11:
   file, the phone's camera or the received picture shown, cut to fill the
   frame; at the top a CQ text or a reply (one of them), at the bottom "de" and
   your callsign (with "73" after a reply); a preview of exactly what goes out.
-  A warning above 10 W, no sending above 15 W, with the reason; the time to
+  A warning from 10 W, no sending above the installation's power limit, with
+  the reason; the time to
   the next picture is shown; a confirmation before the first picture, the
   progress and Stop while it goes out; the decoder ignores our own picture.
 - SSTV transmission on the server (decisions.md D66; the page follows):
