@@ -2165,9 +2165,9 @@ class ServerCore:
         return self.radio_hz + offsets[mode], True
 
     async def _follow_radio(self) -> None:
-        """Read frequency and mode, and the settings (tuner, preamp/attenuator, AGC, NB,
-        RF gain)
-        every SETTINGS_EVERY cycles, while a browser is connected.
+        """Read frequency and mode, and the other VFO and the settings (tuner,
+        preamp/attenuator, AGC, NB, RF gain, split) every SETTINGS_EVERY cycles,
+        while a browser is connected.
 
         Also with the waterfall switched off in the browser (to save the link):
         the frequency display still follows the dial.
@@ -2183,8 +2183,6 @@ class ServerCore:
                 hz = await self.cat.get_frequency()
                 mode = await self._read_mode()
                 self._radio_state(hz=hz, mode=mode)
-                vfo, other_hz = await self.cat.get_vfo_frequency(unselected=True)
-                self._vfo_state(vfo=vfo, other_hz=other_hz)
                 # In receive only: during a transmission the S-meter means nothing.
                 # The ALC only in transmit (ours, or microphone PTT seen on the power meter).
                 if self._tx is None and not self.rf_active:
@@ -2197,8 +2195,12 @@ class ServerCore:
                     self._muted_s_meter(None, time.monotonic())
                     self._alc_state(await self.cat.get_alc())
                 # Settings change rarely: every other cycle, to keep the bus free.
+                # So does the other VFO (code review 2026-12-04, D1: two CAT
+                # exchanges a second fewer).
                 cycle += 1
                 if cycle % SETTINGS_EVERY == 0:
+                    vfo, other_hz = await self.cat.get_vfo_frequency(unselected=True)
+                    self._vfo_state(vfo=vfo, other_hz=other_hz)
                     self._atu_state(await self.cat.get_atu())
                     self._front_end_state(await self.cat.get_front_end())
                     self._agc_state(await self.cat.get_agc())

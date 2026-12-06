@@ -24,6 +24,9 @@ section 11:
 
 ### Changed
 
+- The other VFO's frequency is read once a second instead of twice, with the
+  radio's other settings: two CAT exchanges a second fewer (code review
+  2026-12-04).
 - SSTV: a picture whose sync pulses are gone for 8 lines (the signal faded or
   stopped) gives way to another transmission joined without its VIS code,
   which starts its own picture; before, it waited until the lost picture had
