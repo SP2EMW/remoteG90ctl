@@ -131,6 +131,43 @@ test("AFC does not wander in noise", () => {
   assert.deepEqual(decoder.tones, { mark: RTTY_MARK_HZ, space: RTTY_MARK_HZ + 170 });
 });
 
+// White noise through a band-pass of `lo`..`hi` Hz (two 2-pole high-passes and
+// two low-passes), as the radio's filter shapes it.
+function filteredNoise(lo, hi, seconds, seed) {
+  let x = seed;
+  const biquad = (hz, high) => {
+    const w = (2 * Math.PI * hz) / RATE;
+    const a = Math.sin(w) / (2 * Math.SQRT1_2);
+    const c = Math.cos(w);
+    const b = high ? [(1 + c) / 2, -(1 + c), (1 + c) / 2] : [(1 - c) / 2, 1 - c, (1 - c) / 2];
+    const a0 = 1 + a;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    return (v) => {
+      const y = (b[0] * v + b[1] * x1 + b[2] * x2 + 2 * c * y1 - (1 - a) * y2) / a0;
+      [x2, x1, y2, y1] = [x1, v, y1, y];
+      return y;
+    };
+  };
+  const filters = [biquad(lo, true), biquad(lo, true), biquad(hi, false), biquad(hi, false)];
+  return new Float32Array(RATE * seconds).map(() => {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    return 0.5 * filters.reduce((v, f) => f(v), (x >>> 0) / 2 ** 32 - 0.5);
+  });
+}
+
+test("AFC does not wander in noise shaped by the radio's filter", () => {
+  // The floor was taken over 200-2900 Hz: with a narrower filter the noise
+  // inside it stood above that floor and pulled the tones 50-100 Hz away.
+  for (const [lo, hi, seed] of [[1900, 2500, 7], [1500, 2900, 7], [2000, 2400, 99], [500, 2000, 99]]) {
+    const audio = filteredNoise(lo, hi, 30, seed);
+    const decoder = new RttyDecoder(RATE);
+    for (let i = 0; i < audio.length; i += 960) decoder.push(audio.subarray(i, i + 960));
+    assert.deepEqual(decoder.tones, { mark: RTTY_MARK_HZ, space: RTTY_MARK_HZ + 170 }, `${lo}-${hi} Hz`);
+  }
+});
+
 test("noise alone prints nothing (squelch)", () => {
   // xorshift32: the floating-point generator above repeats after a while,
   // and its pattern makes clear tones that the squelch rightly lets through.
