@@ -21,11 +21,13 @@ import pytest
 from remoteg90ctl.server.power import watts_to_setting
 from remoteg90ctl.server.sstv_tx import (
     MARTIN1,
+    MARTIN2,
     MAX_STALL_S,
     MODES,
     PAUSE_S,
     ROBOT36,
     SCOTTIE1,
+    SCOTTIE2,
     SstvError,
     SstvMode,
     SstvTransmitter,
@@ -74,7 +76,13 @@ def test_vis_header_bits_and_even_parity() -> None:
 
 @pytest.mark.parametrize(
     ("mode", "seconds"),
-    [(MARTIN1, 114.3 + 0.91), (SCOTTIE1, 109.6 + 0.91), (ROBOT36, 36.0 + 0.91)],
+    [
+        (MARTIN1, 114.3 + 0.91),
+        (MARTIN2, 58.1 + 0.91),
+        (SCOTTIE1, 109.6 + 0.91),
+        (SCOTTIE2, 71.1 + 0.91),
+        (ROBOT36, 36.0 + 0.91),
+    ],
 )
 def test_each_mode_lasts_as_its_specification(mode: SstvMode, seconds: float) -> None:
     assert duration_s(mode) == pytest.approx(seconds, abs=0.2)
@@ -100,7 +108,7 @@ def test_the_signal_has_the_exact_length_and_level() -> None:
 @pytest.mark.parametrize(
     ("mode", "size", "words"),
     [
-        ("Martin 2", 320 * 256 * 3, "must be one of"),
+        ("PD 120", 320 * 256 * 3, "must be one of"),
         ("Martin 1", 320 * 240 * 3, "320x256"),
         ("Robot 36", 320 * 256 * 3, "320x240"),
         (None, 10, "must be one of"),
@@ -118,7 +126,7 @@ def test_bad_levels_are_refused() -> None:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node for the page's decoder")
-@pytest.mark.parametrize("mode", [MARTIN1, SCOTTIE1, ROBOT36])
+@pytest.mark.parametrize("mode", [MARTIN1, MARTIN2, SCOTTIE1, SCOTTIE2, ROBOT36])
 def test_the_pages_decoder_reads_the_picture(mode: SstvMode, tmp_path: Path) -> None:
     pcm = signal_of(mode, lines=16)
     raw = tmp_path / "signal.raw"

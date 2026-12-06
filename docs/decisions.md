@@ -491,7 +491,9 @@ outside. No locator or no frequency reading means refusal.
 ## D66. SSTV transmission from the server
 
 The page transmits SSTV pictures (owner's decision 2026-12-05) in Martin 1,
-Scottie 1 and Robot 36. The page prepares the picture; the server checks it,
+Scottie 1 and Robot 36, and since 2026-12-06 also in Martin 2 and Scottie 2
+(owner's decision): the same layout as Martin 1 and Scottie 1 with shorter
+colour scans, about 58 s and 71 s a picture. The page prepares the picture; the server checks it,
 generates the signal (VIS header and lines) and sends it to the radio within
 the page's lease, as RTTY (D61). The encoder is our own code; our decoder
 (D60) checks it in the tests.

@@ -3,10 +3,12 @@
 // Sending an SSTV picture (decisions.md D66): what the page puts on it before
 // the server makes the signal. Pure functions; app.ts draws and sends. The
 // server checks the size and the mode again, and the power and the pause.
-// The modes the server sends (Martin 1, Scottie 1, Robot 36), at their sizes.
+// The modes the server sends (D66), at their sizes.
 export const SEND_MODES = [
     { name: "Martin 1", width: 320, height: 256 },
+    { name: "Martin 2", width: 320, height: 256 },
     { name: "Scottie 1", width: 320, height: 256 },
+    { name: "Scottie 2", width: 320, height: 256 },
     { name: "Robot 36", width: 320, height: 240 },
 ];
 // Power (owner's decisions 2026-12-05 and 2026-12-06): from WARN_W a warning,

@@ -97,7 +97,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.
 - **SSTV:** obrazy dekodowane w przeglądarce, z listą zwyczajowych
-  częstotliwości SSTV; nadawanie obrazów (Martin 1, Scottie 1, Robot 36) z tego
+  częstotliwości SSTV; nadawanie obrazów (Martin 1 i 2, Scottie 1 i 2, Robot 36) z tego
   samego okna: logo, plik, aparat telefonu albo odebrany obraz, z CQ albo
   odpowiedzią i Twoim znakiem, z podglądem dokładnie tego, co pójdzie w eter;
   do limitu mocy instalacji (zalecane 10 W, ostrzeżenie od 10 W: do 2 minut

@@ -23,6 +23,9 @@ section 11:
   or the G90's full 20 W without one; owner's decision 2026-12-06), and
   before 2 minutes plus the last picture's
   length have passed since its end. The guard's limits are unchanged.
+- SSTV transmission also in Martin 2 and Scottie 2 (D66, owner's decision
+  2026-12-06): the same checks, pauses and power limit as the other modes;
+  shorter pictures (about 58 s and 71 s).
 
 ### Changed
 
