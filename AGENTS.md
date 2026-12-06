@@ -31,7 +31,7 @@ private network (e.g. Tailscale), with a browser interface:
 - FT8/FT4 reception and transmission built in (no WSJT-X needed),
 - RTTY reception and transmission (45.45 baud, 170 Hz shift),
 - reading CW in the browser (a skimmer: several signals at once in the U-D/L-D passband),
-- SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1, Scottie 1, Robot 36),
+- SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36),
 - DX cluster spots (telnet) in a browser window and over the waterfall; read only,
 - audio processing in the browser (filters, notch, noise reduction, compressor),
 - a station log per account (SQLite, ADIF); the operator uploads its ADIF export to LoTW with TQSL on their own computer.
@@ -188,7 +188,7 @@ The hardware checklist before connecting a radio is in
 
 ## 9. Out of scope
 
-- Digital modes other than FT8, FT4, RTTY and SSTV (no JS8, PSK, WSPR…). SSTV modes other than Martin 1, Scottie 1 and Robot 36 need a separate decision for transmission.
+- Digital modes other than FT8, FT4, RTTY and SSTV (no JS8, PSK, WSPR…). SSTV modes other than Martin 1 and 2, Scottie 1 and 2 and Robot 36 need a separate decision for transmission.
 - Integration of external digital-mode programs (WSJT-X, JTDX, fldigi) or exposing the radio through `rigctld`/flrig.
 - Radios other than the G90 (abstractions only when there is a real need).
 - Windows, macOS or Android as the server platform.

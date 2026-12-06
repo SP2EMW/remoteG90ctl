@@ -105,7 +105,7 @@ SESSION_CHECK_S = 30.0
 MAX_API_BODY = 4096
 # The page's own settings on the account (D48 part C): string keys and values.
 MAX_SETTINGS_BODY = 32 * 1024
-# The largest SSTV picture: 320x256 RGB (Martin 1, Scottie 1; D66).
+# The largest SSTV picture: 320x256 RGB (Martin 1 and 2, Scottie 1 and 2; D66).
 MAX_SSTV_PICTURE = 320 * 256 * 3
 MAX_SETTINGS = 200  # one per band for the mode and the frequency (2026-12-05)
 MAX_SETTING_VALUE = 8 * 1024

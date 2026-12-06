@@ -10,10 +10,12 @@ export interface SendMode {
   height: number;
 }
 
-// The modes the server sends (Martin 1, Scottie 1, Robot 36), at their sizes.
+// The modes the server sends (D66), at their sizes.
 export const SEND_MODES: readonly SendMode[] = [
   { name: "Martin 1", width: 320, height: 256 },
+  { name: "Martin 2", width: 320, height: 256 },
   { name: "Scottie 1", width: 320, height: 256 },
+  { name: "Scottie 2", width: 320, height: 256 },
   { name: "Robot 36", width: 320, height: 240 },
 ];
 

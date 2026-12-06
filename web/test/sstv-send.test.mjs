@@ -22,7 +22,7 @@ import {
 test("the modes and their sizes, as the server takes them", () => {
   assert.deepEqual(
     SEND_MODES.map((m) => `${m.name} ${m.width}x${m.height}`),
-    ["Martin 1 320x256", "Scottie 1 320x256", "Robot 36 320x240"],
+    ["Martin 1 320x256", "Martin 2 320x256", "Scottie 1 320x256", "Scottie 2 320x256", "Robot 36 320x240"],
   );
 });
 

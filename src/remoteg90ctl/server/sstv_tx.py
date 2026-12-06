@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """SSTV transmission (decisions.md D66; AGENTS.md section 10): the signal is made here.
 
-Martin 1, Scottie 1 and Robot 36: the VIS header, then the picture line by
+Martin 1 and 2, Scottie 1 and 2, Robot 36: the VIS header, then the picture line by
 line, as continuous-phase FM between 1100 and 2300 Hz (sync 1200 Hz, black
 1500 Hz, white 2300 Hz). The page sends the picture (RGB, the mode's size)
 and holds an ordinary lease (AGENTS.md rules 4-7); the server makes the
@@ -70,25 +70,29 @@ class SstvMode:
     vis: int
     width: int
     height: int
+    family: str  # "martin", "scottie" or "robot36": the layout of a line
+    scan_s: float = 0.0  # one colour of a line (Martin, Scottie)
 
 
-MARTIN1 = SstvMode("Martin 1", 44, 320, 256)
-SCOTTIE1 = SstvMode("Scottie 1", 60, 320, 256)
-ROBOT36 = SstvMode("Robot 36", 8, 320, 240)
-MODES = {mode.name: mode for mode in (MARTIN1, SCOTTIE1, ROBOT36)}
+# The "2" modes have the layout of the "1" ones, with shorter colour scans.
+MARTIN1 = SstvMode("Martin 1", 44, 320, 256, "martin", 0.146432)
+MARTIN2 = SstvMode("Martin 2", 40, 320, 256, "martin", 0.073216)
+SCOTTIE1 = SstvMode("Scottie 1", 60, 320, 256, "scottie", 0.13824)
+SCOTTIE2 = SstvMode("Scottie 2", 56, 320, 256, "scottie", 0.088064)
+ROBOT36 = SstvMode("Robot 36", 8, 320, 240, "robot36")
+MODES = {mode.name: mode for mode in (MARTIN1, MARTIN2, SCOTTIE1, SCOTTIE2, ROBOT36)}
 
-# Martin 1: per line sync 4.862 ms, then green, blue, red of 146.432 ms, each
-# after a 0.572 ms porch. Scottie 1: a sync once before the first line, then
-# per line green and blue (138.24 ms, after 1.5 ms porches), a 9 ms sync and red.
+# Martin: per line sync 4.862 ms, then green, blue, red (146.432 ms each in
+# Martin 1, 73.216 ms in Martin 2), each after a 0.572 ms porch. Scottie: a
+# sync once before the first line, then per line green and blue (138.24 ms in
+# Scottie 1, 88.064 ms in Scottie 2, after 1.5 ms porches), a 9 ms sync and red.
 # Robot 36: per line a 9 ms sync, 3 ms porch, 88 ms Y, 4.5 ms separator (black
 # on even lines, white on odd ones), 1.5 ms porch, 44 ms of one colour
 # difference: V (R-Y) on even lines, U (B-Y) on odd ones.
-_MARTIN1_SCAN_S = 0.146432
-_MARTIN1_SYNC_S = 0.004862
-_MARTIN1_PORCH_S = 0.000572
-_SCOTTIE1_SCAN_S = 0.13824
-_SCOTTIE1_SYNC_S = 0.009
-_SCOTTIE1_PORCH_S = 0.0015
+_MARTIN_SYNC_S = 0.004862
+_MARTIN_PORCH_S = 0.000572
+_SCOTTIE_SYNC_S = 0.009
+_SCOTTIE_PORCH_S = 0.0015
 _ROBOT36_SYNC_S = 0.009
 _ROBOT36_PORCH_S = 0.003
 _ROBOT36_Y_S = 0.088
@@ -136,19 +140,19 @@ def _line(mode: SstvMode, row: npt.NDArray[np.float64] | None, y: int) -> list[S
     """The segments of line ``y``; with no picture (``row`` None) only the timing."""
     if row is None:
         row = np.zeros((mode.width, 3))
-    if mode is MARTIN1:
-        out: list[Segment] = [(SYNC_HZ, _MARTIN1_SYNC_S), (BLACK_HZ, _MARTIN1_PORCH_S)]
+    if mode.family == "martin":
+        out: list[Segment] = [(SYNC_HZ, _MARTIN_SYNC_S), (BLACK_HZ, _MARTIN_PORCH_S)]
         for c in (1, 2, 0):  # green, blue, red
-            out += _channel(row[:, c], _MARTIN1_SCAN_S)
-            out.append((BLACK_HZ, _MARTIN1_PORCH_S))
+            out += _channel(row[:, c], mode.scan_s)
+            out.append((BLACK_HZ, _MARTIN_PORCH_S))
         return out
-    if mode is SCOTTIE1:
-        out = [(BLACK_HZ, _SCOTTIE1_PORCH_S)]
-        out += _channel(row[:, 1], _SCOTTIE1_SCAN_S)
-        out.append((BLACK_HZ, _SCOTTIE1_PORCH_S))
-        out += _channel(row[:, 2], _SCOTTIE1_SCAN_S)
-        out += [(SYNC_HZ, _SCOTTIE1_SYNC_S), (BLACK_HZ, _SCOTTIE1_PORCH_S)]
-        out += _channel(row[:, 0], _SCOTTIE1_SCAN_S)
+    if mode.family == "scottie":
+        out = [(BLACK_HZ, _SCOTTIE_PORCH_S)]
+        out += _channel(row[:, 1], mode.scan_s)
+        out.append((BLACK_HZ, _SCOTTIE_PORCH_S))
+        out += _channel(row[:, 2], mode.scan_s)
+        out += [(SYNC_HZ, _SCOTTIE_SYNC_S), (BLACK_HZ, _SCOTTIE_PORCH_S)]
+        out += _channel(row[:, 0], mode.scan_s)
         return out
     # Robot 36
     yuv = _yuv(row)
@@ -163,8 +167,8 @@ def _line(mode: SstvMode, row: npt.NDArray[np.float64] | None, y: int) -> list[S
 def _segments(mode: SstvMode, picture: Rgb | None, lines: int | None = None) -> Iterator[Segment]:
     """The whole transmission as segments, a line at a time."""
     yield from _vis(mode.vis)
-    if mode is SCOTTIE1:
-        yield (SYNC_HZ, _SCOTTIE1_SYNC_S)  # the sync before the first line
+    if mode.family == "scottie":
+        yield (SYNC_HZ, _SCOTTIE_SYNC_S)  # the sync before the first line
     rows = mode.height if lines is None else lines
     for y in range(rows):
         row = None if picture is None else picture[y].astype(np.float64)
