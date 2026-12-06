@@ -44,6 +44,9 @@ section 11:
 
 ### Added
 
+- SSTV window: a "log" button, as in the RTTY window: the station log opens
+  with the mode SSTV and the call taken from the reply under Send (owner's
+  request 2026-12-06).
 - Station log: the mode SSTV (ADIF `MODE` SSTV), with 595 as the default
   report (owner's request 2026-12-06).
 - SSTV: tuning lines over the spectrum and the waterfall while the SSTV

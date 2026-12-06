@@ -63,6 +63,12 @@ export function fitFont(measure, width, max, min = 12) {
         size -= 1;
     return size;
 }
+// The call in a reply ("SP1ABC 595" -> "SP1ABC"), for the station log; "" when
+// the first word does not look like a callsign.
+export function replyCall(text) {
+    const first = text.trim().toUpperCase().split(/\s+/)[0] ?? "";
+    return /^[A-Z0-9]{1,15}(\/[A-Z0-9]{1,15}){0,2}$/.test(first) && /\d/.test(first) && /[A-Z]/.test(first) ? first : "";
+}
 // "m:ss" for the time left before the next picture.
 export function waitText(seconds) {
     const s = Math.max(0, Math.ceil(seconds));

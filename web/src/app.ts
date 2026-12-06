@@ -126,6 +126,7 @@ import {
   pictureTexts,
   powerState,
   powerText,
+  replyCall,
   rgbOf,
   SEND_MODES,
   type SendMode,
@@ -5177,7 +5178,7 @@ async function main(): Promise<void> {
   // After FT8/FT4: it chains its click on the waterfall.
   const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
   const cw = new CwWindow(radio, view, listening, digital, rtty);
-  const sstv = new SstvWindow(connection, radio, view, listening, account.callsign.toUpperCase());
+  const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
   const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
   const scan = new Ft8BandScan(radio, listening);
   // Every change of a radio setting from the page passes the band scan first:
@@ -6050,9 +6051,14 @@ class SstvWindow {
     private readonly radio: Radio,
     private readonly view: Waterfall,
     private readonly listening: AudioControl | null,
+    private readonly log: StationLog,
     private readonly mycall: string,
   ) {
     this.installSending();
+    // As RTTY's: the station log with the call (from the reply) and SSTV.
+    el<HTMLButtonElement>("sstv-log").addEventListener("click", () =>
+      this.log.startQso(replyCall(this.sendReply.value), "SSTV"),
+    );
     modeWindows.set("sstv", () => this.stop());
     this.openButton.addEventListener("click", () => void this.start());
     el<HTMLButtonElement>("sstv-close").addEventListener("click", () => this.stop());

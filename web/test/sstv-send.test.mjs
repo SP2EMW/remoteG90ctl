@@ -13,6 +13,7 @@ import {
   pictureTexts,
   powerState,
   powerText,
+  replyCall,
   rgbOf,
   SEND_MODES,
   waitText,
@@ -70,4 +71,12 @@ test("the pause shown as m:ss, and RGB without alpha", () => {
   assert.equal(waitText(0.2), "0:01");
   assert.equal(waitText(-5), "0:00");
   assert.deepEqual(Array.from(rgbOf(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 0]))), [1, 2, 3, 4, 5, 6]);
+});
+
+test("the call for the log from the reply", () => {
+  assert.equal(replyCall("sp1abc 595"), "SP1ABC");
+  assert.equal(replyCall("  DL/SP1ABC/P 59"), "DL/SP1ABC/P");
+  assert.equal(replyCall("595"), "");
+  assert.equal(replyCall("THANKS"), "");
+  assert.equal(replyCall(""), "");
 });
