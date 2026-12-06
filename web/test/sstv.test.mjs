@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SstvDecoder, sstvTuneHint } from "../../src/remoteg90ctl/server/static/sstv.js";
+import { SstvDecoder, sstvTuneHint, sstvTuningLines } from "../../src/remoteg90ctl/server/static/sstv.js";
 
 const RATE = 48000;
 // Four vertical bars: red, green, blue, white.
@@ -346,4 +346,9 @@ test("after a retune the same transmission starts a new picture", () => {
   assert.equal(pictures[0].vis, true);
   assert.equal(pictures[1].mode, "Martin 1");
   assert.equal(pictures[1].vis, false);
+});
+
+test("tuning lines: sync, black and white above the dial in U-D, below in L-D", () => {
+  assert.deepEqual(sstvTuningLines(14_230_000, false), { sync: 14_231_200, black: 14_231_500, white: 14_232_300 });
+  assert.deepEqual(sstvTuningLines(3_735_000, true), { sync: 3_733_800, black: 3_733_500, white: 3_732_700 });
 });

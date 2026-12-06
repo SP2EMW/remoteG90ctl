@@ -26,7 +26,7 @@ import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
 import { SHORTCUTS, actionFor, adjacentBand, givesFocusBack, gridStep, nextAgc, rfGainStep, typingTarget, } from "./keys.js";
 import { SpikeRemover } from "./spike.js";
-import { sstvTuneHint } from "./sstv.js";
+import { sstvTuneHint, sstvTuningLines } from "./sstv.js";
 import { coverCrop, fitFont, PAUSE_S, pictureTexts, powerState, powerText, rgbOf, SEND_MODES, waitText, } from "./sstv-send.js";
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
@@ -141,7 +141,11 @@ const MARK_COLOURS = {
     other: "#e8eef6",
     tx: "#ffb070",
     rtty: "#ffb070",
+    sstvSync: "#ffb070",
+    sstvTone: "#7dff9a",
 };
+// Marks drawn as lines through the spectrum and the waterfall.
+const LINE_KINDS = new Set(["rtty", "sstvSync", "sstvTone"]);
 class Waterfall {
     get radioHz() {
         return this.dialHz;
@@ -242,7 +246,7 @@ class Waterfall {
         this.band = el("passband");
         this.txBand = el("tx-band");
         // RTTY: the mark and space tones as orange lines over the waterfall.
-        this.toneLines = [el("rtty-line-0"), el("rtty-line-1")];
+        this.toneLines = [el("rtty-line-0"), el("rtty-line-1"), el("rtty-line-2")];
         // Called with the frequency under a click or tap.
         this.onTune = null;
         // Called with the frequency under a right click; true when it was used
@@ -525,17 +529,31 @@ class Waterfall {
         const width = ctx.canvas.width;
         let toneLine = 0;
         for (const mark of this.marks) {
-            if (mark.kind !== "rtty")
+            if (mark.shadeToHz === undefined)
                 continue;
-            // A tone of RTTY: a line through the spectrum and the waterfall.
+            // The SSTV picture's band (black to white), on the spectrum only.
+            const a = this.hzPixel(line, mark.hz, width);
+            const b = this.hzPixel(line, mark.shadeToHz, width);
+            const left = Math.max(0, Math.min(a, b));
+            const right = Math.min(width, Math.max(a, b));
+            if (right <= left)
+                continue;
+            ctx.fillStyle = "rgba(125, 255, 154, 0.12)";
+            ctx.fillRect(left, 0, right - left, height);
+        }
+        for (const mark of this.marks) {
+            if (!LINE_KINDS.has(mark.kind))
+                continue;
+            // A tone of RTTY, or an SSTV tuning line: through the spectrum and the waterfall.
             const x = this.hzPixel(line, mark.hz, width);
             const tone = this.toneLines[toneLine++];
             if (tone === undefined || x < 0 || x > width)
                 continue;
-            ctx.fillStyle = MARK_COLOURS.rtty;
+            ctx.fillStyle = MARK_COLOURS[mark.kind];
             ctx.fillRect(Math.round(x) - devicePixelRatio / 2, 0, devicePixelRatio, height);
             tone.hidden = false;
             tone.style.left = `${(x / width) * 100}%`;
+            tone.style.background = MARK_COLOURS[mark.kind];
         }
         for (const mark of this.marks) {
             if (mark.widthHz === undefined)
@@ -4909,7 +4927,7 @@ async function main() {
     // After FT8/FT4: it chains its click on the waterfall.
     const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const cw = new CwWindow(radio, view, listening, digital, rtty);
-    const sstv = new SstvWindow(connection, radio, listening, account.callsign.toUpperCase());
+    const sstv = new SstvWindow(connection, radio, view, listening, account.callsign.toUpperCase());
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
     const scan = new Ft8BandScan(radio, listening);
     // Every change of a radio setting from the page passes the band scan first:
@@ -5763,9 +5781,10 @@ const SSTV_FREQUENCIES = [
     [28680000, "28680 kHz 10m main"],
 ];
 class SstvWindow {
-    constructor(connection, radio, listening, mycall) {
+    constructor(connection, radio, view, listening, mycall) {
         this.connection = connection;
         this.radio = radio;
+        this.view = view;
         this.listening = listening;
         this.mycall = mycall;
         this.box = el("sstv");
@@ -5828,7 +5847,12 @@ class SstvWindow {
         // After a retune the picture under way belongs to the old frequency.
         this.radio.retuneListeners.push(() => {
             this.worker?.postMessage({ kind: "end" });
-            window.setTimeout(() => this.showFrequency(), 0); // once the new one is read
+            window.setTimeout(() => {
+                // Once the new one is read; the tuning lines follow it at once.
+                this.showFrequency();
+                if (!this.box.hidden)
+                    this.showLines();
+            }, 0);
         });
     }
     // The list shows the radio's frequency when it is one of them, else "other".
@@ -5878,6 +5902,7 @@ class SstvWindow {
         this.box.hidden = true;
         if (this.lease !== null || this.starting)
             this.stopTx("");
+        this.view.setMarks([]);
         this.radio.leaveFixedMode("sstv");
         if (this.worker === null)
             return;
@@ -5976,6 +6001,23 @@ class SstvWindow {
             this.state.textContent = "waiting for a picture…";
         else
             this.state.textContent = this.describe(picture);
+    }
+    // Tuning lines (owner's request 2026-12-06): sync, black and white of a
+    // picture for the radio's frequency, in U-D (USB) above it, in L-D below.
+    showLines() {
+        const dial = this.radio.frequencyHz;
+        const mode = this.radio.modeName ?? "";
+        const lower = mode === "L-D" || mode === "LSB";
+        if (dial === null || !(lower || mode === "U-D" || mode === "USB")) {
+            this.view.setMarks([]);
+            return;
+        }
+        const at = sstvTuningLines(dial, lower);
+        this.view.setMarks([
+            { hz: at.sync, text: "sync", kind: "sstvSync" },
+            { hz: at.black, text: "black", kind: "sstvTone", shadeToHz: at.white },
+            { hz: at.white, text: "white", kind: "sstvTone" },
+        ]);
     }
     installSending() {
         for (const mode of SEND_MODES)
@@ -6120,12 +6162,14 @@ class SstvWindow {
             outlined(texts.top, 34, 30);
         outlined(texts.bottom, logo ? h - 56 : h - 20, kind === "cq" ? 36 : 32);
     }
-    // Once a second while the window is open: the power and the pause shown.
+    // Once a second while the window is open: the tuning lines, the power and
+    // the pause shown.
     tick() {
         window.clearTimeout(this.tickTimer);
         this.tickTimer = undefined;
         if (this.box.hidden)
             return;
+        this.showLines();
         const watts = this.radio.powerWatts;
         this.sendPower.textContent = powerText(watts);
         this.sendPower.dataset.state = powerState(watts);

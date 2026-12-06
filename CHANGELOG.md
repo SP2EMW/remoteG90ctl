@@ -42,6 +42,11 @@ section 11:
 
 ### Added
 
+- SSTV: tuning lines over the spectrum and the waterfall while the SSTV
+  window is open: "sync" (1200 Hz, orange), "black" (1500 Hz) and "white"
+  (2300 Hz, green) with the picture's band between them, above the radio's
+  frequency in U-D and below it in L-D; they follow the tuning (owner's
+  request 2026-12-06).
 - SSTV: sending pictures from the SSTV window ("Send", decisions.md D66):
   Martin 1, Scottie 1 or Robot 36; the logo with the program's version, a
   file, the phone's camera or the received picture shown, cut to fill the
