@@ -6120,13 +6120,6 @@ class SstvWindow {
             const size = Math.round((128 * h) / 256);
             if (this.logo.complete && this.logo.naturalWidth > 0)
                 ctx.drawImage(this.logo, (w - size) / 2, Math.round((40 * h) / 256), size, size);
-            if (this.version !== "") {
-                ctx.font = "20px sans-serif";
-                ctx.fillStyle = "#8fa3bb";
-                ctx.textAlign = "center";
-                ctx.textBaseline = "alphabetic";
-                ctx.fillText(`remoteG90ctl v${this.version}`, w / 2, h - 6);
-            }
         }
         else if (source === "received" && this.shown !== null) {
             const picture = document.createElement("canvas");
@@ -6159,6 +6152,10 @@ class SstvWindow {
         };
         if (texts.top !== "")
             outlined(texts.top, 34, 30);
+        // On the logo the program's version, white as the other texts (owner's
+        // request 2026-12-06: the grey one was lost in the noise).
+        if (logo && this.version !== "")
+            outlined(`remoteG90ctl v${this.version}`, h - 6, 20);
         outlined(texts.bottom, logo ? h - 56 : h - 20, kind === "cq" ? 36 : 32);
     }
     // Once a second while the window is open: the tuning lines, the power and
