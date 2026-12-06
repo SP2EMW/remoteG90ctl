@@ -221,12 +221,66 @@ test("a picture 140 Hz off still starts from its VIS code, with its offset", () 
   }
 });
 
-test("a header 250 Hz off is not taken from its VIS code", () => {
-  seed = 13;
+// Owner's request 2026-12-06: further off, the header is found in the
+// spectrum and the picture decoded without retuning.
+test("a picture up to 1 kHz off starts from its VIS code, with its offset", () => {
+  for (const [offsetHz, make, code, lines, name] of [
+    [-1000, robot36, 8, 60, "Robot 36"],
+    [-800, martin1, 44, 20, "Martin 1"],
+    [-450, scottie1, 60, 20, "Scottie 1"],
+    [-250, robot36, 8, 60, "Robot 36"],
+    [250, robot36, 8, 60, "Robot 36"],
+    [600, martin1, 44, 20, "Martin 1"],
+    [1000, robot36, 8, 60, "Robot 36"],
+  ]) {
+    seed = 13;
+    const segments = [];
+    vis(segments, code);
+    make(segments, lines);
+    const pictures = decode(synth(segments, { offsetHz, noise: 0.3 }));
+    assert.equal(pictures.length, 1, `${offsetHz} Hz: ${pictures.length} pictures`);
+    assert.equal(pictures[0].mode, name);
+    assert.ok(pictures[0].vis, `${offsetHz} Hz: not from its VIS code`);
+    assert.ok(Math.abs(pictures[0].offsetHz - offsetHz) <= 10, `${offsetHz} Hz measured as ${pictures[0].offsetHz}`);
+    checkBars(pictures[0], 4, lines - 4, 60);
+  }
+});
+
+test("a picture far off, then one in place: both decode", () => {
+  seed = 19;
+  const first = [];
+  vis(first, 8);
+  robot36(first, 40);
+  const second = [];
+  vis(second, 8);
+  robot36(second, 40);
+  const a = synth(first, { offsetHz: -700, noise: 0.2 });
+  const b = synth(second, { noise: 0.2 });
+  const both = new Float32Array(a.length + b.length);
+  both.set(a);
+  both.set(b, a.length);
+  const pictures = decode(both);
+  assert.equal(pictures.length, 2);
+  assert.ok(Math.abs(pictures[0].offsetHz + 700) <= 10, `first measured as ${pictures[0].offsetHz}`);
+  assert.ok(Math.abs(pictures[1].offsetHz) <= 10, `second measured as ${pictures[1].offsetHz}`);
+  checkBars(pictures[1], 4, 36, 60);
+});
+
+test("a steady carrier gives no picture and does not hide one in place", () => {
+  seed = 23;
   const segments = [];
   vis(segments, 8);
-  robot36(segments, 20);
-  assert.ok(decode(synth(segments, { offsetHz: 250 })).every((p) => !p.vis));
+  robot36(segments, 40);
+  const signal = synth(segments, { noise: 0.2, leadMs: 3000 });
+  for (let i = 0; i < signal.length; i++) signal[i] += 0.6 * Math.sin((2 * Math.PI * 400 * i) / RATE);
+  const pictures = decode(signal);
+  assert.equal(pictures.length, 1);
+  assert.ok(pictures[0].vis);
+  checkBars(pictures[0], 4, 36, 60);
+  for (const hz of [900, 1900, 2900]) {
+    const carrier = new Float32Array(RATE * 10).map((_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / RATE) + 0.2 * random());
+    assert.equal(decode(carrier).length, 0, `carrier ${hz} Hz`);
+  }
 });
 
 test("a picture joined late reports its offset too", () => {

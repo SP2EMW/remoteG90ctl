@@ -59,8 +59,12 @@ export function fft(re, im, inverse = false) {
             j ^= bit;
         j ^= bit;
         if (i < j) {
-            [re[i], re[j]] = [re[j], re[i]];
-            [im[i], im[j]] = [im[j], im[i]];
+            const r = re[i];
+            re[i] = re[j];
+            re[j] = r;
+            const m = im[i];
+            im[i] = im[j];
+            im[j] = m;
         }
     }
     for (let len = 2; len <= n; len <<= 1) {
@@ -79,7 +83,9 @@ export function fft(re, im, inverse = false) {
                 im[b] = im[a] - ti;
                 re[a] += tr;
                 im[a] += ti;
-                [cr, ci] = [cr * wr - ci * wi, cr * wi + ci * wr];
+                const next = cr * wr - ci * wi;
+                ci = cr * wi + ci * wr;
+                cr = next;
             }
         }
     }
