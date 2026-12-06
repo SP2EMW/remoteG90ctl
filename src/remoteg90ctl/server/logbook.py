@@ -61,6 +61,7 @@ MODES: dict[str, tuple[str, str]] = {
     "FT8": ("FT8", ""),
     "FT4": ("MFSK", "FT4"),
     "RTTY": ("RTTY", ""),
+    "SSTV": ("SSTV", ""),  # owner's request 2026-12-06
 }
 # Special event calls are longer than ordinary ones (PH40EUDXF, owner's
 # report 2026-11-26); the whole field stays within 20 characters.

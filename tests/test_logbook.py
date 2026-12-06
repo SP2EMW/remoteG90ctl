@@ -84,7 +84,9 @@ def test_dupes_and_worked_before(log: Logbook) -> None:
 def test_adif_round_trip(log: Logbook, tmp_path: Path) -> None:
     log.add("SP1ABC", {**QSO, "name": "Hans", "gridsquare": "jo62QM", "comment": "ąę test"})
     log.add("SP1ABC", {**QSO, "call": "JA1XYZ", "mode": "FT4", "freq_hz": 14_080_000})
+    log.add("SP1ABC", {**QSO, "call": "EB5DZC", "mode": "SSTV", "rst_sent": "595"})
     text = log.export_adif(Station("SP1ABC", "JO82lj"))
+    assert "<MODE:4>SSTV" in text
     assert "<ADIF_VER:5>3.1.5" in text
     assert "<MODE:3>SSB <SUBMODE:3>USB" in text
     assert "<MODE:4>MFSK <SUBMODE:3>FT4" in text  # LoTW logs a bare FT4 as DATA
@@ -92,12 +94,13 @@ def test_adif_round_trip(log: Logbook, tmp_path: Path) -> None:
     assert "<MY_GRIDSQUARE:6>JO82lj" in text
     assert "<COMMENT:9>ąę test" in text  # length in bytes (UTF-8)
     other = Logbook(tmp_path / "other", clock=lambda: NOON)
-    assert other.import_adif("SP1ABC", text) == {"added": 2, "skipped": 0, "failed": 0}
-    assert other.import_adif("SP1ABC", text) == {"added": 0, "skipped": 2, "failed": 0}
+    assert other.import_adif("SP1ABC", text) == {"added": 3, "skipped": 0, "failed": 0}
+    assert other.import_adif("SP1ABC", text) == {"added": 0, "skipped": 3, "failed": 0}
     qsos, _ = other.qsos("SP1ABC")
     assert {(q["call"], q["mode"], q["gridsquare"]) for q in qsos} == {
         ("DL1ABC", "USB", "JO62qm"),
         ("JA1XYZ", "FT4", ""),
+        ("EB5DZC", "SSTV", ""),
     }
 
 
