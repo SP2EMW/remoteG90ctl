@@ -23,8 +23,12 @@
 // way to a new train of pulses of another transmission (robot36 draws it to
 // its end by the timing first); with no picture, pulses in step with the last
 // transmission count as its own only while it is still heard (robot36: also
-// long after, so a new transmission in step never started). Listed in
-// docs/third-party.md.
+// long after, so a new transmission in step never started); a VIS header off
+// by up to FIND_OFFSET_HZ is found in the spectrum (HeaderFinder) and its
+// picture decoded with the demodulator moved by the offset, the radio left
+// where it is. Listed in docs/third-party.md.
+
+import { fft } from "./rxdsp.js";
 
 // ---- Small DSP blocks
 
@@ -219,7 +223,9 @@ class Demodulator {
   pulseOffset = 0;
   frequencyOffset = 0;
 
-  constructor(sampleRate: number) {
+  // `shiftHz`: our change; the signal's tones are expected that far above
+  // their place (the mixing moves, the demodulated values stay as without it).
+  constructor(sampleRate: number, shiftHz = 0) {
     this.bandwidthHz = WHITE_HZ - BLACK_HZ;
     this.fmScale = sampleRate / (this.bandwidthHz * Math.PI);
     this.min5ms = Math.round((0.005 / 2) * sampleRate);
@@ -239,7 +245,7 @@ class Demodulator {
     this.bufRe = new Float32Array(length);
     this.bufIm = new Float32Array(length);
     this.centerHz = (lowestHz + highestHz) / 2;
-    const omega = (2 * Math.PI * -this.centerHz) / sampleRate;
+    const omega = (2 * Math.PI * -(this.centerHz + shiftHz)) / sampleRate;
     this.deltaRe = Math.cos(omega);
     this.deltaIm = Math.sin(omega);
     this.syncValue = this.normalize(SYNC_PULSE_HZ);
@@ -687,6 +693,102 @@ class PaulDon implements Mode {
   }
 }
 
+// ---- HeaderFinder: a VIS header anywhere within FIND_OFFSET_HZ (our change)
+
+// Owner's request 2026-12-06: a picture off by up to about 1 kHz is decoded
+// without retuning. The demodulator takes a header up to HEADER_OFFSET_HZ off;
+// further off, the leader tone (1900 Hz, 610 ms with its break) followed by
+// the VIS bits (1100-1300 Hz, 300 ms) are looked for in the spectrum.
+export const FIND_OFFSET_HZ = 1000;
+// Offsets from this on are moved to (closer ones the demodulator takes).
+const FIND_MIN_HZ = 100;
+const FIND_SIZE = 1024; // 21 ms at 48 kHz, 47 Hz a bin
+const FIND_LEADER_BLOCKS = 26; // 520 ms of the leader tone
+const FIND_LEADER_MIN = 22; // of them at its frequency
+const FIND_LEADER_HZ = 25;
+const FIND_VIS_BLOCKS = 14; // 280 ms of VIS bits
+const FIND_VIS_MIN = 10; // of them between 1050 and 1350 Hz (as moved)
+const FIND_PEAK_OVER_MEDIAN = 6; // a peak: this much above the median power
+const FIND_COOLDOWN_BLOCKS = 50; // one header found once
+
+class HeaderFinder {
+  private readonly ring = new Float32Array(FIND_SIZE);
+  private ringPos = 0;
+  private readonly hann = new Float32Array(FIND_SIZE);
+  private readonly re = new Float32Array(FIND_SIZE);
+  private readonly im = new Float32Array(FIND_SIZE);
+  private readonly power: Float32Array;
+  private readonly lowBin: number;
+  private readonly highBin: number;
+  private readonly peaks: number[] = []; // Hz per block, NaN: no clear peak
+  private cooldown = 0;
+
+  constructor(private readonly sampleRate: number) {
+    for (let i = 0; i < FIND_SIZE; i++) this.hann[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / FIND_SIZE);
+    // The VIS bits 1100 Hz up to the leader 1900 Hz, FIND_OFFSET_HZ off.
+    this.lowBin = Math.floor(((1100 - FIND_OFFSET_HZ - 100) * FIND_SIZE) / sampleRate);
+    this.highBin = Math.ceil(((1900 + FIND_OFFSET_HZ + 100) * FIND_SIZE) / sampleRate);
+    this.power = new Float32Array(this.highBin - this.lowBin + 1);
+  }
+
+  // A block of audio; the leader tone's frequency when a header just showed.
+  push(block: Float32Array): number | null {
+    for (const v of block) {
+      this.ring[this.ringPos] = v;
+      this.ringPos = (this.ringPos + 1) % FIND_SIZE;
+    }
+    this.peaks.push(this.peak());
+    if (this.peaks.length > FIND_LEADER_BLOCKS + FIND_VIS_BLOCKS) this.peaks.shift();
+    if (this.cooldown > 0) {
+      this.cooldown--;
+      return null;
+    }
+    const leader = this.leader();
+    if (leader !== null) this.cooldown = FIND_COOLDOWN_BLOCKS;
+    return leader;
+  }
+
+  private peak(): number {
+    for (let i = 0; i < FIND_SIZE; i++) {
+      this.re[i] = this.ring[(this.ringPos + i) % FIND_SIZE] * this.hann[i];
+      this.im[i] = 0;
+    }
+    fft(this.re, this.im);
+    let best = this.lowBin;
+    for (let k = this.lowBin; k <= this.highBin; k++) {
+      const p = this.re[k] * this.re[k] + this.im[k] * this.im[k];
+      this.power[k - this.lowBin] = p;
+      if (p > this.power[best - this.lowBin]) best = k;
+    }
+    const top = this.power[best - this.lowBin];
+    const median = Float32Array.from(this.power).sort()[this.power.length >> 1];
+    if (!(top > FIND_PEAK_OVER_MEDIAN * median) || best <= this.lowBin || best >= this.highBin) return NaN;
+    // Parabolic interpolation over the log power of the neighbours.
+    const a = Math.log(this.power[best - 1 - this.lowBin] + 1e-20);
+    const b = Math.log(top + 1e-20);
+    const c = Math.log(this.power[best + 1 - this.lowBin] + 1e-20);
+    const den = a - 2 * b + c;
+    const delta = den === 0 ? 0 : (0.5 * (a - c)) / den;
+    return ((best + delta) * this.sampleRate) / FIND_SIZE;
+  }
+
+  // The leader tone's frequency when the blocks kept are a leader tone
+  // followed by VIS bits.
+  private leader(): number | null {
+    const peaks = this.peaks;
+    if (peaks.length < FIND_LEADER_BLOCKS + FIND_VIS_BLOCKS) return null;
+    const leader = peaks.slice(0, FIND_LEADER_BLOCKS).filter((hz) => !Number.isNaN(hz));
+    if (leader.length < FIND_LEADER_MIN) return null;
+    const median = [...leader].sort((x, y) => x - y)[leader.length >> 1];
+    const steady = leader.filter((hz) => Math.abs(hz - median) <= FIND_LEADER_HZ);
+    if (steady.length < FIND_LEADER_MIN) return null;
+    const hz = steady.reduce((x, y) => x + y, 0) / steady.length;
+    if (Math.abs(hz - 1900) > FIND_OFFSET_HZ) return null;
+    const bits = peaks.slice(FIND_LEADER_BLOCKS).filter((p) => p >= hz - 850 && p <= hz - 550);
+    return bits.length >= FIND_VIS_MIN ? hz : null;
+  }
+}
+
 // ---- Decoder
 
 export interface SstvPicture {
@@ -737,6 +839,10 @@ interface PulseHistory {
 }
 
 const BLOCK = 960; // samples demodulated at once (20 ms at 48 kHz)
+// Audio kept to decode a header found by HeaderFinder once more, moved.
+const REPLAY_S = 1.6;
+// How long a move waits for its picture to start.
+const SHIFT_HOLD_S = 1;
 
 export class SstvDecoder {
   // A picture begins; its lines follow; it is complete (or replaced).
@@ -745,7 +851,14 @@ export class SstvDecoder {
   onLines: (first: number, rows: number, width: number, rgba: Uint8ClampedArray) => void = () => {};
   onEnd: () => void = () => {};
 
-  private readonly demodulator: Demodulator;
+  private demodulator: Demodulator;
+  private readonly finder: HeaderFinder;
+  private readonly replay: Float32Array;
+  private replayPos = 0;
+  private replayFilled = 0;
+  private shiftHz = 0; // how far the demodulator is moved
+  private shiftHoldUntil = 0; // in samples of `clock`
+  private clock = 0; // samples taken
   private readonly pulseFilter: SimpleMovingAverage;
   private readonly pulseFilterDelay: number;
   private readonly pixelBuffer = new PixelBuffer();
@@ -783,6 +896,8 @@ export class SstvDecoder {
 
   constructor(readonly sampleRate: number) {
     this.demodulator = new Demodulator(sampleRate);
+    this.finder = new HeaderFinder(sampleRate);
+    this.replay = new Float32Array(Math.round(REPLAY_S * sampleRate));
     const pulseFilterSamples = Math.round(0.0025 * sampleRate) | 1;
     this.pulseFilterDelay = (pulseFilterSamples - 1) / 2;
     this.pulseFilter = new SimpleMovingAverage(pulseFilterSamples);
@@ -826,7 +941,67 @@ export class SstvDecoder {
 
   // Audio at `sampleRate`, any length.
   push(samples: Float32Array): void {
-    for (let from = 0; from < samples.length; from += BLOCK) this.process(samples.subarray(from, Math.min(samples.length, from + BLOCK)));
+    for (let from = 0; from < samples.length; from += BLOCK) {
+      const block = samples.subarray(from, Math.min(samples.length, from + BLOCK));
+      this.keep(block);
+      this.process(block);
+      this.follow(this.finder.push(block));
+    }
+  }
+
+  private keep(block: Float32Array): void {
+    this.clock += block.length;
+    for (const v of block) {
+      this.replay[this.replayPos] = v;
+      this.replayPos = (this.replayPos + 1) % this.replay.length;
+    }
+    this.replayFilled = Math.min(this.replay.length, this.replayFilled + block.length);
+  }
+
+  // A header found off (leader tone at `leaderHz`): with no picture under way
+  // the demodulator moves there and the audio kept is decoded once more; a
+  // move with no picture to go with goes back.
+  private follow(leaderHz: number | null): void {
+    const idle = this.picture === null || this.missedLines >= LOST_LINES;
+    if (leaderHz !== null && idle) {
+      const offset = leaderHz - 1900;
+      const move = Math.abs(offset) < FIND_MIN_HZ ? 0 : Math.round(offset);
+      if (Math.abs(offset - this.shiftHz) >= FIND_MIN_HZ) {
+        this.moveTo(move);
+        this.decodeAgain();
+        return;
+      }
+    }
+    if (this.shiftHz !== 0 && idle && this.clock > this.shiftHoldUntil) this.moveTo(0);
+  }
+
+  private moveTo(shiftHz: number): void {
+    this.shiftHz = shiftHz;
+    this.shiftHoldUntil = this.clock + SHIFT_HOLD_S * this.sampleRate;
+    this.demodulator = new Demodulator(this.sampleRate, shiftHz);
+  }
+
+  // The audio kept, from a clean start (a lost picture ends).
+  private decodeAgain(): void {
+    if (this.picture !== null) {
+      this.picture = null;
+      this.onEnd();
+    }
+    this.currentSample = 0;
+    this.leaderBreakIndex = 0;
+    this.headerBreakIndex = 0;
+    this.lastSyncPulseIndex = 0;
+    this.missedLines = LOST_LINES;
+    for (const history of [this.history5ms, this.history9ms, this.history20ms]) {
+      history.pulses.fill(0);
+      history.lines.fill(0);
+      history.offsets.fill(0);
+    }
+    const length = this.replay.length;
+    const start = (this.replayPos - this.replayFilled + length) % length;
+    const audio = new Float32Array(this.replayFilled);
+    for (let i = 0; i < audio.length; i++) audio[i] = this.replay[(start + i) % length];
+    for (let from = 0; from < audio.length; from += BLOCK) this.process(audio.subarray(from, Math.min(audio.length, from + BLOCK)));
   }
 
   // Ends the picture being drawn, if any (the operator's "clear", a retune).
@@ -896,7 +1071,8 @@ export class SstvDecoder {
     if (this.picture !== null) this.onEnd();
     this.picture = { mode, line: 0 };
     this.missedLines = 0;
-    const offsetHz = Math.round(frequencyOffset * ((WHITE_HZ - BLACK_HZ) / 2));
+    const offsetHz = Math.round(this.shiftHz + frequencyOffset * ((WHITE_HZ - BLACK_HZ) / 2));
+    this.shiftHoldUntil = this.clock + SHIFT_HOLD_S * this.sampleRate;
     this.onPicture({ mode: mode.name, width: mode.width, height: mode.height, vis, offsetHz });
   }
 

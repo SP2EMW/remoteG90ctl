@@ -44,6 +44,10 @@ section 11:
 
 ### Added
 
+- SSTV: a picture off by up to about 1 kHz is decoded without retuning: its
+  VIS header is found in the spectrum and the decoder moves to it; the tuning
+  hint shows how far to tune (before: up to 150 Hz). Off upwards, the radio's
+  filter may cut the white part of the picture (owner's request 2026-12-06).
 - SSTV window: a click on the waterfall or the scale tunes the radio so that
   the sync line (1200 Hz) falls on the clicked place, to 10 Hz whatever the
   tuning step; with FT8/FT4 reception running, the click still sets its TX
