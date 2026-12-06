@@ -2272,26 +2272,37 @@ function installLevelControls(view) {
 }
 const SPIKE_KEY = "remoteg90ctl.removeCentreLine";
 const COLOURS_KEY = "remoteg90ctl.waterfallColours";
-// The waterfall's five colours (owner's request 2026-12-06), on the account;
-// a change colours the new lines, "default" brings the first palette back.
-function installColourControl(view) {
-    const inputs = Array.from(document.querySelectorAll("#waterfall-colours input[type=color]"));
+// The waterfall's five colors (owner's requests 2026-12-06), on the account,
+// set in their own window opened from the Waterfall block; a change colors the
+// new lines, "default" brings the first palette back.
+function installColorControl(view) {
+    const box = el("colors");
+    const inputs = Array.from(box.querySelectorAll("#colors-pickers input[type=color]"));
+    const preview = el("colors-preview");
     const show = (colours) => {
         inputs.forEach((input, i) => (input.value = colours[i]));
         view.palette = buildPalette(colours);
+        const ctx = preview.getContext("2d");
+        if (ctx === null)
+            return;
+        const row = new ImageData(256, 1);
+        for (let i = 0; i < 256; i++) {
+            row.data.set(view.palette.subarray(i * 3, i * 3 + 3), i * 4);
+            row.data[i * 4 + 3] = 255;
+        }
+        ctx.putImageData(row, 0, 0);
     };
     show(parseColours(loadSetting(COLOURS_KEY)));
-    const changed = () => {
-        const colours = parseColours(coloursText(inputs.map((input) => input.value)));
+    const save = (colours) => {
         show(colours);
         saveSetting(COLOURS_KEY, coloursText(colours));
     };
-    for (const input of inputs)
-        input.addEventListener("input", changed);
-    el("waterfall-colours-default").addEventListener("click", () => {
-        show(DEFAULT_COLOURS);
-        saveSetting(COLOURS_KEY, coloursText(DEFAULT_COLOURS));
-    });
+    for (const input of inputs) {
+        input.addEventListener("input", () => save(parseColours(coloursText(inputs.map((i) => i.value)))));
+    }
+    el("colors-default").addEventListener("click", () => save(DEFAULT_COLOURS));
+    el("colors-open").addEventListener("click", () => (box.hidden = !box.hidden));
+    el("colors-close").addEventListener("click", () => (box.hidden = true));
 }
 // "DC fix" (was "remove artefacts"): switching it on starts learning the centre line anew, so
 // the remover adapts to the conditions of that moment. Remembered per browser.
@@ -4908,7 +4919,7 @@ async function main() {
     const stationLog = new StationLog(connection, radio, account.callsign);
     installLevelControls(view);
     installSpikeControl(view);
-    installColourControl(view);
+    installColorControl(view);
     const listening = installAudioControls(connection, radio);
     installTxControls(connection);
     // After the transmit controls: it chains their connection handlers.
@@ -4939,7 +4950,7 @@ async function main() {
     // take it to a station from before the pause).
     installShortcuts(radio, digital, new Seeker(radio, view, () => digital.receiving || paused()));
     // Movable, resizable windows; place and size kept in this browser.
-    for (const id of ["logbook", "ft8", "rtty", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about"]) {
+    for (const id of ["logbook", "ft8", "rtty", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about", "colors"]) {
         const key = `${SETTINGS_PREFIX}window.${id}`;
         makeFloating(el(id), el(`${id}-title`), () => loadLayout(key), (text) => saveLayout(key, text));
     }

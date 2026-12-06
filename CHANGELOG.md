@@ -17,11 +17,12 @@ section 11:
 
 ### Added
 
-- Waterfall: your own colours (owner's request 2026-12-06). "colours" in the
-  Waterfall block holds five colours, from the weakest signal to the
-  strongest, with smooth steps between them; a change colours the new lines,
+- Waterfall: your own colors (owner's requests 2026-12-06). The "colors"
+  button in the Waterfall block opens the "Waterfall colors" window: five
+  colors, from the weakest signal to the strongest, with smooth steps between
+  them and the palette shown under them; a change colors the new lines,
   "default" brings the default back. Kept on the account. The default is the
-  former palette in five colours, so the noise floor looks a little lighter.
+  former palette in five colors, so the noise floor looks a little lighter.
 
 ## [0.11.0rc1] — 2026-12-06
 
