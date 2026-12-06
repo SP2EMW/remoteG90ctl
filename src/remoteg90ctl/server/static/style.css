@@ -235,7 +235,6 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #sstv-state { color: #8fa3bb; font: 12px monospace; white-space: pre; }
 #sstv-view { position: relative; flex: 1; min-height: 0; display: flex; justify-content: center; align-items: center; background: #000; }
 #sstv-picture { width: 100%; height: 100%; object-fit: contain; }
-#sstv-mode { position: absolute; left: 6px; top: 6px; padding: 0.15em 0.5em; background: #000b; color: #fff; font-weight: bold; font-size: 1.15em; border-radius: 3px; pointer-events: none; }
 #sstv-list { display: flex; gap: 4px; overflow-x: auto; padding-top: 0.4em; min-height: 52px; }
 #sstv-list canvas { height: 48px; width: auto; flex: none; cursor: pointer; border: 1px solid #2c3a50; }
 #sstv-list canvas.sstv-shown { border-color: #7dff9a; }

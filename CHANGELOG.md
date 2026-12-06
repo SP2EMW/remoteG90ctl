@@ -62,10 +62,6 @@ section 11:
   Martin 1, Scottie 1 and Robot 36, our own encoder, checked by the page's
   decoder in the tests. `POST /api/sstv/picture` takes the picture, and
   `sstv_start` sends it within the page's lease (docs/server-protocol.md).
-- SSTV: the mode of the picture shown (e.g. "Martin M1", with "(joined late)"
-  when it began without its VIS header) is on the picture itself, in its top
-  left corner (owner's request 2026-12-03); before, it was only in the status
-  line.
 - System log: when a page's connection ends, the server writes why
   (`page_closed`): `client_closed` (the page closed it, with its close code),
   `no_pong` (no answer to the server's ping within 10 s: a frozen page or a
