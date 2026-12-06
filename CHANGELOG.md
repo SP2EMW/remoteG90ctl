@@ -15,6 +15,12 @@ section 11:
 
 ## [Unreleased]
 
+### Fixed
+
+- Receive audio: the notches work in U-D/L-D again (owner's decision, D49):
+  with the DE-19 those modes carry voice. The automatic notch is held off
+  only while FT8/FT4, RTTY or SSTV decodes; in CW and CW-R it stays off.
+
 ### Added
 
 - Waterfall: your own colors (owner's requests 2026-12-06). The "colors"

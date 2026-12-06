@@ -99,6 +99,9 @@ export class RxAudio {
         // And for SSTV pictures (D60).
         this.onSstvPcm = null;
         this.onClock = () => { };
+        // RTTY and SSTV decoding hold the automatic notch off as FT8/FT4 does (AGENTS.md
+        // stage 8: it would take out the signals); each window by its own name.
+        this.anfHeld = new Set();
     }
     // The FT8/FT4 receiver's tap on the audio: whatever it does, playback goes on
     // (a fault there once silenced the listening for good).
@@ -191,6 +194,13 @@ export class RxAudio {
         this.digital = on;
         this.apply();
     }
+    holdAnfOff(who, on) {
+        if (on)
+            this.anfHeld.add(who);
+        else
+            this.anfHeld.delete(who);
+        this.apply();
+    }
     // Added by the processing (not the playback buffer), in ms.
     get dspLatencyMs() {
         return (rxDspLatency(this.dsp) / SAMPLE_RATE) * 1000;
@@ -208,7 +218,7 @@ export class RxAudio {
             this.notchFilter.Q.setValueAtTime(NOTCH_Q, time);
         }
         this.eqNodes.forEach((f, i) => f.gain.setValueAtTime(this.eqGains[i] ?? 0, time));
-        this.dspNode?.port.postMessage({ ...this.dsp, anf: this.dsp.anf && !this.digital });
+        this.dspNode?.port.postMessage({ ...this.dsp, anf: this.dsp.anf && !this.digital && this.anfHeld.size === 0 });
     }
     // Calls back with each block of what is heard (48 kHz), after the
     // processing and before the volume, until stopRecording() or stop().

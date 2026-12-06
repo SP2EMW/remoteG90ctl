@@ -415,7 +415,9 @@ Two noise reductions written for this project, without extra libraries: an
 one (minimum-statistics noise estimate, Wiener-type gain, one frame ≈ 21 ms of
 latency). The receive band-pass follows the passband sliders on the waterfall.
 Manual notches are set by clicking the audio spectrum; the automatic notch is
-switched off in CW and CW-R. The transmit equaliser has 6 bands (100–3200 Hz).
+switched off in CW and CW-R. Both notches work in U-D/L-D: at this station
+those modes carry voice through the DE-19 (owner's decision); the automatic
+notch is held off only while FT8/FT4, RTTY or SSTV decodes. The transmit equaliser has 6 bands (100–3200 Hz).
 RNNoise was rejected for now (good for speech, harmful to CW and weak signals).
 
 ## D50. One station log per account

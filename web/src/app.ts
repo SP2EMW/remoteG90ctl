@@ -3187,17 +3187,16 @@ function installRxDsp(audio: RxAudio, radio: Radio): void {
   stored.eq = rxEq(stored.eq);
   let band: [number, number] | null = null;
   let cw = false;
-  let data = false; // U-D/L-D: no notch at all (owner's decision 2026-11-29)
   // Set below: one drawing of the spectrum (band, notch) while not listening.
   let redrawRx = (): void => {};
   const apply = (): void => {
     redrawRx();
     anf.checked = stored.anf;
-    anf.disabled = cw || data;
+    anf.disabled = cw;
     nr.value = stored.nr;
     level.value = String(Math.round(stored.level * 100));
     level.disabled = stored.nr === "off";
-    notchText.textContent = data ? "notch: off in U-D/L-D" : stored.notch === null ? "notch: right-click the spectrum" : `notch ${stored.notch} Hz`;
+    notchText.textContent = stored.notch === null ? "notch: right-click the spectrum" : `notch ${stored.notch} Hz`;
     notchClear.hidden = stored.notch === null;
     // The automatic notch would remove the CW signal itself (AGENTS.md stage 8).
     audio.setDsp({ anf: stored.anf && !cw, nr: stored.nr, level: stored.level });
@@ -3209,18 +3208,12 @@ function installRxDsp(audio: RxAudio, radio: Radio): void {
   radio.onPassband = (passband, mode) => {
     band = audioBand(passband);
     cw = mode === "CW" || mode === "CW-R";
-    data = mode === "U-D" || mode === "L-D";
-    // In the data modes (FT8, FT4, RTTY, SSTV) both notches go and stay off:
-    // the setting is cleared, not kept for later (owner's decision 2026-11-29).
-    if (data) {
-      stored.anf = false;
-      stored.notch = null;
-    }
+    // U-D/L-D keeps both notches: at this station they carry voice through
+    // the DE-19 (owner's decision, decisions.md D49). The automatic one is held off
+    // while FT8/FT4, RTTY or SSTV decodes instead (RxAudio.holdAnfOff).
     anf.title = cw
       ? "Automatic notch: off in CW (it would remove the signal)"
-      : data
-        ? "Automatic notch: off in U-D/L-D (it would remove the signals)"
-        : "Automatic notch: removes steady tones (carriers, heterodynes)";
+      : "Automatic notch: removes steady tones (carriers, heterodynes); held off while FT8/FT4, RTTY or SSTV decodes";
     apply();
   };
   radio.refreshPassband();
@@ -3255,7 +3248,6 @@ function installRxDsp(audio: RxAudio, radio: Radio): void {
   canvas.addEventListener("click", (e) => radio.setAudioEdge(e.shiftKey ? "high" : "low", audioHz(e)));
   canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    if (data) return;
     stored.notch = Math.round(audioHz(e) / 10) * 10;
     apply();
   });
@@ -5454,6 +5446,7 @@ class RttyReceiver {
     if (this.running || this.box.hidden) return;
     this.decoder.reset();
     this.listening.audio.onRttyPcm = (_seq, samples) => this.decoder.push(samples);
+    this.listening.audio.holdAnfOff("rtty", true);
     this.running = true;
     this.openButton.classList.add("active");
     this.check();
@@ -5465,7 +5458,10 @@ class RttyReceiver {
     this.radio.leaveFixedMode("rtty");
     if (this.lease !== null || this.starting) this.stopTx("");
     if (!this.running) return;
-    if (this.listening !== null) this.listening.audio.onRttyPcm = null;
+    if (this.listening !== null) {
+      this.listening.audio.onRttyPcm = null;
+      this.listening.audio.holdAnfOff("rtty", false);
+    }
     this.running = false;
     this.openButton.classList.remove("active");
     window.clearInterval(this.timer);
@@ -6135,6 +6131,7 @@ class SstvWindow {
       // Not our own picture going out (D66).
       if (this.lease === null) worker.postMessage({ kind: "audio", samples }, [samples.buffer]);
     };
+    this.listening.audio.holdAnfOff("sstv", true);
     this.openButton.classList.add("active");
     this.showState();
   }
@@ -6145,7 +6142,10 @@ class SstvWindow {
     this.view.setMarks([]);
     this.radio.leaveFixedMode("sstv");
     if (this.worker === null) return;
-    if (this.listening !== null) this.listening.audio.onSstvPcm = null;
+    if (this.listening !== null) {
+      this.listening.audio.onSstvPcm = null;
+      this.listening.audio.holdAnfOff("sstv", false);
+    }
     this.worker.terminate();
     this.worker = null;
     if (this.current !== null) this.finish();
