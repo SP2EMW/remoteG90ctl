@@ -15,6 +15,13 @@ section 11:
 
 ## [Unreleased]
 
+### Safety
+
+- SSTV transmission (decisions.md D66), on the server: a picture goes out only
+  within the page's lease and through the limiter; the server refuses it when
+  the radio is set above 15 W, and before 2 minutes plus the last picture's
+  length have passed since its end. The guard's limits are unchanged.
+
 ### Changed
 
 - SSTV: a picture whose sync pulses are gone for 8 lines (the signal faded or
@@ -32,6 +39,10 @@ section 11:
 
 ### Added
 
+- SSTV transmission on the server (decisions.md D66; the page follows):
+  Martin 1, Scottie 1 and Robot 36, our own encoder, checked by the page's
+  decoder in the tests. `POST /api/sstv/picture` takes the picture, and
+  `sstv_start` sends it within the page's lease (docs/server-protocol.md).
 - SSTV: the mode of the picture shown (e.g. "Martin M1", with "(joined late)"
   when it began without its VIS header) is on the picture itself, in its top
   left corner (owner's request 2026-12-03); before, it was only in the status
