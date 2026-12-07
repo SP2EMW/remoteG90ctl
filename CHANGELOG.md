@@ -17,6 +17,9 @@ section 11:
 
 ### Changed
 
+- Radio block: a list of units beside the frequency field: the frequency is
+  typed and shown in MHz, kHz or Hz (owner's request 2026-12-07; kept on the
+  account, MHz by default).
 - FT8 band scan: the periods decoded on each band are chosen in the scan's
   dialog, 1 to 4 ("periods on a band"; four as before by default, kept on
   the account). Fewer periods make a quicker scan that hears fewer stations.
@@ -24,6 +27,11 @@ section 11:
   seconds (100 ms in about 13 s): one sample in 128 is skipped from 20 ms
   above the target, not only above twice the target as before. The delay
   after a spell of jitter comes down by itself.
+
+### Removed
+
+- Radio block: the "fine" tuning slider (owner's request 2026-12-07). Fine
+  steps stay on the arrow keys, the waterfall and the frequency field.
 
 ### Fixed
 
