@@ -31,6 +31,20 @@ section 11:
 
 ### Added
 
+- Propagation window: the **NCDXF beacon scan** ("Scan beacons"; decisions.md
+  D64 point 10, owner's decisions 2026-12-07). On each beacon band chosen
+  (14.100, 18.110, 21.150, 24.930, 28.200 MHz) the radio listens 1 kHz below
+  the beacon in U-D, with PRE and ATT off, for one 3-minute cycle (all 18
+  beacons). In each 10-second slot the beacon's one-second dashes (100, 10,
+  1, 0.1 W) are found in the receive audio and its callsign is read by the CW
+  decoder. On the map each beacon gets a circle for each band scanned, in
+  the band's color: filled when heard with the callsign read, a ring when
+  heard without it, a grey dot when not heard; the larger, the weaker the
+  dash still heard; the bubble gives the power, the level above the noise
+  and the time. Results stay for 3 hours. Nothing is transmitted; the scan
+  is started only by its button, and is stopped, with the radio put back as
+  it was, as the FT8 band scan is (PTT, a call, a tuning, another decoding
+  window, a setting changed after a question, a closed page).
 - Waterfall: your own colors (owner's requests 2026-12-06). The "colors"
   button in the Waterfall block opens the "Waterfall colors" window: five
   colors, from the weakest signal to the strongest, with smooth steps between

@@ -302,6 +302,10 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #prop-bands .band-poor { color: #ff6b6b; font-weight: bold; }
 #prop-bands .band-estimate { font-weight: normal; opacity: 0.65; }
 .band-estimate-row th { color: #6b7a90; }
+#beacon-controls { display: flex; flex-wrap: wrap; gap: 0.3em 0.8em; align-items: center; margin-bottom: 0.4em; }
+#beacon-start.active { background: #8a5a1a; color: #fff; }
+#beacon-state { color: #8fa3bb; font-size: 12px; }
+#beacon-bands { display: flex; flex-wrap: wrap; gap: 0.3em 0.9em; margin: 0.5em 0 0.8em; }
 #scan-controls { display: flex; flex-wrap: wrap; gap: 0.3em 0.8em; align-items: center; margin-bottom: 0.4em; }
 #scan-start.active { background: #8a5a1a; color: #fff; }
 #scan-state { color: #8fa3bb; font-size: 12px; }
