@@ -258,7 +258,7 @@
     </div>
     <div id="propagation-warnings" role="status" title="From the newest WCY report: the expected K, the solar activity and aurora"></div>
     <div id="scan-controls">
-      <button id="scan-start" type="button" title="FT8 band scan: on each band chosen, the FT8 calling frequency in U-D with the attenuator on, four full 15 s periods decoded; the stations heard go on the map (by band). Afterwards the radio goes back to the frequency, mode and PRE/ATT from before">Scan FT8 bands</button>
+      <button id="scan-start" type="button" title="FT8 band scan: on each band chosen, the FT8 calling frequency in U-D with the attenuator on, one to four full 15 s periods decoded (chosen in the dialog); the stations heard go on the map (by band). Afterwards the radio goes back to the frequency, mode and PRE/ATT from before">Scan FT8 bands</button>
       <span id="scan-state" role="status"></span>
       <span id="scan-legend"></span>
     </div>
@@ -277,8 +277,9 @@
   </aside>
   <dialog id="scan-dialog" aria-label="FT8 band scan">
     <h2>FT8 band scan</h2>
-    <p>Bands to scan (about one minute each). The radio is tuned and set to U-D with the attenuator on; afterwards it goes back as it was.</p>
+    <p>Bands to scan. The radio is tuned and set to U-D with the attenuator on; afterwards it goes back as it was.</p>
     <div id="scan-bands"></div>
+    <p><label title="How many full 15-second FT8 periods are decoded on each band: 1 to 4. Four take about a minute a band and hear more stations; one is the quickest">periods on a band <input id="scan-periods" class="num" type="number" min="1" max="4" step="1" value="4" enterkeyhint="done"></label> (15 s each)</p>
     <div class="dialog-buttons">
       <button type="button" id="scan-cancel">Cancel</button>
       <button type="button" id="scan-go">Start</button>

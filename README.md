@@ -110,7 +110,7 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   a grey-line map with the UTC time, and a table of the bands: spots by
   spotters on your continent, what the last FT8 band scan heard, and a rough
   estimate. The **FT8 band scan** (started only from this window) listens for
-  four FT8 periods on each band with the attenuator on, puts the stations
+  one to four FT8 periods (your choice) on each band with the attenuator on, puts the stations
   heard on the map, and then puts the radio back as it was. The **NCDXF
   beacon scan** (also started only from this window) listens for one 3-minute
   cycle on each beacon band chosen (14.100, 18.110, 21.150, 24.930,

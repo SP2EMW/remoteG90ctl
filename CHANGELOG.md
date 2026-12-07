@@ -17,6 +17,9 @@ section 11:
 
 ### Changed
 
+- FT8 band scan: the periods decoded on each band are chosen in the scan's
+  dialog, 1 to 4 ("periods on a band"; four as before by default, kept on
+  the account). Fewer periods make a quicker scan that hears fewer stations.
 - Receive audio: what is left in the buffer above its target leaves it in
   seconds (100 ms in about 13 s): one sample in 128 is skipped from 20 ms
   above the target, not only above twice the target as before. The delay
