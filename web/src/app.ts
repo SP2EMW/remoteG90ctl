@@ -7812,10 +7812,53 @@ class PropagationWindow {
         return tr;
       }),
     );
+    this.showBeaconList();
     if (!this.box.hidden) {
       this.drawMap();
       this.showBands();
     }
+  }
+
+  // The whole result of the last beacon scan under the map (owner's request
+  // 2026-12-07): a row for each beacon, a column for each band scanned.
+  private showBeaconList(): void {
+    const bands = this.beacons.bands.filter((band) => [...this.beacons.heard.values()].some((h) => h.band === band));
+    el<HTMLElement>("beacon-list-title").hidden = bands.length === 0;
+    const cell = (tag: "td" | "th", text: string): HTMLTableCellElement => {
+      const td = document.createElement(tag);
+      td.textContent = text;
+      return td;
+    };
+    const head = document.createElement("tr");
+    if (bands.length > 0) head.append(cell("th", "beacon"), cell("th", "place"), cell("th", "km"), ...bands.map((band) => cell("th", band)));
+    el<HTMLElement>("beacon-list-head").replaceChildren(head);
+    el<HTMLElement>("beacon-list").replaceChildren(
+      ...(bands.length === 0 ? [] : BEACONS).map((beacon, index) => {
+        const tr = document.createElement("tr");
+        const at = locatorCentre(beacon.grid);
+        const km = at === null || this.home === null ? "" : String(Math.round(distanceKm(this.home, at)));
+        tr.append(cell("td", beacon.call), cell("td", beacon.place), cell("td", km));
+        for (const band of bands) {
+          const h = this.beacons.heard.get(`${band} ${index}`);
+          const td = cell("td", "");
+          if (h !== undefined) {
+            const time = `${new Date(h.at).toISOString().slice(11, 16)} UTC`;
+            if (h.dashes === 0) {
+              td.textContent = "—";
+              td.className = "not-heard";
+              td.title = `${band} ${beacon.call}: not heard, ${time}`;
+            } else {
+              const levels = h.dashDb ?? [h.snrDb ?? 0];
+              td.textContent = levels.map((db) => signedDb(db)).join(" ") + (h.confirmed ? "" : " ?");
+              td.style.color = BAND_COLOURS[band] ?? "";
+              td.title = `${band} ${beacon.call}: heard down to ${weakestWatts(h.dashes)} (${dashLevels(h.dashDb) || `${signedDb(h.snrDb ?? 0)} dB`}), callsign ${h.confirmed ? "read" : "not read"}, ${time}`;
+            }
+          }
+          tr.append(td);
+        }
+        return tr;
+      }),
+    );
   }
 
   // Band conditions (owner's request 2026-11-27): spots heard by spotters on
