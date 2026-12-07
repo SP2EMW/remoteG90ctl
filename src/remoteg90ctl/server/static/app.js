@@ -4683,7 +4683,11 @@ class DigitalReceiver {
     }
     showNext() {
         const message = this.txEnabled ? (this.sequencer?.message() ?? null) : null;
-        this.next.textContent = message === null ? "" : `next: ${message}`;
+        // The cycles this transmission goes out in: the list beside it is the
+        // choice for a CQ only; an answer takes the cycles opposite to the station
+        // (owner's request 2026-12-07).
+        const cycles = this.sequencer?.parity === 1 ? "2nd" : "1st";
+        this.next.textContent = message === null ? "" : `TX in ${cycles}, next: ${message}`;
         this.showCq();
     }
     // The CQ button stays lit while CQ is being called (owner's request
