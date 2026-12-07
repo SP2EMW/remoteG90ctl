@@ -526,7 +526,7 @@ class Waterfall {
 
   private row: ImageData | null = null;
   // The operator's colours (waterfall-colours.ts); new lines take them.
-  palette = buildPalette(DEFAULT_COLOURS);
+  palette = buildPalette(null);
 
   private rowPixels(line: Line, width: number): ImageData {
     // One row reused: putImageData copies it at once.
@@ -2430,13 +2430,14 @@ const COLOURS_KEY = "remoteg90ctl.waterfallColours";
 
 // The waterfall's five colors (owner's requests 2026-12-06), on the account,
 // set in their own window opened from the Waterfall block; a change colors the
-// new lines, "default" brings the first palette back.
+// new lines, "default" brings back the palette the waterfall always had.
 function installColorControl(view: Waterfall): void {
   const box = el<HTMLElement>("colors");
   const inputs = Array.from(box.querySelectorAll<HTMLInputElement>("#colors-pickers input[type=color]"));
   const preview = el<HTMLCanvasElement>("colors-preview");
-  const show = (colours: readonly string[]): void => {
-    inputs.forEach((input, i) => (input.value = colours[i]));
+  // null: the default palette; the fields then show the colours nearest to it.
+  const show = (colours: readonly string[] | null): void => {
+    inputs.forEach((input, i) => (input.value = (colours ?? DEFAULT_COLOURS)[i]));
     view.palette = buildPalette(colours);
     const ctx = preview.getContext("2d");
     if (ctx === null) return;
@@ -2448,14 +2449,15 @@ function installColorControl(view: Waterfall): void {
     ctx.putImageData(row, 0, 0);
   };
   show(parseColours(loadSetting(COLOURS_KEY)));
-  const save = (colours: readonly string[]): void => {
+  const save = (colours: readonly string[] | null): void => {
     show(colours);
     saveSetting(COLOURS_KEY, coloursText(colours));
   };
+  // A changed field: the five fields become the operator's own colours.
   for (const input of inputs) {
     input.addEventListener("input", () => save(parseColours(coloursText(inputs.map((i) => i.value)))));
   }
-  el<HTMLButtonElement>("colors-default").addEventListener("click", () => save(DEFAULT_COLOURS));
+  el<HTMLButtonElement>("colors-default").addEventListener("click", () => save(null));
   el<HTMLButtonElement>("colors-open").addEventListener("click", () => (box.hidden = !box.hidden));
   el<HTMLButtonElement>("colors-close").addEventListener("click", () => (box.hidden = true));
 }

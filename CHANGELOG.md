@@ -25,7 +25,6 @@ section 11:
   wrapping above the RTTY text (or the window resized) made the field
   shorter, and it stopped following for good; now only scrolling back stops
   it, and scrolling to the end starts it again.
-
 - Receive audio: the notches work in U-D/L-D again (owner's decision, D49):
   with the DE-19 those modes carry voice. The automatic notch is held off
   only while FT8/FT4, RTTY or SSTV decodes; in CW and CW-R it stays off.
@@ -36,8 +35,10 @@ section 11:
   button in the Waterfall block opens the "Waterfall colors" window: five
   colors, from the weakest signal to the strongest, with smooth steps between
   them and the palette shown under them; a change colors the new lines,
-  "default" brings the default back. Kept on the account. The default is the
-  former palette in five colors, so the noise floor looks a little lighter.
+  "default" brings the default back. Kept on the account. The default is
+  exactly the palette the waterfall had before (six colors at uneven places,
+  dark where the noise lies); the fields then show the five colors nearest
+  to it.
 
 ## [0.11.0rc1] — 2026-12-06
 
