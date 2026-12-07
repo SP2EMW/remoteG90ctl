@@ -197,6 +197,67 @@ export function destination(lat: number, lon: number, bearing: number, km: numbe
   return { lat: p2 / DEG, lon: normalizeLon(l2 / DEG) };
 }
 
+// ---- The presumed range on the map (owner's request 2026-12-07)
+
+// The bearing in degrees (0 north, 90 east) from `a` to `b` along the great circle.
+export function bearingDeg(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const p1 = a.lat * DEG;
+  const p2 = b.lat * DEG;
+  const dl = (b.lon - a.lon) * DEG;
+  const y = Math.sin(dl) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  return (Math.atan2(y, x) / DEG + 360) % 360;
+}
+
+export const REACH_SECTORS = 24; // of 15 degrees each
+const REACH_MAX_KM = 19000; // short of the antipode, where a sector has no shape
+const REACH_ARC_STEP_DEG = 3;
+const REACH_SIDE_STEP_KM = 500;
+
+// How far each sector of directions around `home` was heard: the distance in
+// km to the farthest of `points` in it, 0 where none was heard. Not a
+// forecast: where no station is (an ocean), nothing can be heard.
+export function reachSectors(home: { lat: number; lon: number }, points: Iterable<{ lat: number; lon: number }>): number[] {
+  const reach = new Array<number>(REACH_SECTORS).fill(0);
+  const width = 360 / REACH_SECTORS;
+  for (const point of points) {
+    const km = distanceKm(home, point);
+    if (!(km > 0)) continue;
+    const sector = Math.floor(bearingDeg(home, point) / width) % REACH_SECTORS;
+    reach[sector] = Math.max(reach[sector], Math.min(km, REACH_MAX_KM));
+  }
+  return reach;
+}
+
+// The outline of each sector heard, as points along great circles: from
+// `home` out along the sector's first edge, round the arc at its distance,
+// and back along the other edge. Longitudes run on without a jump at 180
+// degrees (they may leave -180..180), for an unbroken drawing.
+export function reachOutlines(home: { lat: number; lon: number }, reach: readonly number[]): { lat: number; lon: number }[][] {
+  const width = 360 / reach.length;
+  const outlines: { lat: number; lon: number }[][] = [];
+  reach.forEach((km, sector) => {
+    if (!(km > 0)) return;
+    const from = sector * width;
+    const to = from + width;
+    const outline: { lat: number; lon: number }[] = [{ lat: home.lat, lon: home.lon }];
+    const add = (bearing: number, d: number): void => {
+      const point = destination(home.lat, home.lon, bearing, d);
+      const last = outline[outline.length - 1];
+      let lon = point.lon;
+      while (lon - last.lon > 180) lon -= 360;
+      while (lon - last.lon < -180) lon += 360;
+      outline.push({ lat: point.lat, lon });
+    };
+    for (let d = REACH_SIDE_STEP_KM; d < km; d += REACH_SIDE_STEP_KM) add(from, d);
+    for (let b = from; b < to; b += REACH_ARC_STEP_DEG) add(b, km);
+    add(to, km);
+    for (let d = Math.floor((km - 1) / REACH_SIDE_STEP_KM) * REACH_SIDE_STEP_KM; d > 0; d -= REACH_SIDE_STEP_KM) add(to, d);
+    outlines.push(outline);
+  });
+  return outlines;
+}
+
 export function daylight(home: { lat: number; lon: number }, ms: number): Daylight {
   // The average over eight directions, not the lightest one (owner's choice
   // 2026-11-29): with the lightest, a point 1500 km west kept a full day's MUF

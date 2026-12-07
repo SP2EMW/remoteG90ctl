@@ -289,6 +289,9 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #propagation-solar .solar-fair { color: #ffd166; font-weight: bold; }
 #propagation-solar .solar-poor { color: #ff6b6b; font-weight: bold; }
 #propagation-clock { color: #c8d3e0; font: 14px monospace; }
+#map-bands { display: flex; flex-wrap: wrap; gap: 0.2em 0.3em; margin-bottom: 0.3em; }
+#map-bands button { font-size: 11px; padding: 0.05em 0.5em; background: #101822; border: 1px solid #2c3a50; border-radius: 3px; cursor: pointer; color: #c8d3e0; }
+#map-bands button.active { background: #2c3a50; border-color: #8fa3bb; }
 /* The map keeps some height when the lists under it are long; the window then scrolls. */
 #propagation-view { flex: 1; min-height: 7em; }
 #propagation.floating { overflow-y: auto; }

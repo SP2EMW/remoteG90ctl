@@ -31,6 +31,13 @@ section 11:
 
 ### Added
 
+- Propagation window: the **presumed range** on the map (owner's request
+  2026-12-07). For each band scanned, a shaded field in the band's color: in
+  every 15-degree sector around your station, out to the farthest station
+  (FT8 band scan, with a locator) or beacon (beacon scan: the callsign read,
+  or two dashes) heard there in the last scans. Not a forecast: a sector
+  where nothing was heard stays empty. A switch right above the map shows
+  one band or all: its field, its stations and its beacons.
 - Propagation window: the **NCDXF beacon scan** ("Scan beacons"; decisions.md
   D64 point 10, owner's decisions 2026-12-07). On each beacon band chosen
   (14.100, 18.110, 21.150, 24.930, 28.200 MHz) the radio listens 1 kHz below

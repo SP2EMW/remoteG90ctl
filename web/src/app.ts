@@ -91,6 +91,8 @@ import {
   type Grade,
   keptScan,
   locatorCentre,
+  reachOutlines,
+  reachSectors,
   solarGrade,
   type SolarFigures,
   solarWarnings,
@@ -7627,6 +7629,9 @@ class PropagationWindow {
   private readonly beaconState = el<HTMLElement>("beacon-state");
   private readonly beaconDialog = el<HTMLDialogElement>("beacon-dialog");
   private readonly beaconBands = el<HTMLElement>("beacon-bands");
+  private readonly mapBands = el<HTMLElement>("map-bands");
+  // The band shown on the map (owner's request 2026-12-07); null: all.
+  private viewBand: string | null = null;
   private readonly bandTable = el<HTMLElement>("prop-bands");
   private bandsShownAt = 0;
   private estimateTimer: number | undefined;
@@ -7815,10 +7820,60 @@ class PropagationWindow {
       }),
     );
     this.showBeaconList();
+    this.showMapBands();
     if (!this.box.hidden) {
       this.drawMap();
       this.showBands();
     }
+  }
+
+  // What was heard on a band with a known place: the FT8 scan's stations that
+  // sent a locator, and the beacons heard for sure (the callsign read, or two
+  // dashes 10 dB apart: one dash alone could be another signal).
+  private heardPlaces(band: string): { lat: number; lon: number }[] {
+    const places: { lat: number; lon: number }[] = [];
+    for (const st of this.scan.stations.values()) {
+      const at = st.band !== band || st.grid === null ? null : locatorCentre(st.grid);
+      if (at !== null) places.push(at);
+    }
+    for (const h of this.beacons.heard.values()) {
+      const at = h.band !== band || !(h.confirmed || h.dashes >= 2) ? null : locatorCentre(BEACONS[h.beacon].grid);
+      if (at !== null) places.push(at);
+    }
+    return places;
+  }
+
+  // The bands either scan covered, in the order of the band table.
+  private scannedBands(): string[] {
+    const scanned = new Set([...this.scan.bands, ...[...this.beacons.heard.values()].map((h) => h.band)]);
+    return SPOT_BANDS.map(([name]) => name).filter((band) => scanned.has(band));
+  }
+
+  private shows(band: string): boolean {
+    return this.viewBand === null || this.viewBand === band;
+  }
+
+  // The switch right above the map: one band or all (owner's choice 2026-12-07).
+  private showMapBands(): void {
+    const bands = this.scannedBands();
+    if (this.viewBand !== null && !bands.includes(this.viewBand)) this.viewBand = null;
+    this.mapBands.hidden = bands.length === 0;
+    this.mapBands.replaceChildren(
+      ...[null, ...bands].map((band) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = band ?? "all";
+        if (band !== null) button.style.color = BAND_COLOURS[band] ?? "";
+        button.classList.toggle("active", this.viewBand === band);
+        button.addEventListener("click", () => {
+          this.viewBand = band;
+          this.showMapBands();
+          this.hideMapTip();
+          this.drawMap();
+        });
+        return button;
+      }),
+    );
   }
 
   // The whole result of the last beacon scan under the map (owner's request
@@ -8056,7 +8111,7 @@ class PropagationWindow {
     const reach = (e.pointerType === "mouse" ? 6 : 14) * point.perPx;
     const near: ScanStation[] = [];
     for (const st of this.scan.stations.values()) {
-      const at = st.grid === null ? null : locatorCentre(st.grid);
+      const at = st.grid === null || !this.shows(st.band) ? null : locatorCentre(st.grid);
       if (at === null) continue;
       const sx = ((at.lon + 180) / 360) * MAP_WIDTH;
       const sy = ((90 - at.lat) / 180) * MAP_HEIGHT;
@@ -8066,7 +8121,10 @@ class PropagationWindow {
     const beaconLines: string[] = [];
     BEACONS.forEach((beacon, index) => {
       const at = locatorCentre(beacon.grid);
-      const results = this.beacons.bands.map((band) => this.beacons.heard.get(`${band} ${index}`)).filter((h) => h !== undefined);
+      const results = this.beacons.bands
+        .filter((band) => this.shows(band))
+        .map((band) => this.beacons.heard.get(`${band} ${index}`))
+        .filter((h) => h !== undefined);
       if (at === null || results.length === 0) return;
       const sx = ((at.lon + 180) / 360) * MAP_WIDTH;
       const sy = ((90 - at.lat) / 180) * MAP_HEIGHT;
@@ -8170,9 +8228,31 @@ class PropagationWindow {
     ctx.beginPath();
     ctx.arc(x(sun.lon), y(sun.lat), 6, 0, 2 * Math.PI);
     ctx.fill();
+    // The presumed range (owner's request 2026-12-07): on each band shown, in
+    // every 15-degree sector around this station, out to the farthest station
+    // or beacon heard there by the last scans. Empty where nothing was heard.
+    const home = this.home;
+    if (home !== null) {
+      for (const band of this.scannedBands()) {
+        if (!this.shows(band)) continue;
+        const colour = BAND_COLOURS[band] ?? "#ffffff";
+        ctx.fillStyle = `${colour}38`;
+        ctx.strokeStyle = `${colour}90`;
+        for (const outline of reachOutlines(home, reachSectors(home, this.heardPlaces(band)))) {
+          // Drawn three times, a map's width apart: a field that crosses 180 degrees shows on both sides.
+          for (const shift of [-MAP_WIDTH, 0, MAP_WIDTH]) {
+            ctx.beginPath();
+            outline.forEach((p, i) => (i === 0 ? ctx.moveTo(x(p.lon) + shift, y(p.lat)) : ctx.lineTo(x(p.lon) + shift, y(p.lat))));
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+      }
+    }
     // Stations heard by the scan that sent a locator, by band.
     for (const st of this.scan.stations.values()) {
-      const at = st.grid === null ? null : locatorCentre(st.grid);
+      const at = st.grid === null || !this.shows(st.band) ? null : locatorCentre(st.grid);
       if (at === null) continue;
       ctx.fillStyle = BAND_COLOURS[st.band] ?? "#fff";
       ctx.fillRect(x(at.lon) - 2.5, y(at.lat) - 2.5, 5, 5);
@@ -8181,7 +8261,10 @@ class PropagationWindow {
     // scanned, in a row at the beacon's place.
     BEACONS.forEach((beacon, index) => {
       const at = locatorCentre(beacon.grid);
-      const results = this.beacons.bands.map((band) => this.beacons.heard.get(`${band} ${index}`)).filter((h) => h !== undefined);
+      const results = this.beacons.bands
+        .filter((band) => this.shows(band))
+        .map((band) => this.beacons.heard.get(`${band} ${index}`))
+        .filter((h) => h !== undefined);
       if (at === null) return;
       results.forEach((h, i) => {
         const cx = x(at.lon) + (i - (results.length - 1) / 2) * BEACON_MARK_STEP;
