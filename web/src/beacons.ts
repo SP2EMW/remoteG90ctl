@@ -152,6 +152,7 @@ const STEP_MAX_DB = 15; // ...to this, as measured
 export interface SlotResult {
   dashes: number; // 0..4: one-second dashes found
   snrDb: number | null; // of the first dash (100 W), in the tone's 47 Hz; null with none
+  dashDb: number[]; // of each dash found, the first (100 W) to the last, as snrDb
   toneHz: number; // where the tone was looked at
   firstDashMs: number; // where in the slot the first dash begins (the callsign is before it)
   firstDashEndMs: number;
@@ -176,7 +177,7 @@ export function measureSlot(samples: Float32Array, sampleRate = 48000): SlotResu
   const last = Math.round((BEACON_TONE_HZ + SEARCH_HZ) * perHz) + NOISE_TO_BINS;
   const width = last - first + 1;
   const frames = Math.max(0, Math.floor((n - FFT_SIZE) / HOP) + 1);
-  const none: SlotResult = { dashes: 0, snrDb: null, toneHz: BEACON_TONE_HZ, firstDashMs: 0, firstDashEndMs: 0, quietFromMs: 0 };
+  const none: SlotResult = { dashes: 0, snrDb: null, dashDb: [], toneHz: BEACON_TONE_HZ, firstDashMs: 0, firstDashEndMs: 0, quietFromMs: 0 };
   if (frames < 50 || first < 1) return none;
   const power = new Float32Array(frames * width);
   const re = new Float32Array(FFT_SIZE);
@@ -263,17 +264,20 @@ export function measureSlot(samples: Float32Array, sampleRate = 48000): SlotResu
   const firstDash = runs[at];
   let lastDash = firstDash;
   let dashes = 1;
+  const dashDb = [Math.round(firstDash.db)];
   for (let i = at + 1; i < runs.length && dashes < DASH_WATTS.length; i++) {
     const step = lastDash.db - runs[i].db;
     if (step < STEP_MIN_DB || step > STEP_MAX_DB) break;
     lastDash = runs[i];
+    dashDb.push(Math.round(runs[i].db));
     dashes++;
   }
   // A frame's time is its middle; the smoothing delays an edge by half its length.
   const edgeMs = (FFT_SIZE / 2 / rate) * 1000 - (SMOOTH_FRAMES / 2) * frameMs;
   return {
     dashes,
-    snrDb: Math.round(firstDash.db),
+    snrDb: dashDb[0],
+    dashDb,
     toneHz,
     firstDashMs: Math.max(0, firstDash.from * frameMs + edgeMs),
     firstDashEndMs: (firstDash.to + 1) * frameMs + edgeMs,
@@ -313,8 +317,19 @@ export interface BeaconHeard {
   beacon: number; // index in BEACONS
   dashes: number; // 0: not heard
   snrDb: number | null;
+  dashDb?: number[]; // of each dash heard (results saved before had none)
   confirmed: boolean; // the callsign was read by the CW skimmer
   at: number; // Unix ms: the slot's start
+}
+
+// The dashes heard with their levels above the noise, as text: "100 W +21 dB,
+// 10 W +11 dB"; "" when the levels were not kept.
+export function dashLevels(dashDb: readonly number[] | undefined): string {
+  if (dashDb === undefined) return "";
+  return dashDb
+    .slice(0, DASH_WATTS.length)
+    .map((db, i) => `${DASH_WATTS[i]} W ${db > 0 ? "+" : ""}${db} dB`)
+    .join(", ");
 }
 
 // The weakest power heard, as text: "0.1 W" with all four dashes.
@@ -345,6 +360,7 @@ export function keptBeacons(text: string | null, now: number): { at: number; ban
         h.beacon < BEACONS.length &&
         typeof h.dashes === "number" &&
         (h.snrDb === null || typeof h.snrDb === "number") &&
+        (h.dashDb === undefined || (Array.isArray(h.dashDb) && h.dashDb.every((d) => typeof d === "number"))) &&
         typeof h.confirmed === "boolean" &&
         typeof h.at === "number",
     );

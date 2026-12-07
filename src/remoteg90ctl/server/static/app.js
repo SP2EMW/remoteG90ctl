@@ -21,7 +21,7 @@ import { countryOf, shortCountry } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
 import { CwSkimmer, splitCalls } from "./cw.js";
 import { makeFloating } from "./floating.js";
-import { BEACON_BANDS, BEACON_TONE_HZ, BEACONS, beaconAt, callHeard, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
+import { BEACON_BANDS, BEACON_TONE_HZ, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
@@ -7269,7 +7269,7 @@ class BeaconScan {
             const beacon = beaconAt(band, slot.startMs);
             const result = measureSlot(slot.samples);
             const confirmed = callHeard(slot.samples, 48000, result, BEACONS[beacon].call);
-            this.heard.set(`${band} ${beacon}`, { band, beacon, dashes: result.dashes, snrDb: result.snrDb, confirmed, at: slot.startMs });
+            this.heard.set(`${band} ${beacon}`, { band, beacon, dashes: result.dashes, snrDb: result.snrDb, dashDb: result.dashDb, confirmed, at: slot.startMs });
             this.measured.add(beacon);
         }
         this.onChange();
@@ -7748,7 +7748,7 @@ class PropagationWindow {
                 const time = new Date(h.at).toISOString().slice(11, 16);
                 beaconLines.push(h.dashes === 0
                     ? `  ${h.band} not heard, ${time} UTC`
-                    : `  ${h.band} heard down to ${weakestWatts(h.dashes)}, ${signedDb(h.snrDb ?? 0)} dB, callsign ${h.confirmed ? "read" : "not read"}, ${time} UTC`);
+                    : `  ${h.band} heard down to ${weakestWatts(h.dashes)} (${dashLevels(h.dashDb) || `${signedDb(h.snrDb ?? 0)} dB`}), callsign ${h.confirmed ? "read" : "not read"}, ${time} UTC`);
             }
         });
         if (near.length === 0 && beaconLines.length === 0) {

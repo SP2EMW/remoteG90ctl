@@ -11,6 +11,7 @@ import {
   BEACONS_KEPT_MS,
   beaconAt,
   callHeard,
+  dashLevels,
   keptBeacons,
   measureSlot,
   SlotCollector,
@@ -96,6 +97,18 @@ test("the dashes found say how little power still gets through", () => {
     assert.ok(result.snrDb !== null && result.snrDb > 5, `snr ${result.snrDb}`);
     assert.ok(Math.abs(result.toneHz - 1000) < 20, `tone ${result.toneHz}`);
   }
+  // Each dash's own level, 10 dB apart.
+  const all = measureSlot(slot("OH2B", { level: 0.2, noise: 0.05 }), RATE);
+  assert.equal(all.dashDb.length, 4);
+  assert.equal(all.dashDb[0], all.snrDb);
+  for (let i = 1; i < 4; i++) {
+    const step = all.dashDb[i - 1] - all.dashDb[i];
+    assert.ok(step >= 8 && step <= 12, `step ${i}: ${all.dashDb}`);
+  }
+  assert.equal(dashLevels([21, 11, 2]), "100 W +21 dB, 10 W +11 dB, 1 W +2 dB");
+  assert.equal(dashLevels([7, -1]), "100 W +7 dB, 10 W -1 dB");
+  assert.equal(dashLevels(undefined), "");
+  assert.equal(measureSlot(new Float32Array(RATE * 10), RATE).dashDb.length, 0);
   assert.equal(weakestWatts(4), "0.1 W");
   assert.equal(weakestWatts(1), "100 W");
   assert.equal(weakestWatts(0), "");
@@ -159,12 +172,15 @@ test("the audio is cut into the 10-second slots by the clock", () => {
 
 test("results are kept for three hours", () => {
   const now = Date.UTC(2026, 11, 7, 12, 0, 0);
-  const heard = [{ band: "20m", beacon: 13, dashes: 3, snrDb: 14, confirmed: true, at: now - 1000 }];
+  const heard = [
+    { band: "20m", beacon: 13, dashes: 3, snrDb: 24, dashDb: [24, 14, 5], confirmed: true, at: now - 1000 },
+    { band: "20m", beacon: 2, dashes: 1, snrDb: 9, confirmed: false, at: now - 2000 }, // saved before the levels were
+  ];
   const text = JSON.stringify({ at: now, bands: ["20m"], heard });
   assert.deepEqual(keptBeacons(text, now + 1000), { at: now, bands: ["20m"], heard });
   assert.equal(keptBeacons(text, now + BEACONS_KEPT_MS + 1), null);
   assert.equal(keptBeacons(null, now), null);
   assert.equal(keptBeacons("{", now), null);
-  const bad = JSON.stringify({ at: now, bands: ["20m", "80m"], heard: [...heard, { band: "80m", beacon: 1 }, { band: "20m", beacon: 99, dashes: 1, snrDb: 1, confirmed: false, at: 1 }] });
+  const bad = JSON.stringify({ at: now, bands: ["20m", "80m"], heard: [...heard, { band: "80m", beacon: 1 }, { band: "20m", beacon: 99, dashes: 1, snrDb: 1, confirmed: false, at: 1 }, { band: "20m", beacon: 3, dashes: 1, snrDb: 1, dashDb: "x", confirmed: false, at: 1 }] });
   assert.deepEqual(keptBeacons(bad, now), { at: now, bands: ["20m"], heard });
 });

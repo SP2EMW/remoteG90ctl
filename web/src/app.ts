@@ -110,6 +110,7 @@ import {
   BEACONS,
   beaconAt,
   callHeard,
+  dashLevels,
   keptBeacons,
   measureSlot,
   type Slot,
@@ -7517,7 +7518,7 @@ class BeaconScan {
       const beacon = beaconAt(band, slot.startMs);
       const result = measureSlot(slot.samples);
       const confirmed = callHeard(slot.samples, 48000, result, BEACONS[beacon].call);
-      this.heard.set(`${band} ${beacon}`, { band, beacon, dashes: result.dashes, snrDb: result.snrDb, confirmed, at: slot.startMs });
+      this.heard.set(`${band} ${beacon}`, { band, beacon, dashes: result.dashes, snrDb: result.snrDb, dashDb: result.dashDb, confirmed, at: slot.startMs });
       this.measured.add(beacon);
     }
     this.onChange();
@@ -8018,7 +8019,7 @@ class PropagationWindow {
         beaconLines.push(
           h.dashes === 0
             ? `  ${h.band} not heard, ${time} UTC`
-            : `  ${h.band} heard down to ${weakestWatts(h.dashes)}, ${signedDb(h.snrDb ?? 0)} dB, callsign ${h.confirmed ? "read" : "not read"}, ${time} UTC`,
+            : `  ${h.band} heard down to ${weakestWatts(h.dashes)} (${dashLevels(h.dashDb) || `${signedDb(h.snrDb ?? 0)} dB`}), callsign ${h.confirmed ? "read" : "not read"}, ${time} UTC`,
         );
       }
     });

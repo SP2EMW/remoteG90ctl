@@ -40,8 +40,8 @@ section 11:
   decoder. On the map each beacon gets a circle for each band scanned, in
   the band's color: filled when heard with the callsign read, a ring when
   heard without it, a grey dot when not heard; the larger, the weaker the
-  dash still heard; the bubble gives the power, the level above the noise
-  and the time. Results stay for 3 hours. Nothing is transmitted; the scan
+  dash still heard; the bubble gives the power, the level of each dash
+  heard above the noise (100 W and the weaker ones) and the time. Results stay for 3 hours. Nothing is transmitted; the scan
   is started only by its button, and is stopped, with the radio put back as
   it was, as the FT8 band scan is (PTT, a call, a tuning, another decoding
   window, a setting changed after a question, a closed page).
