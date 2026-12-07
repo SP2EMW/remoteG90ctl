@@ -596,7 +596,8 @@ automatic change made so far is allowed):
 9. The FT8 band scan in the Propagation window (27.11.2026): started only by
    its button in the window; it switches the attenuator on for the whole
    scan; on each band it tunes to the FT8 calling frequency in U-D and listens
-   for four full 15-second periods, then moves to the next band; the stations
+   for one to four full 15-second periods (chosen in the scan's dialog, four
+   by default; owner's decision 07.12.2026), then moves to the next band; the stations
    heard go on the window's map by band. When it ends or is stopped, the
    frequency, the mode and the preamp/attenuator setting from before come
    back.

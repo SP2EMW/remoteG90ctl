@@ -6699,7 +6699,8 @@ const ESTIMATE_EVERY_MS = 60000;
 // The FT8 band scan (D64 point 9; owner's decisions 2026-11-27): started only by
 // its button in the Propagation window, on the bands chosen in its dialog. The
 // attenuator is on for the whole scan; on each band the radio goes to the FT8
-// calling frequency in U-D and four full 15 s periods are decoded (from the
+// calling frequency in U-D and one to four full 15 s periods (chosen in the
+// dialog, four by default) are decoded (from the
 // audio before any processing, as the FT8 window). The stations heard go on
 // the window's map. At the end, or when stopped, the frequency, the mode and
 // PRE/ATT from before come back (the frequency first, #40). Another decoding
@@ -6707,7 +6708,8 @@ const ESTIMATE_EVERY_MS = 60000;
 // and audio that stops flowing (a sleeping phone) stop it; a hidden page goes
 // on. Nothing transmits. The results stay until the next scan, at most three
 // hours (in this browser).
-const SCAN_PERIODS = 4;
+const SCAN_PERIODS_MAX = 4; // 15 s periods on a band: 1 to this many, the operator's choice (2026-12-07)
+const SCAN_PERIODS_KEY = "ft8scan.periods"; // kept on the account
 const SCAN_TUNE_WAIT_MS = 5000; // for the radio to report the calling frequency
 const SCAN_AUDIO_DELAY_MS = 1000; // older audio may still be from the band before
 const SCAN_STORE_KEY = "remoteg90ctl.ft8BandScan"; // localStorage: this browser
@@ -6719,6 +6721,7 @@ class Ft8BandScan {
         this.radio = radio;
         this.listening = listening;
         this.running = false;
+        this.wanted = SCAN_PERIODS_MAX; // periods on each band in this scan
         this.bands = [];
         this.index = 0;
         this.periods = 0;
@@ -6827,10 +6830,18 @@ class Ft8BandScan {
         return Object.keys(DIAL_HZ.FT8);
     }
     // From the dialog's Start (a click: listening may start).
-    async start(bands) {
+    // The periods on a band chosen last time: 1 to SCAN_PERIODS_MAX.
+    get chosenPeriods() {
+        const saved = Number(loadSetting(SCAN_PERIODS_KEY) ?? "");
+        return Number.isInteger(saved) && saved >= 1 && saved <= SCAN_PERIODS_MAX ? saved : SCAN_PERIODS_MAX;
+    }
+    async start(bands, periods) {
         if (this.running || this.starting || bands.length === 0)
             return;
+        if (!Number.isInteger(periods) || periods < 1 || periods > SCAN_PERIODS_MAX)
+            return;
         saveSetting(SCAN_BANDS_KEY, JSON.stringify(bands));
+        saveSetting(SCAN_PERIODS_KEY, String(periods));
         if (this.listening === null) {
             errorBox.show("FT8 band scan: receive audio does not work in this browser");
             return;
@@ -6866,6 +6877,7 @@ class Ft8BandScan {
         const audio = this.listening.audio;
         this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState };
         this.bands = bands;
+        this.wanted = periods;
         this.stations.clear();
         this.savedAt = null;
         this.stoppedWhy = null;
@@ -6949,7 +6961,7 @@ class Ft8BandScan {
         ]);
         this.periods++;
         this.onChange();
-        if (this.periods >= SCAN_PERIODS)
+        if (this.periods >= this.wanted)
             this.goTo(this.index + 1);
     }
     decoded(answer) {
@@ -6967,7 +6979,7 @@ class Ft8BandScan {
     }
     confirmStop(why) {
         this.asking = true;
-        const stop = window.confirm(`The FT8 band scan is running (${this.bands[this.index] ?? ""}, period ${this.periods + 1}/${SCAN_PERIODS}): ${why}.\n\n` +
+        const stop = window.confirm(`The FT8 band scan is running (${this.bands[this.index] ?? ""}, period ${this.periods + 1}/${this.wanted}): ${why}.\n\n` +
             "OK: stop the scan (the radio goes back to the frequency, mode and PRE/ATT from before).\nCancel: go on with the scan.");
         this.asking = false;
         return stop;
@@ -7035,9 +7047,9 @@ class Ft8BandScan {
             const stopped = this.stoppedWhy === null ? "" : ` (stopped: ${this.stoppedWhy})`;
             return `last scan ${new Date(this.savedAt).toISOString().slice(11, 16)} UTC: ${n} station${n === 1 ? "" : "s"} heard${stopped}`;
         }
-        const left = (this.bands.length - this.index) * SCAN_PERIODS - this.periods;
+        const left = (this.bands.length - this.index) * this.wanted - this.periods;
         const waiting = this.countFrom === Infinity || this.lastClock < this.countFrom ? ", tuning" : "";
-        return `scanning ${this.bands[this.index]} (${this.index + 1}/${this.bands.length}), period ${Math.min(this.periods + 1, SCAN_PERIODS)}/${SCAN_PERIODS}${waiting}; about ${Math.ceil((left * 15) / 60)} min left`;
+        return `scanning ${this.bands[this.index]} (${this.index + 1}/${this.bands.length}), period ${Math.min(this.periods + 1, this.wanted)}/${this.wanted}${waiting}; about ${Math.ceil((left * 15) / 60)} min left`;
     }
 }
 // The NCDXF/IARU beacon scan (decisions.md D64 point 10; owner's decisions
@@ -7371,6 +7383,7 @@ class PropagationWindow {
         this.scanList = el("scan-list");
         this.scanDialog = el("scan-dialog");
         this.scanBands = el("scan-bands");
+        this.scanPeriods = el("scan-periods");
         this.beaconButton = el("beacon-start");
         this.beaconState = el("beacon-state");
         this.beaconDialog = el("beacon-dialog");
@@ -7425,6 +7438,7 @@ class PropagationWindow {
                 label.append(input, ` ${band}`);
                 return label;
             }));
+            this.scanPeriods.value = String(scan.chosenPeriods);
             this.scanDialog.showModal();
         });
         el("scan-cancel").addEventListener("click", () => this.scanDialog.close());
@@ -7435,7 +7449,12 @@ class PropagationWindow {
                 errorBox.show("FT8 band scan: choose at least one band");
                 return;
             }
-            void scan.start(bands);
+            const periods = Number(this.scanPeriods.value);
+            if (!Number.isInteger(periods) || periods < 1 || periods > SCAN_PERIODS_MAX) {
+                errorBox.show(`FT8 band scan: periods on a band must be 1 to ${SCAN_PERIODS_MAX}`);
+                return;
+            }
+            void scan.start(bands, periods);
         });
         scan.onChange = () => this.showScan();
         // The NCDXF beacon scan: the beacon bands in a dialog, then Start (D64 point 10).
@@ -7483,7 +7502,7 @@ class PropagationWindow {
     setOpen(open) {
         // Closing during the scan stops it, after a warning (owner's decision 2026-11-27).
         if (!open && this.scan.running) {
-            const where = `${this.scan.bands[this.scan.index]}, period ${Math.min(this.scan.periods + 1, SCAN_PERIODS)}/${SCAN_PERIODS}`;
+            const where = `${this.scan.bands[this.scan.index]}, period ${Math.min(this.scan.periods + 1, this.scan.wanted)}/${this.scan.wanted}`;
             const ok = window.confirm(`The FT8 band scan is running (band ${where}). Closing the window stops it, and the radio goes back to the frequency, mode and PRE/ATT from before the scan. Close?`);
             if (!ok)
                 return;

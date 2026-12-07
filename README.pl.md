@@ -111,8 +111,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **Okno Propagation:** SFI, A i K z raportów WWV i WCY klastra, mapa szarej
   linii z czasem UTC i tabela pasm: spoty od spotterów z Twojego kontynentu,
   to, co usłyszał ostatni przegląd pasm FT8, i zgrubna ocena. **Przegląd pasm
-  FT8** (uruchamiany tylko z tego okna) słucha czterech okresów FT8 na każdym
-  paśmie z włączonym tłumikiem, nanosi usłyszane stacje na mapę, a potem
+  FT8** (uruchamiany tylko z tego okna) słucha od jednego do czterech okresów FT8
+  (do wyboru) na każdym paśmie z włączonym tłumikiem, nanosi usłyszane stacje na mapę, a potem
   przywraca ustawienia radia. **Przegląd beaconów NCDXF** (też uruchamiany
   tylko z tego okna) słucha jednego 3-minutowego cyklu na każdym wybranym
   paśmie beaconów (14,100, 18,110, 21,150, 24,930, 28,200 MHz) z wyłączonymi
