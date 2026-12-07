@@ -245,7 +245,7 @@ class Waterfall {
         this.visibleOf = null;
         this.row = null;
         // The operator's colours (waterfall-colours.ts); new lines take them.
-        this.palette = buildPalette(DEFAULT_COLOURS);
+        this.palette = buildPalette(null);
         // DX cluster spots (D63): calls written downwards from the top of the
         // spectrum, a row of their own apart from the decoders' marks, which rise
         // from its bottom. A click on one calls onSpot instead of tuning there.
@@ -2274,13 +2274,14 @@ const SPIKE_KEY = "remoteg90ctl.removeCentreLine";
 const COLOURS_KEY = "remoteg90ctl.waterfallColours";
 // The waterfall's five colors (owner's requests 2026-12-06), on the account,
 // set in their own window opened from the Waterfall block; a change colors the
-// new lines, "default" brings the first palette back.
+// new lines, "default" brings back the palette the waterfall always had.
 function installColorControl(view) {
     const box = el("colors");
     const inputs = Array.from(box.querySelectorAll("#colors-pickers input[type=color]"));
     const preview = el("colors-preview");
+    // null: the default palette; the fields then show the colours nearest to it.
     const show = (colours) => {
-        inputs.forEach((input, i) => (input.value = colours[i]));
+        inputs.forEach((input, i) => (input.value = (colours ?? DEFAULT_COLOURS)[i]));
         view.palette = buildPalette(colours);
         const ctx = preview.getContext("2d");
         if (ctx === null)
@@ -2297,10 +2298,11 @@ function installColorControl(view) {
         show(colours);
         saveSetting(COLOURS_KEY, coloursText(colours));
     };
+    // A changed field: the five fields become the operator's own colours.
     for (const input of inputs) {
         input.addEventListener("input", () => save(parseColours(coloursText(inputs.map((i) => i.value)))));
     }
-    el("colors-default").addEventListener("click", () => save(DEFAULT_COLOURS));
+    el("colors-default").addEventListener("click", () => save(null));
     el("colors-open").addEventListener("click", () => (box.hidden = !box.hidden));
     el("colors-close").addEventListener("click", () => (box.hidden = true));
 }
