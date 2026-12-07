@@ -17,6 +17,10 @@ section 11:
 
 ### Changed
 
+- FT8/FT4 window: the cycle list is labeled "CQ in" (it was "TX"): it is the
+  choice for your own CQ only. The cycles a transmission really goes out in
+  are shown beside the next message ("TX in 1st, next: …"): an answer goes
+  out in the cycles opposite to the station called.
 - Radio block: a list of units beside the frequency field: the frequency is
   typed and shown in MHz, kHz or Hz (owner's request 2026-12-07; kept on the
   account, MHz by default).

@@ -146,7 +146,7 @@
     <div id="ft8-tx">
       <label title="Audio frequency of the transmitted signal (its lowest tone), Hz; the server accepts 200 Hz to 2750 (FT8) / 2716 (FT4). While receiving, a click on the waterfall or scale sets it there">TX Hz <input id="ft8-tone" type="number" min="200" max="2716" step="1" value="1500"></label>
       <label title="Audio level of the signal sent to the radio, dBFS (the server's limiter still applies). Set it so the radio's ALC barely moves.">level <input id="ft8-level" type="number" min="-40" max="0" step="1" value="-10"> dB</label>
-      <label title="Cycles to transmit in when calling CQ: 1st = 00/30 s (FT8), 2nd = 15/45 s. Answering a station picks the cycles opposite to it.">TX <select id="ft8-parity"><option value="0">1st</option><option value="1">2nd</option></select></label>
+      <label title="Cycles your own CQ goes out in: 1st = 00/30 s (FT8), 2nd = 15/45 s. An answer to a station does not use this: it goes out in the cycles opposite to that station, shown as &quot;TX in 1st&quot; or &quot;TX in 2nd&quot; beside the next message.">CQ in <select id="ft8-parity"><option value="0">1st</option><option value="1">2nd</option></select></label>
       <label title="A directed CQ: 1-4 letters or 3 digits sent after CQ (DX, JA, VK, NA, POTA, 123); empty: a plain CQ">CQ to <input id="ft8-cq-to" size="4" maxlength="4" autocapitalize="characters" spellcheck="false" placeholder="DX"></label>
       <button id="ft8-cq" type="button" title="Call CQ in the chosen cycles (with the &quot;CQ to&quot; text, if any)">CQ</button>
       <button id="ft8-enable" type="button" title="Allow transmitting on the antenna: CQ, or a click on a decoded message answers it">Enable TX</button>
