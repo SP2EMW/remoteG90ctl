@@ -289,7 +289,9 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #propagation-solar .solar-fair { color: #ffd166; font-weight: bold; }
 #propagation-solar .solar-poor { color: #ff6b6b; font-weight: bold; }
 #propagation-clock { color: #c8d3e0; font: 14px monospace; }
-#propagation-view { flex: 1; min-height: 0; }
+/* The map keeps some height when the lists under it are long; the window then scrolls. */
+#propagation-view { flex: 1; min-height: 7em; }
+#propagation.floating { overflow-y: auto; }
 #propagation-map { width: 100%; height: 100%; object-fit: contain; }
 #propagation-map-tip { position: fixed; z-index: 100; pointer-events: none; white-space: pre; font: 12px monospace; color: #e8eef6; background: #0b1018ee; border: 1px solid #2c3a50; border-radius: 3px; padding: 0.3em 0.5em; }
 #propagation-open.active { background: #2a6a3a; color: #fff; }
@@ -310,6 +312,12 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #scan-start.active { background: #8a5a1a; color: #fff; }
 #scan-state { color: #8fa3bb; font-size: 12px; }
 #scan-legend { display: flex; flex-wrap: wrap; gap: 0 0.5em; font-size: 11px; }
+#beacon-list-wrap { max-height: 8.5em; overflow-y: auto; margin-top: 0.3em; flex-shrink: 0; }
+#beacon-list-title { color: #8fa3bb; font-size: 0.85em; margin-top: 0.3em; }
+#beacon-table { border-collapse: collapse; font: 12px monospace; }
+#beacon-table td, #beacon-table th { padding: 0 0.8em 0 0; white-space: nowrap; text-align: left; font-weight: normal; }
+#beacon-table th { color: #8fa3bb; position: sticky; top: 0; background: #0b1018; }
+#beacon-table .not-heard { color: #7d8794; }
 #scan-list-wrap { max-height: 7em; overflow-y: auto; margin-top: 0.3em; }
 #scan-list-title { color: #8fa3bb; font-size: 0.85em; margin-top: 0.3em; }
 #scan-table { border-collapse: collapse; font: 12px monospace; }

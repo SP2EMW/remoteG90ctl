@@ -104,12 +104,15 @@ import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js"
 import { CwSkimmer, splitCalls, type Skimmed } from "./cw.js";
 import { makeFloating } from "./floating.js";
 import {
+  bandSummary,
   BEACON_BANDS,
   BEACON_TONE_HZ,
+  beaconGrade,
   type BeaconHeard,
   BEACONS,
   beaconAt,
   callHeard,
+  dashLevels,
   keptBeacons,
   measureSlot,
   type Slot,
@@ -7517,7 +7520,7 @@ class BeaconScan {
       const beacon = beaconAt(band, slot.startMs);
       const result = measureSlot(slot.samples);
       const confirmed = callHeard(slot.samples, 48000, result, BEACONS[beacon].call);
-      this.heard.set(`${band} ${beacon}`, { band, beacon, dashes: result.dashes, snrDb: result.snrDb, confirmed, at: slot.startMs });
+      this.heard.set(`${band} ${beacon}`, { band, beacon, dashes: result.dashes, snrDb: result.snrDb, dashDb: result.dashDb, confirmed, at: slot.startMs });
       this.measured.add(beacon);
     }
     this.onChange();
@@ -7811,10 +7814,53 @@ class PropagationWindow {
         return tr;
       }),
     );
+    this.showBeaconList();
     if (!this.box.hidden) {
       this.drawMap();
       this.showBands();
     }
+  }
+
+  // The whole result of the last beacon scan under the map (owner's request
+  // 2026-12-07): a row for each beacon, a column for each band scanned.
+  private showBeaconList(): void {
+    const bands = this.beacons.bands.filter((band) => [...this.beacons.heard.values()].some((h) => h.band === band));
+    el<HTMLElement>("beacon-list-title").hidden = bands.length === 0;
+    const cell = (tag: "td" | "th", text: string): HTMLTableCellElement => {
+      const td = document.createElement(tag);
+      td.textContent = text;
+      return td;
+    };
+    const head = document.createElement("tr");
+    if (bands.length > 0) head.append(cell("th", "beacon"), cell("th", "place"), cell("th", "km"), ...bands.map((band) => cell("th", band)));
+    el<HTMLElement>("beacon-list-head").replaceChildren(head);
+    el<HTMLElement>("beacon-list").replaceChildren(
+      ...(bands.length === 0 ? [] : BEACONS).map((beacon, index) => {
+        const tr = document.createElement("tr");
+        const at = locatorCentre(beacon.grid);
+        const km = at === null || this.home === null ? "" : String(Math.round(distanceKm(this.home, at)));
+        tr.append(cell("td", beacon.call), cell("td", beacon.place), cell("td", km));
+        for (const band of bands) {
+          const h = this.beacons.heard.get(`${band} ${index}`);
+          const td = cell("td", "");
+          if (h !== undefined) {
+            const time = `${new Date(h.at).toISOString().slice(11, 16)} UTC`;
+            if (h.dashes === 0) {
+              td.textContent = "—";
+              td.className = "not-heard";
+              td.title = `${band} ${beacon.call}: not heard, ${time}`;
+            } else {
+              const levels = h.dashDb ?? [h.snrDb ?? 0];
+              td.textContent = levels.map((db) => signedDb(db)).join(" ") + (h.confirmed ? "" : " ?");
+              td.style.color = BAND_COLOURS[band] ?? "";
+              td.title = `${band} ${beacon.call}: heard down to ${weakestWatts(h.dashes)} (${dashLevels(h.dashDb) || `${signedDb(h.snrDb ?? 0)} dB`}), callsign ${h.confirmed ? "read" : "not read"}, ${time}`;
+            }
+          }
+          tr.append(td);
+        }
+        return tr;
+      }),
+    );
   }
 
   // Band conditions (owner's request 2026-11-27): spots heard by spotters on
@@ -7900,6 +7946,21 @@ class PropagationWindow {
         return cell(`${n} (${signedDb(median)})`, countGrade(n), title);
       }),
     );
+    // The last beacon scan in short: beacons heard and the weakest power heard.
+    const beaconBands = new Set(BEACON_BANDS.map((x) => x.band));
+    const beaconRow = rowOf(
+      "beacons",
+      "NCDXF beacons heard on each band by the last beacon scan (of 18), and the weakest power heard from any of them (100, 10, 1 or 0.1 W); green 5+, yellow 2-4, red 0-1. The whole result is under the map",
+      bands.map((b) => {
+        if (!beaconBands.has(b)) return cell("", null, `${b}: no NCDXF beacons on this band`);
+        const sum = bandSummary(this.beacons.heard.values(), b);
+        if (sum.measured === 0) return cell("—", null, `${b}: not in the last beacon scan`);
+        if (sum.heard === 0) return cell("0", beaconGrade(0), `${b}: none of ${sum.measured} beacons heard`);
+        const best = sum.best === null ? "" : `; strongest ${BEACONS[sum.best.beacon].call} ${signedDb(sum.best.snrDb ?? 0)} dB`;
+        const title = `${b}: ${sum.heard} of ${sum.measured} beacons heard (${sum.confirmed} with the callsign read), down to ${weakestWatts(sum.dashes)}${best}`;
+        return cell(`${sum.heard} (${weakestWatts(sum.dashes).replace(" ", "")})`, beaconGrade(sum.heard), title);
+      }),
+    );
     const estimates = this.estimates;
     const estimateCell = (b: string, e: Estimate | null, path: string): HTMLTableCellElement => {
       if (e === null) return cell("—", "estimate", "no SFI report or no locator");
@@ -7921,7 +7982,7 @@ class PropagationWindow {
       bands.map((b, i) => estimateCell(b, estimates[i]?.lp ?? null, "long path")),
     );
     longRow.className = "band-estimate-row";
-    this.bandTable.replaceChildren(head, clusterRow, scanRow, estimateRow, longRow);
+    this.bandTable.replaceChildren(head, clusterRow, scanRow, beaconRow, estimateRow, longRow);
   }
 
   private showSolar(): void {
@@ -8018,7 +8079,7 @@ class PropagationWindow {
         beaconLines.push(
           h.dashes === 0
             ? `  ${h.band} not heard, ${time} UTC`
-            : `  ${h.band} heard down to ${weakestWatts(h.dashes)}, ${signedDb(h.snrDb ?? 0)} dB, callsign ${h.confirmed ? "read" : "not read"}, ${time} UTC`,
+            : `  ${h.band} heard down to ${weakestWatts(h.dashes)} (${dashLevels(h.dashDb) || `${signedDb(h.snrDb ?? 0)} dB`}), callsign ${h.confirmed ? "read" : "not read"}, ${time} UTC`,
         );
       }
     });

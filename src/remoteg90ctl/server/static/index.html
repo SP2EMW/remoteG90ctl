@@ -266,9 +266,11 @@
       <button id="beacon-start" type="button" title="NCDXF/IARU beacon scan: on each beacon band chosen (14.100, 18.110, 21.150, 24.930, 28.200 MHz) the radio listens 1 kHz below the beacon in U-D, with PRE and ATT off, for one full 3-minute cycle (all 18 beacons); the beacons heard go on the map (by band). Nothing is transmitted. Afterwards the radio goes back to the frequency, mode and PRE/ATT from before">Scan beacons</button>
       <span id="beacon-state" role="status"></span>
     </div>
-    <table id="prop-bands" title="Band conditions: measured (DX cluster, FT8 scan) and a grey estimate"></table>
+    <table id="prop-bands" title="Band conditions: measured (DX cluster, FT8 scan, NCDXF beacons) and a grey estimate"></table>
     <div id="propagation-view"><canvas id="propagation-map" title="Day, night and the grey line (the Sun 0-6 degrees below the horizon); yellow: the Sun overhead; red: this station's locator. Squares: stations heard by the FT8 band scan. Circles in a row: the NCDXF beacons, one circle for each band scanned, in the band's colour: filled when heard and the callsign read, a ring when heard without the callsign, a grey dot when not heard; the larger, the weaker the dash still heard (100, 10, 1, 0.1 W)"></canvas></div>
     <div id="propagation-map-tip" hidden role="tooltip"></div>
+    <div id="beacon-list-title" hidden title="The last beacon scan: for each band scanned, the level above the noise (dB, in 47 Hz) of each dash heard, in the order 100 W, 10 W, 1 W, 0.1 W; a question mark: the callsign was not read; a dash: not heard (no propagation, or the beacon is off the air)">Beacons, last scan: dB of the dashes heard (100, 10, 1, 0.1 W)</div>
+    <div id="beacon-list-wrap"><table id="beacon-table"><thead id="beacon-list-head"></thead><tbody id="beacon-list"></tbody></table></div>
     <div id="scan-list-title" hidden>Stations without a locator</div>
     <div id="scan-list-wrap" title="Stations heard by the scan without a locator"><table id="scan-table"><tbody id="scan-list"></tbody></table></div>
   </aside>
