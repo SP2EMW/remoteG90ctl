@@ -121,6 +121,7 @@ import {
   SlotCollector,
   weakestWatts,
 } from "./beacons.js";
+import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
@@ -1284,8 +1285,8 @@ class Radio {
   private readonly freqInput = el<HTMLInputElement>("freq-input");
   private readonly modeSelect = el<HTMLSelectElement>("mode-select");
   private readonly bandSelect = el<HTMLSelectElement>("band");
-  private readonly fineTune = el<HTMLInputElement>("fine-tune");
-  private readonly fineTuneValue = el<HTMLElement>("fine-tune-value");
+  // The unit the frequency is typed and shown in (owner's request 2026-12-07).
+  private readonly freqUnitSelect = el<HTMLSelectElement>("freq-unit");
   private bandMemory: Record<string, number> = loadBandMemory();
   private bandModes: Record<string, string> = loadBandModes();
   private awaitedMode: { mode: string; since: number } | null = null;
@@ -1345,7 +1346,6 @@ class Radio {
     this.ssbDialog.addEventListener("cancel", () => {
       if (this.currentMode === "USB" || this.currentMode === "LSB") this.ssbAnswered = this.currentMode;
     });
-    this.installFineTune();
     this.bandSelect.add(new Option("—", ""));
     this.bandSelect.options[0].hidden = true; // shown when outside every band
     for (const [name] of BANDS) this.bandSelect.add(new Option(name, name));
@@ -1362,17 +1362,24 @@ class Radio {
     this.modeSelect.addEventListener("change", () => {
       if (this.modeSelect.value !== "") this.send("set_mode", { mode: this.modeSelect.value });
     });
+    const showFrequency = (): void => {
+      const hz = this.view.radioHz;
+      if (hz !== null) this.freqInput.value = formatFrequency(hz, this.freqUnit);
+    };
     onEnter(this.freqInput, () => {
-      const mhz = Number(this.freqInput.value.trim().replace(",", "."));
-      if (!Number.isFinite(mhz) || mhz <= 0) {
-        this.showError("invalid frequency (MHz, e.g. 21.074)");
+      const hz = parseFrequency(this.freqInput.value, this.freqUnit);
+      if (hz === null) {
+        this.showError(`invalid frequency (${this.freqUnit}, e.g. ${frequencyExample(this.freqUnit)})`);
         return false;
       }
-      this.setFrequency(Math.round(mhz * 1e6));
+      this.setFrequency(hz);
       return true;
-    }, () => {
-      const hz = this.view.radioHz;
-      if (hz !== null) this.freqInput.value = (hz / 1e6).toFixed(6);
+    }, showFrequency);
+    this.freqUnitSelect.replaceChildren(...FREQ_UNITS.map((unit) => new Option(unit, unit)));
+    this.freqUnitSelect.value = freqUnit(loadSetting(FREQ_UNIT_KEY));
+    this.freqUnitSelect.addEventListener("change", () => {
+      saveSetting(FREQ_UNIT_KEY, this.freqUnit);
+      showFrequency(); // the same frequency in the new unit
     });
     this.stepSelect.value = loadSetting(STEP_KEY) ?? "auto";
     this.stepSelect.addEventListener("change", () => saveSetting(STEP_KEY, this.stepSelect.value));
@@ -1528,43 +1535,6 @@ class Radio {
     if (this.onClickHz?.(hz) === true) return;
     const step = this.step();
     this.setFrequency(Math.round(hz / step) * step);
-  }
-
-  // Fine tuning (±500 Hz): in 10 Hz steps from the
-  // radio's frequency when the slider is grabbed; it returns to the middle when
-  // released and the radio stays where it was tuned. Arrow keys: ±10 Hz each.
-  private installFineTune(): void {
-    let base: number | null = null;
-    const label = (offset: number): void => {
-      this.fineTuneValue.textContent = `${offset > 0 ? "+" : ""}${offset} Hz`;
-    };
-    const release = (): void => {
-      base = null;
-      this.fineTune.value = "0";
-      label(0);
-    };
-    this.fineTune.addEventListener("pointerdown", () => {
-      base = this.view.radioHz;
-    });
-    this.fineTune.addEventListener("input", () => {
-      if (base === null) {
-        this.fineTune.value = "0"; // only dragging tunes; keys are handled below
-        return;
-      }
-      const offset = fineTuneOffset(Number(this.fineTune.value) / 1000);
-      label(offset);
-      const hz = Math.round((base + offset) / 10) * 10;
-      if (hz !== this.view.radioHz) this.setFrequency(hz);
-    });
-    for (const end of ["pointerup", "pointercancel", "change", "blur"]) {
-      this.fineTune.addEventListener(end, release);
-    }
-    this.fineTune.addEventListener("keydown", (e) => {
-      const step = { ArrowLeft: -10, ArrowDown: -10, ArrowRight: 10, ArrowUp: 10 }[e.key];
-      if (step === undefined) return;
-      e.preventDefault();
-      if (this.view.radioHz !== null) this.setFrequency(Math.round(this.view.radioHz / 10) * 10 + step);
-    });
   }
 
   // A band: the last frequency used on it in this browser, or its middle.
@@ -2148,12 +2118,17 @@ class Radio {
     }
     if (document.activeElement !== this.bandSelect) this.bandSelect.value = band?.[0] ?? "";
     this.renderVfo();
-    if (document.activeElement !== this.freqInput) this.freqInput.value = (hz / 1e6).toFixed(6);
+    if (document.activeElement !== this.freqInput) this.freqInput.value = formatFrequency(hz, this.freqUnit);
+  }
+
+  private get freqUnit(): FreqUnit {
+    return freqUnit(this.freqUnitSelect.value);
   }
 }
 
 const OVERRIDES_KEY = "remoteg90ctl.passband";
 const STEP_KEY = "remoteg90ctl.tuneStep";
+const FREQ_UNIT_KEY = "remoteg90ctl.freqUnit"; // MHz, kHz or Hz in the frequency field
 const S_METER_TITLE = "The radio's S-meter (CI-V 15 02), read every 0.5 s in receive";
 const ALC_DISPLAY_MAX = 82; // the radio's display ends there (measured)
 const ALC_TITLE =
@@ -2222,18 +2197,6 @@ function onEnter(input: HTMLInputElement, apply: () => boolean, restore: () => v
     if (!applied && touched && input.value !== before && apply()) return;
     if (!applied) restore();
   });
-}
-
-// Fine tuning: the offset grows exponentially from the middle of the slider to
-// its ends (owner's request): fine steps near the middle, up to ±500 Hz at the
-// ends; always a multiple of 10 Hz. `position` is -1 to 1.
-const FINE_TUNE_MAX_HZ = 500;
-const FINE_TUNE_CURVE = 4; // e^4: about 0.5 Hz per pixel in the middle, 27 at the ends
-
-function fineTuneOffset(position: number): number {
-  const p = Math.min(1, Math.abs(position));
-  const hz = (FINE_TUNE_MAX_HZ * Math.expm1(FINE_TUNE_CURVE * p)) / Math.expm1(FINE_TUNE_CURVE);
-  return Math.sign(position) * Math.round(hz / 10) * 10;
 }
 
 // One setting per band (owner's request 2026-12-05): two devices of one

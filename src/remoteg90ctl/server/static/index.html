@@ -401,13 +401,9 @@
     </div>
     <fieldset id="radio-block">
       <legend>Radio</legend>
-      <label>MHz <input type="text" id="freq-input" enterkeyhint="done" inputmode="decimal" size="11" title="Type the frequency in MHz and press Enter"></label>
+      <span id="freq-field"><input type="text" id="freq-input" enterkeyhint="done" inputmode="decimal" size="11" aria-label="Frequency" title="Type the frequency in the unit chosen beside it and press Enter"><select id="freq-unit" aria-label="Unit of the frequency" title="The unit the frequency is typed and shown in"></select></span>
       <button id="seek-down" type="button" title="Seek down: the next station below, found in the waterfall (10 dB over the noise, 200 Hz wide); with none in view the radio moves 40 kHz and looks again, also outside the bands. Press again to stop. Off during FT8/FT4 reception and while paused. Keys: &lt; (,) or Alt + PgDn">◀ seek</button>
       <button id="seek-up" type="button" title="Seek up: the next station above, found in the waterfall (10 dB over the noise, 200 Hz wide); with none in view the radio moves 40 kHz and looks again, also outside the bands. Press again to stop. Off during FT8/FT4 reception and while paused. Keys: &gt; (.) or Alt + PgUp">seek ▶</button>
-      <label title="Fine tuning: drag up to ±500 Hz from the radio's frequency, finely near the middle and faster towards the ends (10 Hz steps); it returns to the middle when released. Arrow keys: ±10 Hz">fine
-        <input type="range" id="fine-tune" min="-1000" max="1000" step="1" value="0">
-        <span id="fine-tune-value">0 Hz</span>
-      </label>
       <label title="Band: switches to the last frequency used on it in this browser, or to its middle">band <select id="band"></select></label>
       <label>mode <select id="mode-select"></select></label>
       <button id="vfo-switch" type="button" title="Select the other VFO (each VFO keeps its own frequency and mode); not while transmitting">A&gt;B</button>
