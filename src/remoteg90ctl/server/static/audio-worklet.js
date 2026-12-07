@@ -3,7 +3,8 @@
 // Plays received audio from a ring buffer (stage 3). Playback starts once
 // the target is in (100-200 ms, adaptive); the buffer is held near
 // that level by dropping or repeating a sample now and then, which follows the
-// small difference between the radio's and the browser's clocks. Idea from
+// small difference between the radio's and the browser's clocks and takes
+// what is left over after jitter out of the buffer. Idea from
 // no-sdr (MIT, ideas only), see docs/third-party.md.
 import { RxDsp } from "./rxdsp.js";
 import { NoiseGate } from "./txdsp.js";
@@ -26,6 +27,7 @@ const CALM_QUANTA = Math.round((60 * 48000) / 128); // a minute
 // until then 200 ms.
 const LIMIT_DEFAULT = 9600;
 const LIMIT_ABOVE_TARGET = 1920; // never closer to the target than 40 ms
+const SKIP_ABOVE_TARGET = 960; // 20 ms: one audio frame, as they arrive
 const REPORT_EVERY = 64; // quanta of 128 samples: about 0.17 s
 // The target after an underrun: TARGET_STEP up to TARGET_SLOW, then
 // TARGET_STEP_SLOW, never above TARGET_MAX.
@@ -100,8 +102,11 @@ class RxPlayer extends AudioWorkletProcessor {
             this.catchUp(out);
         }
         else if (this.playing) {
-            // Above twice the target: skip one sample; below half of it: repeat one.
-            const skip = this.buffered > 2 * this.target ? 1 : 0;
+            // More than SKIP_ABOVE_TARGET over the target: skip one sample (0.8%
+            // faster, not heard), so that audio left over after jitter leaves the
+            // buffer in seconds: 100 ms in about 13 s (owner's choice 2026-12-07;
+            // before, only above twice the target). Below half of it: repeat one.
+            const skip = this.buffered > this.target + SKIP_ABOVE_TARGET ? 1 : 0;
             const hold = this.buffered < this.target / 2 ? 1 : 0;
             this.read = (this.read + skip) % CAPACITY;
             this.buffered -= skip;
