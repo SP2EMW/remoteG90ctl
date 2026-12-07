@@ -56,13 +56,12 @@ section 11:
   it was, as the FT8 band scan is (PTT, a call, a tuning, another decoding
   window, a setting changed after a question, a closed page).
 - Waterfall: your own colors (owner's requests 2026-12-06). The "colors"
-  button in the Waterfall block opens the "Waterfall colors" window: five
-  colors, from the weakest signal to the strongest, with smooth steps between
+  button in the Waterfall block opens the "Waterfall colors" window: six
+  colors, from the noise to the strongest signal, with smooth steps between
   them and the palette shown under them; a change colors the new lines,
-  "default" brings the default back. Kept on the account. The default is
-  exactly the palette the waterfall had before (six colors at uneven places,
-  dark where the noise lies); the fields then show the five colors nearest
-  to it.
+  "default" brings the default back. Kept on the account. The colors lie
+  at 0, 20, 45, 65, 85 and 100% of the scale, as in the palette the waterfall
+  always had (dark where the noise lies), which is the default.
 
 ## [0.11.0rc1] — 2026-12-06
 

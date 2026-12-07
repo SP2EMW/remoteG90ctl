@@ -2446,14 +2446,14 @@ function installLevelControls(view: Waterfall): void {
 const SPIKE_KEY = "remoteg90ctl.removeCentreLine";
 const COLOURS_KEY = "remoteg90ctl.waterfallColours";
 
-// The waterfall's five colors (owner's requests 2026-12-06), on the account,
+// The waterfall's six colors (owner's requests 2026-12-06 and 2026-12-07), on the account,
 // set in their own window opened from the Waterfall block; a change colors the
 // new lines, "default" brings back the palette the waterfall always had.
 function installColorControl(view: Waterfall): void {
   const box = el<HTMLElement>("colors");
   const inputs = Array.from(box.querySelectorAll<HTMLInputElement>("#colors-pickers input[type=color]"));
   const preview = el<HTMLCanvasElement>("colors-preview");
-  // null: the default palette; the fields then show the colours nearest to it.
+  // null: the default palette, which the fields then show.
   const show = (colours: readonly string[] | null): void => {
     inputs.forEach((input, i) => (input.value = (colours ?? DEFAULT_COLOURS)[i]));
     view.palette = buildPalette(colours);
@@ -2471,7 +2471,7 @@ function installColorControl(view: Waterfall): void {
     show(colours);
     saveSetting(COLOURS_KEY, coloursText(colours));
   };
-  // A changed field: the five fields become the operator's own colours.
+  // A changed field: the six fields become the operator's own colours.
   for (const input of inputs) {
     input.addEventListener("input", () => save(parseColours(coloursText(inputs.map((i) => i.value)))));
   }
