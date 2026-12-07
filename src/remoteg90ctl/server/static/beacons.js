@@ -302,6 +302,28 @@ export function dashLevels(dashDb) {
 export function weakestWatts(dashes) {
     return dashes < 1 ? "" : `${DASH_WATTS[Math.min(dashes, DASH_WATTS.length) - 1]} W`;
 }
+export function bandSummary(heard, band) {
+    const out = { measured: 0, heard: 0, confirmed: 0, dashes: 0, best: null };
+    for (const h of heard) {
+        if (h.band !== band)
+            continue;
+        out.measured++;
+        if (h.dashes === 0)
+            continue;
+        out.heard++;
+        if (h.confirmed)
+            out.confirmed++;
+        out.dashes = Math.max(out.dashes, h.dashes);
+        if (out.best === null || (h.snrDb ?? -Infinity) > (out.best.snrDb ?? -Infinity))
+            out.best = h;
+    }
+    return out;
+}
+// The band's colour in the table by the beacons heard (of 18): 5 and more
+// good, 2-4 fair, fewer poor.
+export function beaconGrade(heard) {
+    return heard >= 5 ? "good" : heard >= 2 ? "fair" : "poor";
+}
 // Results stay until the next scan, at most three hours (as the FT8 band scan).
 export const BEACONS_KEPT_MS = 3 * 60 * 60 * 1000;
 // Saved results that are still to be shown, or null.

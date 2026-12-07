@@ -337,6 +337,35 @@ export function weakestWatts(dashes: number): string {
   return dashes < 1 ? "" : `${DASH_WATTS[Math.min(dashes, DASH_WATTS.length) - 1]} W`;
 }
 
+// One band of a scan in short, for the Propagation window's band table.
+export interface BandSummary {
+  measured: number; // beacons whose slot came
+  heard: number;
+  confirmed: number; // of those heard: the callsign read
+  dashes: number; // the most dashes heard from one beacon (0: none heard)
+  best: BeaconHeard | null; // the strongest first dash
+}
+
+export function bandSummary(heard: Iterable<BeaconHeard>, band: string): BandSummary {
+  const out: BandSummary = { measured: 0, heard: 0, confirmed: 0, dashes: 0, best: null };
+  for (const h of heard) {
+    if (h.band !== band) continue;
+    out.measured++;
+    if (h.dashes === 0) continue;
+    out.heard++;
+    if (h.confirmed) out.confirmed++;
+    out.dashes = Math.max(out.dashes, h.dashes);
+    if (out.best === null || (h.snrDb ?? -Infinity) > (out.best.snrDb ?? -Infinity)) out.best = h;
+  }
+  return out;
+}
+
+// The band's colour in the table by the beacons heard (of 18): 5 and more
+// good, 2-4 fair, fewer poor.
+export function beaconGrade(heard: number): "good" | "fair" | "poor" {
+  return heard >= 5 ? "good" : heard >= 2 ? "fair" : "poor";
+}
+
 // Results stay until the next scan, at most three hours (as the FT8 band scan).
 export const BEACONS_KEPT_MS = 3 * 60 * 60 * 1000;
 

@@ -21,7 +21,7 @@ import { countryOf, shortCountry } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
 import { CwSkimmer, splitCalls } from "./cw.js";
 import { makeFloating } from "./floating.js";
-import { BEACON_BANDS, BEACON_TONE_HZ, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
+import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
@@ -7677,6 +7677,20 @@ class PropagationWindow {
             const title = `${b}: ${n} station${n === 1 ? "" : "s"} heard, median ${signedDb(median)} dB, best ${signedDb(snrs[n - 1])} dB, weakest ${signedDb(snrs[0])} dB`;
             return cell(`${n} (${signedDb(median)})`, countGrade(n), title);
         }));
+        // The last beacon scan in short: beacons heard and the weakest power heard.
+        const beaconBands = new Set(BEACON_BANDS.map((x) => x.band));
+        const beaconRow = rowOf("beacons", "NCDXF beacons heard on each band by the last beacon scan (of 18), and the weakest power heard from any of them (100, 10, 1 or 0.1 W); green 5+, yellow 2-4, red 0-1. The whole result is under the map", bands.map((b) => {
+            if (!beaconBands.has(b))
+                return cell("", null, `${b}: no NCDXF beacons on this band`);
+            const sum = bandSummary(this.beacons.heard.values(), b);
+            if (sum.measured === 0)
+                return cell("—", null, `${b}: not in the last beacon scan`);
+            if (sum.heard === 0)
+                return cell("0", beaconGrade(0), `${b}: none of ${sum.measured} beacons heard`);
+            const best = sum.best === null ? "" : `; strongest ${BEACONS[sum.best.beacon].call} ${signedDb(sum.best.snrDb ?? 0)} dB`;
+            const title = `${b}: ${sum.heard} of ${sum.measured} beacons heard (${sum.confirmed} with the callsign read), down to ${weakestWatts(sum.dashes)}${best}`;
+            return cell(`${sum.heard} (${weakestWatts(sum.dashes).replace(" ", "")})`, beaconGrade(sum.heard), title);
+        }));
         const estimates = this.estimates;
         const estimateCell = (b, e, path) => {
             if (e === null)
@@ -7691,7 +7705,7 @@ class PropagationWindow {
         estimateRow.className = "band-estimate-row";
         const longRow = rowOf("long path", "Long path: a step below the short path (more hops); with aurora the low bands poor and the others lower (absorption near the poles); a rough estimate", bands.map((b, i) => estimateCell(b, estimates[i]?.lp ?? null, "long path")));
         longRow.className = "band-estimate-row";
-        this.bandTable.replaceChildren(head, clusterRow, scanRow, estimateRow, longRow);
+        this.bandTable.replaceChildren(head, clusterRow, scanRow, beaconRow, estimateRow, longRow);
     }
     showSolar() {
         const latest = this.cluster.solar;

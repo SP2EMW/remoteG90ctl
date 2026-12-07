@@ -6,7 +6,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  bandSummary,
   BEACON_BANDS,
+  beaconGrade,
   BEACONS,
   BEACONS_KEPT_MS,
   beaconAt,
@@ -183,4 +185,17 @@ test("results are kept for three hours", () => {
   assert.equal(keptBeacons("{", now), null);
   const bad = JSON.stringify({ at: now, bands: ["20m", "80m"], heard: [...heard, { band: "80m", beacon: 1 }, { band: "20m", beacon: 99, dashes: 1, snrDb: 1, confirmed: false, at: 1 }, { band: "20m", beacon: 3, dashes: 1, snrDb: 1, dashDb: "x", confirmed: false, at: 1 }] });
   assert.deepEqual(keptBeacons(bad, now), { at: now, bands: ["20m"], heard });
+});
+
+test("a band in short: beacons heard, the weakest power, the strongest beacon", () => {
+  const heard = [
+    { band: "20m", beacon: 13, dashes: 3, snrDb: 24, confirmed: true, at: 1 },
+    { band: "20m", beacon: 14, dashes: 1, snrDb: 9, confirmed: false, at: 2 },
+    { band: "20m", beacon: 0, dashes: 0, snrDb: null, confirmed: false, at: 3 },
+    { band: "15m", beacon: 13, dashes: 4, snrDb: 40, confirmed: true, at: 4 },
+  ];
+  const sum = bandSummary(heard, "20m");
+  assert.deepEqual({ ...sum, best: sum.best.beacon }, { measured: 3, heard: 2, confirmed: 1, dashes: 3, best: 13 });
+  assert.deepEqual(bandSummary(heard, "10m"), { measured: 0, heard: 0, confirmed: 0, dashes: 0, best: null });
+  assert.deepEqual([0, 1, 2, 4, 5, 18].map(beaconGrade), ["poor", "poor", "fair", "fair", "good", "good"]);
 });
