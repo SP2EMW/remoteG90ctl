@@ -103,6 +103,19 @@ import { countryOf, shortCountry } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
 import { CwSkimmer, splitCalls, type Skimmed } from "./cw.js";
 import { makeFloating } from "./floating.js";
+import {
+  BEACON_BANDS,
+  BEACON_TONE_HZ,
+  type BeaconHeard,
+  BEACONS,
+  beaconAt,
+  callHeard,
+  keptBeacons,
+  measureSlot,
+  type Slot,
+  SlotCollector,
+  weakestWatts,
+} from "./beacons.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
@@ -5195,12 +5208,13 @@ async function main(): Promise<void> {
   // Every change of a radio setting from the page passes the band scan first:
   // while it runs, it asks whether to stop (owner's decision 2026-11-27).
   const sendToRadio = radio.send;
+  const beacons = new BeaconScan(radio, listening);
   radio.send = (type, fields) => {
-    if (scan.allows(type)) sendToRadio(type, fields);
+    if (scan.allows(type) && beacons.allows(type)) sendToRadio(type, fields);
     else window.setTimeout(() => radio.revertControls(), 0); // the controls as the radio is
   };
-  cluster.scanRunning = () => scan.running;
-  new PropagationWindow(cluster, account.locator, scan);
+  cluster.scanRunning = () => scan.running || beacons.running;
+  new PropagationWindow(cluster, account.locator, scan, beacons);
   installResizeHandle();
   installColumnHandles();
   const paused = installPause(connection, listening, digital);
@@ -7281,6 +7295,293 @@ class Ft8BandScan {
   }
 }
 
+// The NCDXF/IARU beacon scan (decisions.md D64 point 10; owner's decisions
+// 2026-12-07): started only by its button in the Propagation window. On each
+// beacon band chosen the radio listens 1 kHz below the beacon in U-D, with the
+// preamp and the attenuator off, for one full 3-minute cycle (all 18 beacons);
+// each 10-second slot is measured (beacons.ts) and the beacons heard go on the
+// window's map. It transmits nothing, and is stopped and put back as the FT8
+// band scan is: by a transmission, another decoding window, a change of a
+// radio setting (after a question), a closed page.
+const BEACON_STORE_KEY = "remoteg90ctl.beaconScan"; // localStorage: this browser
+const BEACON_BANDS_KEY = "beaconscan.bands"; // the bands chosen, kept on the account
+const BEACON_SLOTS = BEACONS.length; // a full cycle
+const BEACON_MARK_STEP = 9; // map pixels between a beacon's band circles
+const BEACON_SLOTS_MAX = BEACON_SLOTS + 6; // slots lost (audio gaps) are waited for this long
+
+class BeaconScan {
+  running = false;
+  bands: string[] = [];
+  index = 0;
+  slots = 0; // on this band
+  heard = new Map<string, BeaconHeard>(); // "band beacon" -> the result
+  savedAt: number | null = null;
+  stoppedWhy: string | null = null;
+  onChange: () => void = () => {};
+  private before: { hz: number | null; mode: string | null; frontEnd: string } | null = null;
+  private collector: SlotCollector | null = null;
+  private dial: number | null = null;
+  private countFrom = Infinity; // UTC ms: slots from here on count
+  private lastClock = 0;
+  private measured = new Set<number>(); // beacons measured on this band
+  private asking = false;
+  private starting = false;
+  private tunedAt = 0;
+  private lastAudio = 0;
+  private stallTimer: number | undefined;
+
+  constructor(
+    private readonly radio: Radio,
+    private readonly listening: AudioControl | null,
+  ) {
+    const kept = (() => {
+      try {
+        return keptBeacons(localStorage.getItem(BEACON_STORE_KEY), Date.now());
+      } catch {
+        return null;
+      }
+    })();
+    if (kept !== null) {
+      this.savedAt = kept.at;
+      this.bands = kept.bands;
+      for (const h of kept.heard) this.heard.set(`${h.band} ${h.beacon}`, h);
+    }
+    // Another decoding window (or the FT8 band scan): ask first.
+    modeWindows.set("beacons", () => {
+      if (!this.running) return true;
+      if (!this.confirmStop("another decoding window is opening")) return false;
+      this.stop("another decoding window opened");
+      return true;
+    });
+    radio.retuneListeners.push(() => window.setTimeout(() => this.retuned(), 0));
+    // PTT, an automatic call, a tuning: the scan stops and the radio goes
+    // back, and nothing is transmitted (as the FT8 band scan, scanGate).
+    const gate = { running: scanGate.running, stopForTx: scanGate.stopForTx };
+    scanGate.running = () => this.running || gate.running();
+    scanGate.stopForTx = (why) => {
+      if (!this.running) {
+        gate.stopForTx(why);
+        return;
+      }
+      this.stop(why);
+      errorBox.show(`Beacon scan stopped (${why}); the radio is back as before the scan. Nothing was transmitted: press again to transmit.`);
+    };
+    window.addEventListener("pagehide", () => this.stop("the page was closed"));
+    // No mode is remembered for a band while the scan runs.
+    const before = radio.digitalActive;
+    radio.digitalActive = () => before() || this.running;
+  }
+
+  private retuned(): void {
+    const dial = this.dial;
+    if (!this.running || dial === null || this.radio.frequencyHz === dial || this.asking) return;
+    const since = performance.now() - this.tunedAt;
+    if (since < SCAN_TUNE_WAIT_MS) {
+      window.setTimeout(() => this.retuned(), SCAN_TUNE_WAIT_MS - since + 50);
+      return;
+    }
+    if (this.confirmStop("the frequency was changed")) this.stop("the frequency was changed");
+    else this.tune();
+  }
+
+  // A request to the radio from the page while the scan runs: a change of a
+  // setting asks first; a tuning (it transmits) only stops the scan.
+  allows(type: string): boolean {
+    if (!this.running || this.asking || !(type.startsWith("set_") || type === "atu_tune")) return true;
+    if (type === "atu_tune") {
+      scanGate.stopForTx("antenna tuning");
+      return false;
+    }
+    if (!this.confirmStop("a radio setting is being changed")) {
+      this.tunedAt = performance.now();
+      return false;
+    }
+    this.stop(`a radio setting was changed (${type})`);
+    return true;
+  }
+
+  get chosenBands(): string[] {
+    const all = BEACON_BANDS.map((b) => b.band);
+    try {
+      const saved = JSON.parse(loadSetting(BEACON_BANDS_KEY) ?? "null") as unknown;
+      if (Array.isArray(saved)) return saved.filter((b): b is string => typeof b === "string" && all.includes(b));
+    } catch {
+      // the default below
+    }
+    return all;
+  }
+
+  // From the dialog's Start (a click: listening may start).
+  async start(bands: string[]): Promise<void> {
+    if (this.running || this.starting || bands.length === 0) return;
+    saveSetting(BEACON_BANDS_KEY, JSON.stringify(bands));
+    if (this.listening === null) {
+      errorBox.show("Beacon scan: receive audio does not work in this browser");
+      return;
+    }
+    // PRE/ATT must be known, to be put back after the scan.
+    if (this.radio.frontEndState === "") {
+      this.radio.send("get_front_end");
+      errorBox.show("Beacon scan: the radio's PRE/ATT is not known yet; try again in a moment");
+      return;
+    }
+    if (txGate.busy()) {
+      errorBox.show("Beacon scan: not while transmitting or calling; stop that first");
+      return;
+    }
+    if (!openingModeWindow("beacons")) return;
+    this.starting = true;
+    let listening: boolean;
+    try {
+      listening = await this.listening.ensureListening();
+    } finally {
+      this.starting = false;
+    }
+    if (!listening) {
+      errorBox.show("Beacon scan: listening could not start");
+      return;
+    }
+    if (this.running || txGate.busy() || scanGate.running()) return;
+    const audio = this.listening.audio;
+    this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState };
+    this.bands = bands;
+    this.heard.clear();
+    this.savedAt = null;
+    this.stoppedWhy = null;
+    this.running = true;
+    audio.onClock = (clock) => {
+      this.lastClock = clock.utcMs;
+      this.collector?.setClock(clock);
+    };
+    audio.onPcm = (seq, samples) => {
+      this.lastAudio = performance.now();
+      this.collector?.push(seq, samples);
+    };
+    this.lastAudio = performance.now();
+    this.stallTimer = window.setInterval(() => {
+      if (this.running && performance.now() - this.lastAudio > SCAN_STALL_MS) {
+        this.stop(`no receive audio for ${SCAN_STALL_MS / 1000} s`);
+      }
+    }, 1000);
+    this.asking = true; // the scan's own change
+    this.radio.send("set_front_end", { state: "off" });
+    this.asking = false;
+    this.goTo(0);
+  }
+
+  private goTo(index: number): void {
+    if (!this.running) return;
+    if (index >= this.bands.length) {
+      this.end();
+      return;
+    }
+    this.index = index;
+    this.tune();
+  }
+
+  // 1 kHz below the band's beacon frequency in U-D; slots count once the radio is there.
+  private tune(): void {
+    const band = this.bands[this.index];
+    const dial = (BEACON_BANDS.find((b) => b.band === band)?.hz ?? 0) - BEACON_TONE_HZ;
+    this.slots = 0;
+    this.measured.clear();
+    this.countFrom = Infinity;
+    this.dial = dial;
+    const collector = new SlotCollector();
+    collector.onSlot = (slot) => this.slot(band, slot);
+    this.collector = collector;
+    this.asking = true; // our own retune is not the operator's
+    this.tunedAt = performance.now();
+    this.radio.tuneTo(dial, true);
+    if (this.radio.intendedMode !== "U-D") this.radio.send("set_mode", { mode: "U-D" });
+    this.asking = false;
+    const since = performance.now();
+    const wait = (): void => {
+      if (!this.running || this.dial !== dial) return;
+      if (this.radio.frequencyHz === dial || performance.now() - since > SCAN_TUNE_WAIT_MS) {
+        this.countFrom = this.lastClock + SCAN_AUDIO_DELAY_MS;
+        this.onChange();
+        return;
+      }
+      window.setTimeout(wait, 200);
+    };
+    wait();
+    this.onChange();
+  }
+
+  // One 10-second slot of the band: the beacon whose turn it was.
+  private slot(band: string, slot: Slot): void {
+    if (!this.running || band !== this.bands[this.index] || slot.startMs < this.countFrom) return;
+    this.slots++;
+    if (slot.coverage >= MIN_COVERAGE) {
+      const beacon = beaconAt(band, slot.startMs);
+      const result = measureSlot(slot.samples);
+      const confirmed = callHeard(slot.samples, 48000, result, BEACONS[beacon].call);
+      this.heard.set(`${band} ${beacon}`, { band, beacon, dashes: result.dashes, snrDb: result.snrDb, confirmed, at: slot.startMs });
+      this.measured.add(beacon);
+    }
+    this.onChange();
+    if (this.measured.size >= BEACON_SLOTS || this.slots >= BEACON_SLOTS_MAX) this.goTo(this.index + 1);
+  }
+
+  private confirmStop(why: string): boolean {
+    this.asking = true;
+    const stop = window.confirm(
+      `The beacon scan is running (${this.bands[this.index] ?? ""}, slot ${Math.min(this.slots + 1, BEACON_SLOTS)}/${BEACON_SLOTS}): ${why}.\n\n` +
+        "OK: stop the scan (the radio goes back to the frequency, mode and PRE/ATT from before).\nCancel: go on with the scan.",
+    );
+    this.asking = false;
+    return stop;
+  }
+
+  stop(why: string): void {
+    if (!this.running) return;
+    this.stoppedWhy = `${why}, on ${this.bands[this.index] ?? "?"}`;
+    console.info(`Beacon scan stopped: ${this.stoppedWhy}`);
+    this.end();
+  }
+
+  private end(): void {
+    this.running = false;
+    window.clearInterval(this.stallTimer);
+    this.dial = null;
+    this.collector = null;
+    const audio = this.listening?.audio;
+    if (audio !== undefined) {
+      audio.onPcm = null;
+      audio.onClock = () => {};
+    }
+    const before = this.before;
+    this.before = null;
+    if (before !== null) {
+      this.asking = true;
+      if (before.hz !== null) this.radio.tuneTo(before.hz, before.mode !== null);
+      if (before.mode !== null) this.radio.requestMode(before.mode);
+      if (before.frontEnd !== "") this.radio.send("set_front_end", { state: before.frontEnd });
+      this.asking = false;
+    }
+    this.savedAt = Date.now();
+    try {
+      localStorage.setItem(BEACON_STORE_KEY, JSON.stringify({ at: this.savedAt, bands: this.bands, heard: [...this.heard.values()] }));
+    } catch {
+      // the results stay on the page until it is closed
+    }
+    this.onChange();
+  }
+
+  progress(): string {
+    if (!this.running) {
+      if (this.savedAt === null) return "";
+      const n = [...this.heard.values()].filter((h) => h.dashes > 0).length;
+      const stopped = this.stoppedWhy === null ? "" : ` (stopped: ${this.stoppedWhy})`;
+      return `last beacon scan ${new Date(this.savedAt).toISOString().slice(11, 16)} UTC: ${n} heard${stopped}`;
+    }
+    const left = (this.bands.length - this.index) * BEACON_SLOTS - Math.min(this.slots, BEACON_SLOTS);
+    const waiting = this.countFrom === Infinity || this.lastClock < this.countFrom ? ", tuning" : "";
+    return `beacons on ${this.bands[this.index]} (${this.index + 1}/${this.bands.length}), slot ${Math.min(this.slots + 1, BEACON_SLOTS)}/${BEACON_SLOTS}${waiting}; about ${Math.ceil((left * 10) / 60)} min left`;
+  }
+}
+
 const BAND_COLOURS: Record<string, string> = {
   "160m": "#b48cff",
   "80m": "#7aa2ff",
@@ -7319,6 +7620,10 @@ class PropagationWindow {
   private readonly scanList = el<HTMLElement>("scan-list");
   private readonly scanDialog = el<HTMLDialogElement>("scan-dialog");
   private readonly scanBands = el<HTMLElement>("scan-bands");
+  private readonly beaconButton = el<HTMLButtonElement>("beacon-start");
+  private readonly beaconState = el<HTMLElement>("beacon-state");
+  private readonly beaconDialog = el<HTMLDialogElement>("beacon-dialog");
+  private readonly beaconBands = el<HTMLElement>("beacon-bands");
   private readonly bandTable = el<HTMLElement>("prop-bands");
   private bandsShownAt = 0;
   private estimateTimer: number | undefined;
@@ -7330,6 +7635,7 @@ class PropagationWindow {
     private readonly cluster: ClusterWindow,
     locator: string,
     private readonly scan: Ft8BandScan,
+    private readonly beacons: BeaconScan,
   ) {
     this.home = locatorCentre(locator);
     this.map.width = MAP_WIDTH;
@@ -7385,6 +7691,37 @@ class PropagationWindow {
       void scan.start(bands);
     });
     scan.onChange = () => this.showScan();
+    // The NCDXF beacon scan: the beacon bands in a dialog, then Start (D64 point 10).
+    this.beaconButton.addEventListener("click", () => {
+      if (beacons.running) {
+        beacons.stop("Stop scan");
+        return;
+      }
+      const chosen = beacons.chosenBands;
+      this.beaconBands.replaceChildren(
+        ...BEACON_BANDS.map(({ band, hz }) => {
+          const label = document.createElement("label");
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.value = band;
+          input.checked = chosen.includes(band);
+          label.append(input, ` ${band} (${(hz / 1e6).toFixed(3)} MHz)`);
+          return label;
+        }),
+      );
+      this.beaconDialog.showModal();
+    });
+    el<HTMLButtonElement>("beacon-cancel").addEventListener("click", () => this.beaconDialog.close());
+    el<HTMLButtonElement>("beacon-go").addEventListener("click", () => {
+      const bands = Array.from(this.beaconBands.querySelectorAll<HTMLInputElement>("input:checked")).map((i) => i.value);
+      this.beaconDialog.close();
+      if (bands.length === 0) {
+        errorBox.show("Beacon scan: choose at least one band");
+        return;
+      }
+      void beacons.start(bands);
+    });
+    beacons.onChange = () => this.showScan();
     cluster.onSpots = () => {
       // New spots come often: the table at most every 5 s.
       if (!this.box.hidden && performance.now() - this.bandsShownAt > 5000) this.showBands();
@@ -7409,6 +7746,13 @@ class PropagationWindow {
       );
       if (!ok) return;
       this.scan.stop("the Propagation window was closed");
+    }
+    if (!open && this.beacons.running) {
+      const ok = window.confirm(
+        `The beacon scan is running (band ${this.beacons.bands[this.beacons.index]}). Closing the window stops it, and the radio goes back to the frequency, mode and PRE/ATT from before the scan. Close?`,
+      );
+      if (!ok) return;
+      this.beacons.stop("the Propagation window was closed");
     }
     this.box.hidden = !open;
     this.openButton.classList.toggle("active", open);
@@ -7444,6 +7788,9 @@ class PropagationWindow {
     this.scanButton.textContent = this.scan.running ? "Stop scan" : "Scan FT8 bands";
     this.scanButton.classList.toggle("active", this.scan.running);
     this.scanState.textContent = this.scan.progress();
+    this.beaconButton.textContent = this.beacons.running ? "Stop scan" : "Scan beacons";
+    this.beaconButton.classList.toggle("active", this.beacons.running);
+    this.beaconState.textContent = this.beacons.progress();
     const unplaced = [...this.scan.stations.values()].filter((st) => st.grid === null || locatorCentre(st.grid) === null);
     unplaced.sort((a, b) => a.band.localeCompare(b.band, undefined, { numeric: true }) || b.snr - a.snr);
     // The list holds only these; the others are on the map (owner's request 2026-11-30).
@@ -7654,7 +8001,28 @@ class PropagationWindow {
       const sy = ((90 - at.lat) / 180) * MAP_HEIGHT;
       if (Math.abs(sx - point.x) <= reach && Math.abs(sy - point.y) <= reach) near.push(st);
     }
-    if (near.length === 0) {
+    // The NCDXF beacons there (their row of circles is wider than a station).
+    const beaconLines: string[] = [];
+    BEACONS.forEach((beacon, index) => {
+      const at = locatorCentre(beacon.grid);
+      const results = this.beacons.bands.map((band) => this.beacons.heard.get(`${band} ${index}`)).filter((h) => h !== undefined);
+      if (at === null || results.length === 0) return;
+      const sx = ((at.lon + 180) / 360) * MAP_WIDTH;
+      const sy = ((90 - at.lat) / 180) * MAP_HEIGHT;
+      const half = (results.length * BEACON_MARK_STEP) / 2;
+      if (Math.abs(sx - point.x) > half + reach || Math.abs(sy - point.y) > BEACON_MARK_STEP / 2 + reach) return;
+      const km = this.home === null ? "" : `, ${Math.round(distanceKm(this.home, at))} km`;
+      beaconLines.push(`${beacon.call} — ${beacon.place}${km}`);
+      for (const h of results) {
+        const time = new Date(h.at).toISOString().slice(11, 16);
+        beaconLines.push(
+          h.dashes === 0
+            ? `  ${h.band} not heard, ${time} UTC`
+            : `  ${h.band} heard down to ${weakestWatts(h.dashes)}, ${signedDb(h.snrDb ?? 0)} dB, callsign ${h.confirmed ? "read" : "not read"}, ${time} UTC`,
+        );
+      }
+    });
+    if (near.length === 0 && beaconLines.length === 0) {
       this.hideMapTip();
       return;
     }
@@ -7666,6 +8034,7 @@ class PropagationWindow {
       return `${st.band} ${st.call} — ${countryOf(st.call) ?? "country unknown"}, ${st.grid ?? ""}, ${signedDb(st.snr)} dB, ${time} UTC${km}`;
     });
     if (near.length > MAP_TIP_MAX) lines.push(`+${near.length - MAP_TIP_MAX} more`);
+    lines.unshift(...beaconLines);
     this.mapTip.textContent = lines.join("\n");
     this.mapTip.hidden = false;
     this.map.title = ""; // not the map's own tooltip over the bubble
@@ -7747,6 +8116,39 @@ class PropagationWindow {
       ctx.fillStyle = BAND_COLOURS[st.band] ?? "#fff";
       ctx.fillRect(x(at.lon) - 2.5, y(at.lat) - 2.5, 5, 5);
     }
+    // The NCDXF beacons of the last beacon scan: a circle for each band
+    // scanned, in a row at the beacon's place.
+    BEACONS.forEach((beacon, index) => {
+      const at = locatorCentre(beacon.grid);
+      const results = this.beacons.bands.map((band) => this.beacons.heard.get(`${band} ${index}`)).filter((h) => h !== undefined);
+      if (at === null) return;
+      results.forEach((h, i) => {
+        const cx = x(at.lon) + (i - (results.length - 1) / 2) * BEACON_MARK_STEP;
+        const cy = y(at.lat);
+        const colour = BAND_COLOURS[h.band] ?? "#fff";
+        ctx.beginPath();
+        if (h.dashes === 0) {
+          ctx.fillStyle = "#7d8794";
+          ctx.arc(cx, cy, 1.5, 0, 2 * Math.PI);
+          ctx.fill();
+          return;
+        }
+        // The weaker the dash still heard, the larger.
+        ctx.arc(cx, cy, 2 + 0.6 * h.dashes, 0, 2 * Math.PI);
+        if (h.confirmed) {
+          ctx.fillStyle = colour;
+          ctx.fill();
+          ctx.strokeStyle = "#000";
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = colour;
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+        }
+        ctx.lineWidth = 1;
+      });
+    });
     if (this.home !== null) {
       ctx.strokeStyle = "#ff8080";
       ctx.lineWidth = 2;

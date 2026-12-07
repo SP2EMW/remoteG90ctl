@@ -322,6 +322,29 @@ export function splitCalls(text: string): (string | { call: string })[] {
   return parts;
 }
 
+// A short piece of audio with one signal at `toneHz` read by a channel of its
+// own (the beacon scan, beacons.ts: a callsign of a few seconds). `lead`:
+// audio played first, for the channel to learn the signal's level and the
+// noise; `speedWpm`: the speed the reading starts from. Only the text of
+// `samples` is given back.
+export function readCw(samples: Float32Array, sampleRate: number, toneHz: number, lead: Float32Array, speedWpm: number): string {
+  const decimation = Math.max(1, Math.round(sampleRate / WORK_RATE));
+  const down = (x: Float32Array): Float32Array => {
+    const out = new Float32Array(Math.floor(x.length / decimation));
+    for (let i = 0; i < out.length; i++) {
+      let sum = 0;
+      for (let k = 0; k < decimation; k++) sum += x[i * decimation + k];
+      out[i] = sum / decimation;
+    }
+    return out;
+  };
+  const channel = new CwChannel(toneHz);
+  // Silence at the end: the last word is decoded once it has ended.
+  channel.push(down(lead));
+  channel.dotMs = 1200 / speedWpm;
+  return channel.push(down(samples)) + channel.push(new Float32Array((WORD_WAIT_MAX_MS / 1000 + 0.5) * WORK_RATE));
+}
+
 export interface Skimmed {
   id: number;
   toneHz: number;

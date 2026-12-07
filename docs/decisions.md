@@ -601,6 +601,26 @@ automatic change made so far is allowed):
    frequency, the mode and the preamp/attenuator setting from before come
    back.
    Closing the window warns that the scan will stop, and stops it.
+10. The NCDXF/IARU beacon scan in the Propagation window (07.12.2026):
+    started only by its button in the window, on the beacon bands chosen
+    there (14.100, 18.110, 21.150, 24.930 and 28.200 MHz); it switches the
+    attenuator and the preamp off for the whole scan; on each band it tunes
+    1 kHz below the beacon frequency in U-D and listens for one full 3-minute
+    cycle (all 18 beacons), then moves to the next band; the beacons heard go
+    on the window's map by band. It transmits nothing. When it ends or is
+    stopped, the frequency, the mode and the preamp/attenuator setting from
+    before come back. Closing the window warns that the scan will stop, and
+    stops it.
+    What is measured (owner's decisions 07.12.2026): from the receive audio,
+    in each 10-second slot, the beacon's one-second dashes (100, 10, 1 and
+    0.1 W) and the level of the first above the noise; the callsign is read
+    by the CW skimmer's decoder, so that another signal on the frequency is
+    not taken for the beacon. A beacon not heard may be off the air: the scan
+    cannot tell that from no propagation. Results are kept for 3 hours, as
+    the FT8 band scan's. The scan is stopped as the FT8 band scan is: by PTT,
+    a call or a tuning (before anything is transmitted), by another decoding
+    window, by a change of a radio setting after a question, by receive
+    audio lost for 10 s or a closed page; the two scans never run together.
 
 Seek, tuning by a click on the waterfall and the SSB dialog's "This computer"
 are the operator's own actions.
@@ -612,7 +632,7 @@ state nobody chose. Each such change is therefore decided by the maintainer
 first.
 
 **Consequences:** a feature that would change a radio setting without the
-operator's direct action (a beacon monitor hopping bands, for example) is not
+operator's direct action (a scan of stored frequencies, for example) is not
 built until the maintainer adds it to this list.
 
 ## D63. DX cluster: spots through a separate process

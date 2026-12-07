@@ -319,6 +319,29 @@ export function splitCalls(text) {
         parts.push(text.slice(from));
     return parts;
 }
+// A short piece of audio with one signal at `toneHz` read by a channel of its
+// own (the beacon scan, beacons.ts: a callsign of a few seconds). `lead`:
+// audio played first, for the channel to learn the signal's level and the
+// noise; `speedWpm`: the speed the reading starts from. Only the text of
+// `samples` is given back.
+export function readCw(samples, sampleRate, toneHz, lead, speedWpm) {
+    const decimation = Math.max(1, Math.round(sampleRate / WORK_RATE));
+    const down = (x) => {
+        const out = new Float32Array(Math.floor(x.length / decimation));
+        for (let i = 0; i < out.length; i++) {
+            let sum = 0;
+            for (let k = 0; k < decimation; k++)
+                sum += x[i * decimation + k];
+            out[i] = sum / decimation;
+        }
+        return out;
+    };
+    const channel = new CwChannel(toneHz);
+    // Silence at the end: the last word is decoded once it has ended.
+    channel.push(down(lead));
+    channel.dotMs = 1200 / speedWpm;
+    return channel.push(down(samples)) + channel.push(new Float32Array((WORD_WAIT_MAX_MS / 1000 + 0.5) * WORK_RATE));
+}
 const FFT_SIZE = 2048; // at WORK_RATE: about 4 Hz a bin, 0.26 s
 const SCAN_EVERY = 4000; // samples at WORK_RATE between looks for signals (0.5 s)
 const FIND_DB = 10; // a tone this far above the noise floor is a signal

@@ -113,6 +113,11 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   to, co usłyszał ostatni przegląd pasm FT8, i zgrubna ocena. **Przegląd pasm
   FT8** (uruchamiany tylko z tego okna) słucha czterech okresów FT8 na każdym
   paśmie z włączonym tłumikiem, nanosi usłyszane stacje na mapę, a potem
+  przywraca ustawienia radia. **Przegląd beaconów NCDXF** (też uruchamiany
+  tylko z tego okna) słucha jednego 3-minutowego cyklu na każdym wybranym
+  paśmie beaconów (14,100, 18,110, 21,150, 24,930, 28,200 MHz) z wyłączonymi
+  PRE i ATT, czyta znak każdego beacona i jego kreski 100, 10, 1 i 0,1 W,
+  pokazuje na mapie, które beacony było słychać i do jakiej mocy, a potem
   przywraca ustawienia radia.
 - **Dziennik łączności** dla każdego konta, z importem i eksportem ADIF. Do
   LoTW wysyłasz eksport programem TQSL z ARRL na swoim komputerze („export
