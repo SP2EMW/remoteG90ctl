@@ -15,6 +15,13 @@ section 11:
 
 ## [Unreleased]
 
+### Changed
+
+- Receive audio: what is left in the buffer above its target leaves it in
+  seconds (100 ms in about 13 s): one sample in 128 is skipped from 20 ms
+  above the target, not only above twice the target as before. The delay
+  after a spell of jitter comes down by itself.
+
 ### Fixed
 
 - RTTY: the AFC no longer wanders with no signal when the radio's filter is

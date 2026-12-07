@@ -53,6 +53,26 @@ test("the page's limit sets where a burst is cut, never closer than 40 ms above 
   assert.ok(second.p.buffered > 9000 - 3 * QUANTUM);
 });
 
+test("audio left over the target leaves the buffer in seconds, down to 20 ms above it", () => {
+  const { p, push, play } = player();
+  p.port.onmessage({ data: { type: "limit", limit: 48000 } }); // no cut: the slow way is looked at
+  push(new Float32Array(4800 + 4800).fill(0.3)); // 100 ms over the 100 ms target
+  // Audio comes in as fast as it is played: 15 s of quanta.
+  let quanta = 0;
+  let at5 = 0;
+  for (; quanta < (15 * 48000) / QUANTUM; quanta++) {
+    push(new Float32Array(QUANTUM).fill(0.3));
+    const out = play();
+    for (const v of out) assert.ok(Math.abs(v - 0.3) < 1e-6);
+    if (quanta === Math.round((5 * 48000) / QUANTUM)) at5 = p.buffered;
+  }
+  // One sample a quantum: 1875 samples (39 ms) gone after 5 s.
+  assert.ok(Math.abs(at5 - (9600 - 1875)) < 2 * QUANTUM, `after 5 s ${at5}`);
+  // At 20 ms above the target it stays: no more is skipped.
+  assert.ok(p.buffered >= 4800 + 960 - QUANTUM && p.buffered <= 4800 + 960 + QUANTUM, `buffered ${p.buffered}`);
+  assert.equal(p.underruns, 0);
+});
+
 test("the target grows after an underrun and starts small", () => {
   const { p, push, play } = player();
   assert.equal(p.target, 4800);
