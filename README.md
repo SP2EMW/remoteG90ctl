@@ -116,7 +116,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   cycle on each beacon band chosen (14.100, 18.110, 21.150, 24.930,
   28.200 MHz) with PRE and ATT off, reads each beacon's callsign and its
   100, 10, 1 and 0.1 W dashes, shows on the map which beacons were heard and
-  down to which power, and then puts the radio back as it was.
+  down to which power, and then puts the radio back as it was. (remoteG90ctl
+  is not affiliated with or endorsed by the NCDXF or the IARU.)
 - **A station log** per account, with ADIF import and export. To LoTW you
   upload the export with ARRL's TQSL on your own computer ("export ADIF" in
   the Log window, then "Sign and upload" in TQSL, or
