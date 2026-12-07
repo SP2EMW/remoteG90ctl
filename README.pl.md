@@ -119,7 +119,10 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   PRE i ATT, czyta znak każdego beacona i jego kreski 100, 10, 1 i 0,1 W,
   pokazuje na mapie, które beacony było słychać i do jakiej mocy, a potem
   przywraca ustawienia radia. (remoteG90ctl nie jest powiązany z NCDXF ani
-  IARU i nie jest przez nie zatwierdzony.)
+  IARU i nie jest przez nie zatwierdzony.) Z obu przeglądów mapa cieniuje
+  domniemany zasięg na każdym paśmie: w każdym kierunku do najdalszej
+  usłyszanej stacji albo beacona; przełącznik nad mapą pokazuje jedno pasmo
+  albo wszystkie.
 - **Dziennik łączności** dla każdego konta, z importem i eksportem ADIF. Do
   LoTW wysyłasz eksport programem TQSL z ARRL na swoim komputerze („export
   ADIF” w oknie Log, potem „Sign and upload” w TQSL albo

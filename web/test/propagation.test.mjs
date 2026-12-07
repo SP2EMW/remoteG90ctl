@@ -195,3 +195,33 @@ test("distance for the map's bubble", async () => {
   assert.ok(Math.abs(distanceKm({ lat: 0, lon: 0 }, { lat: 0, lon: 90 }) - 10008) < 5);
   assert.equal(distanceKm({ lat: 10, lon: 10 }, { lat: 10, lon: 10 }), 0);
 });
+
+test("the presumed range: the farthest station heard in each 15-degree sector", async () => {
+  const { bearingDeg, destination, distanceKm, reachOutlines, reachSectors, REACH_SECTORS } = await import(
+    "../../src/remoteg90ctl/server/static/propagation.js"
+  );
+  const home = { lat: 53.5, lon: 17 };
+  assert.ok(Math.abs(bearingDeg(home, { lat: 60, lon: 17 })) < 0.01 || Math.abs(bearingDeg(home, { lat: 60, lon: 17 }) - 360) < 0.01);
+  assert.ok(Math.abs(bearingDeg(home, { lat: 40, lon: 17 }) - 180) < 0.01);
+  assert.ok(Math.abs(bearingDeg({ lat: 0, lon: 0 }, { lat: 0, lon: 10 }) - 90) < 0.01);
+  const at = (bearing, km) => destination(home.lat, home.lon, bearing, km);
+  const reach = reachSectors(home, [at(5, 800), at(10, 2500), at(100, 1200), at(275, 6000), home]);
+  assert.equal(reach.length, REACH_SECTORS);
+  assert.ok(Math.abs(reach[0] - 2500) < 5, `north ${reach[0]}`); // the farther of the two
+  assert.ok(Math.abs(reach[6] - 1200) < 5, `east ${reach[6]}`);
+  assert.ok(Math.abs(reach[18] - 6000) < 5, `west ${reach[18]}`);
+  assert.equal(reach.filter((km) => km > 0).length, 3); // nothing heard elsewhere: empty
+  const outlines = reachOutlines(home, reach);
+  assert.equal(outlines.length, 3);
+  for (const outline of outlines) {
+    assert.deepEqual(outline[0], home);
+    // No jump in longitude; every point within the sector's distance.
+    for (let i = 1; i < outline.length; i++) assert.ok(Math.abs(outline[i].lon - outline[i - 1].lon) <= 180);
+  }
+  const north = outlines[0];
+  const far = Math.max(...north.map((p) => distanceKm(home, { lat: p.lat, lon: p.lon })));
+  assert.ok(Math.abs(far - 2500) < 5, `far ${far}`);
+  // Across the date line the longitudes run on.
+  const pacific = reachOutlines({ lat: 0, lon: 175 }, reachSectors({ lat: 0, lon: 175 }, [{ lat: 0, lon: -170 }]));
+  assert.ok(Math.max(...pacific[0].map((p) => p.lon)) > 180);
+});
