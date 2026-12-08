@@ -186,7 +186,7 @@ export function greatCircle(a, b, stepKm = 250) {
 // the nearer the heavier; `alpha` is 1 at a station and falls to 0 at the
 // radius, and is 0 (with `snr` NaN) where no station is that near: nothing is
 // said about places nobody was heard from.
-export const FIELD_RADIUS_KM = 800;
+export const FIELD_RADIUS_KM = 1200; // owner's choice 2026-12-08 (800 at first)
 export function snrField(stations, cols = 360, rows = 180) {
     const weight = new Float32Array(cols * rows);
     const sum = new Float32Array(cols * rows);

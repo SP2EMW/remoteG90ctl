@@ -7852,7 +7852,7 @@ class PropagationWindow {
     if (field) {
       const legend = document.createElement("span");
       legend.className = "snr-legend";
-      legend.title = "The field on the map: the SNR the FT8 band scan heard around its stations (within 800 km of one), from blue (-20 dB and below) through green and yellow to red (+10 dB and above)";
+      legend.title = "The field on the map: the SNR the FT8 band scan heard around its stations (within 1200 km of one), from blue (-20 dB and below) through green and yellow to red (+10 dB and above)";
       const bar = document.createElement("span");
       bar.className = "snr-bar";
       bar.style.background = `linear-gradient(to right, ${SNR_COLOURS.map(([, r, g, b]) => `rgb(${r}, ${g}, ${b})`).join(", ")})`;
@@ -8216,7 +8216,7 @@ class PropagationWindow {
     // What the last scans heard (owner's choices 2026-12-08; the sectors of
     // the first version widened with the distance and misled).
     // The FT8 band scan, with one band chosen: a field around its stations
-    // coloured by the SNR heard, fading to nothing 800 km from the nearest.
+    // coloured by the SNR heard, fading to nothing 1200 km from the nearest.
     if (this.viewBand !== null) {
       const stations: { lat: number; lon: number; snr: number }[] = [];
       for (const st of this.scan.stations.values()) {

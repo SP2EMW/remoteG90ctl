@@ -234,7 +234,7 @@ export function greatCircle(a: { lat: number; lon: number }, b: { lat: number; l
 // the nearer the heavier; `alpha` is 1 at a station and falls to 0 at the
 // radius, and is 0 (with `snr` NaN) where no station is that near: nothing is
 // said about places nobody was heard from.
-export const FIELD_RADIUS_KM = 800;
+export const FIELD_RADIUS_KM = 1200; // owner's choice 2026-12-08 (800 at first)
 
 export interface SnrField {
   cols: number;

@@ -220,7 +220,7 @@ test("a great circle: both ends, steps, no jump in longitude", async () => {
 
 test("the SNR field: around the stations heard, the nearer the heavier, empty elsewhere", async () => {
   const { destination, FIELD_RADIUS_KM, snrColour, snrField } = await import("../../src/remoteg90ctl/server/static/propagation.js");
-  assert.equal(FIELD_RADIUS_KM, 800);
+  assert.equal(FIELD_RADIUS_KM, 1200);
   const at = (field, lat, lon) => {
     const i = Math.floor(90 - lat) * field.cols + Math.floor(lon + 180);
     return { snr: field.snr[i], alpha: field.alpha[i] };
@@ -229,10 +229,10 @@ test("the SNR field: around the stations heard, the nearer the heavier, empty el
   assert.equal(one.snr.length, 360 * 180);
   const here = at(one, 50.5, 10.5);
   assert.ok(Math.abs(here.snr + 7) < 1e-6 && here.alpha > 0.99, JSON.stringify(here));
-  const half = destination(50.5, 10.5, 180, 400);
+  const half = destination(50.5, 10.5, 180, 600);
   const mid = at(one, half.lat, half.lon);
   assert.ok(Math.abs(mid.snr + 7) < 1e-6 && Math.abs(mid.alpha - 0.5) < 0.1, JSON.stringify(mid));
-  const far = destination(50.5, 10.5, 90, 900);
+  const far = destination(50.5, 10.5, 90, 1300);
   assert.ok(Number.isNaN(at(one, far.lat, far.lon).snr) && at(one, far.lat, far.lon).alpha === 0);
   assert.ok(Number.isNaN(at(one, -30.5, 100.5).snr));
   // Two stations: between them a value between theirs, nearer to the nearer one.

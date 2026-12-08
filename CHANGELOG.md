@@ -59,7 +59,7 @@ section 11:
   heard, in the band's color; the weaker the dash still heard, the thicker;
   dashed when the callsign was not read. FT8 band scan, with one band
   chosen: a field around its stations colored by the SNR heard (blue at
-  -20 dB to red at +10 dB), reaching 800 km from a station; empty where
+  -20 dB to red at +10 dB), reaching 1200 km from a station; empty where
   nobody was heard. With "all": the stations, beacons and lines of every
   band, without the field.
 - Propagation window: the **NCDXF beacon scan** ("Scan beacons"; decisions.md
