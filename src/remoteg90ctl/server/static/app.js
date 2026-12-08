@@ -16,7 +16,7 @@ import { DEFAULT_COLUMNS, columnTemplate, dragColumns, parseColumns } from "./co
 import { DEFAULT_MACROS, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
 import { SPOT_BANDS, SPOT_MODES, recentSpots, spotBand, spotMode, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
-import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, locatorCentre, reachOutlines, reachSectors, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
+import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, locatorCentre, greatCircle, SNR_COLOURS, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
 import { countryOf, shortCountry } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
 import { CwSkimmer, splitCalls } from "./cw.js";
@@ -7029,6 +7029,7 @@ class Ft8BandScan {
 const BEACON_STORE_KEY = "remoteg90ctl.beaconScan"; // localStorage: this browser
 const BEACON_BANDS_KEY = "beaconscan.bands"; // the bands chosen, kept on the account
 const BEACON_SLOTS = BEACONS.length; // a full cycle
+const FIELD_OPACITY = 0.6; // of the FT8 SNR field at a station
 const BEACON_MARK_STEP = 9; // map pixels between a beacon's band circles
 const BEACON_SLOTS_MAX = BEACON_SLOTS + 6; // slots lost (audio gaps) are waited for this long
 class BeaconScan {
@@ -7542,23 +7543,6 @@ class PropagationWindow {
             this.showBands();
         }
     }
-    // What was heard on a band with a known place: the FT8 scan's stations that
-    // sent a locator, and the beacons heard for sure (the callsign read, or two
-    // dashes 10 dB apart: one dash alone could be another signal).
-    heardPlaces(band) {
-        const places = [];
-        for (const st of this.scan.stations.values()) {
-            const at = st.band !== band || st.grid === null ? null : locatorCentre(st.grid);
-            if (at !== null)
-                places.push(at);
-        }
-        for (const h of this.beacons.heard.values()) {
-            const at = h.band !== band || !(h.confirmed || h.dashes >= 2) ? null : locatorCentre(BEACONS[h.beacon].grid);
-            if (at !== null)
-                places.push(at);
-        }
-        return places;
-    }
     // The bands either scan covered, in the order of the band table.
     scannedBands() {
         const scanned = new Set([...this.scan.bands, ...[...this.beacons.heard.values()].map((h) => h.band)]);
@@ -7588,6 +7572,18 @@ class PropagationWindow {
             });
             return button;
         }));
+        // The field's colours, while a band with FT8 stations is shown.
+        const field = this.viewBand !== null && [...this.scan.stations.values()].some((st) => st.band === this.viewBand && st.grid !== null);
+        if (field) {
+            const legend = document.createElement("span");
+            legend.className = "snr-legend";
+            legend.title = "The field on the map: the SNR the FT8 band scan heard around its stations (within 800 km of one), from blue (-20 dB and below) through green and yellow to red (+10 dB and above)";
+            const bar = document.createElement("span");
+            bar.className = "snr-bar";
+            bar.style.background = `linear-gradient(to right, ${SNR_COLOURS.map(([, r, g, b]) => `rgb(${r}, ${g}, ${b})`).join(", ")})`;
+            legend.append(`FT8 ${SNR_COLOURS[0][0]} dB`, bar, `+${SNR_COLOURS[SNR_COLOURS.length - 1][0]} dB`);
+            this.mapBands.append(legend);
+        }
     }
     // The whole result of the last beacon scan under the map (owner's request
     // 2026-12-07): a row for each beacon, a column for each band scanned.
@@ -7939,28 +7935,59 @@ class PropagationWindow {
         ctx.beginPath();
         ctx.arc(x(sun.lon), y(sun.lat), 6, 0, 2 * Math.PI);
         ctx.fill();
-        // The presumed range (owner's request 2026-12-07): on each band shown, in
-        // every 15-degree sector around this station, out to the farthest station
-        // or beacon heard there by the last scans. Empty where nothing was heard.
-        const home = this.home;
-        if (home !== null) {
-            for (const band of this.scannedBands()) {
-                if (!this.shows(band))
-                    continue;
-                const colour = BAND_COLOURS[band] ?? "#ffffff";
-                ctx.fillStyle = `${colour}38`;
-                ctx.strokeStyle = `${colour}90`;
-                for (const outline of reachOutlines(home, reachSectors(home, this.heardPlaces(band)))) {
-                    // Drawn three times, a map's width apart: a field that crosses 180 degrees shows on both sides.
-                    for (const shift of [-MAP_WIDTH, 0, MAP_WIDTH]) {
-                        ctx.beginPath();
-                        outline.forEach((p, i) => (i === 0 ? ctx.moveTo(x(p.lon) + shift, y(p.lat)) : ctx.lineTo(x(p.lon) + shift, y(p.lat))));
-                        ctx.closePath();
-                        ctx.fill();
-                        ctx.stroke();
+        // What the last scans heard (owner's choices 2026-12-08; the sectors of
+        // the first version widened with the distance and misled).
+        // The FT8 band scan, with one band chosen: a field around its stations
+        // coloured by the SNR heard, fading to nothing 800 km from the nearest.
+        if (this.viewBand !== null) {
+            const stations = [];
+            for (const st of this.scan.stations.values()) {
+                const at = st.band !== this.viewBand || st.grid === null ? null : locatorCentre(st.grid);
+                if (at !== null)
+                    stations.push({ ...at, snr: st.snr });
+            }
+            if (stations.length > 0) {
+                const field = snrField(stations);
+                const small = document.createElement("canvas");
+                small.width = field.cols;
+                small.height = field.rows;
+                const sctx = small.getContext("2d");
+                if (sctx !== null) {
+                    const image = sctx.createImageData(field.cols, field.rows);
+                    for (let i = 0; i < field.snr.length; i++) {
+                        if (!(field.alpha[i] > 0))
+                            continue;
+                        image.data.set(snrColour(field.snr[i]), 4 * i);
+                        image.data[4 * i + 3] = Math.round(FIELD_OPACITY * 255 * field.alpha[i]);
                     }
+                    sctx.putImageData(image, 0, 0);
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.drawImage(small, 0, 0, MAP_WIDTH, MAP_HEIGHT);
                 }
             }
+        }
+        // The beacon scan: a line along the great circle to each beacon heard, in
+        // the band's colour; the weaker the dash still heard, the thicker; dashed
+        // when the callsign was not read.
+        const home = this.home;
+        if (home !== null) {
+            for (const h of this.beacons.heard.values()) {
+                const at = h.dashes === 0 || !this.shows(h.band) ? null : locatorCentre(BEACONS[h.beacon].grid);
+                if (at === null)
+                    continue;
+                const path = greatCircle(home, at);
+                ctx.strokeStyle = `${BAND_COLOURS[h.band] ?? "#ffffff"}c0`;
+                ctx.lineWidth = 0.4 + 0.6 * h.dashes;
+                ctx.setLineDash(h.confirmed ? [] : [5, 4]);
+                // Drawn three times, a map's width apart: a line that crosses 180 degrees shows on both sides.
+                for (const shift of [-MAP_WIDTH, 0, MAP_WIDTH]) {
+                    ctx.beginPath();
+                    path.forEach((p, i) => (i === 0 ? ctx.moveTo(x(p.lon) + shift, y(p.lat)) : ctx.lineTo(x(p.lon) + shift, y(p.lat))));
+                    ctx.stroke();
+                }
+            }
+            ctx.setLineDash([]);
+            ctx.lineWidth = 1;
         }
         // Stations heard by the scan that sent a locator, by band.
         for (const st of this.scan.stations.values()) {

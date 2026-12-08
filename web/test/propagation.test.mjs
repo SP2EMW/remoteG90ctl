@@ -196,32 +196,65 @@ test("distance for the map's bubble", async () => {
   assert.equal(distanceKm({ lat: 10, lon: 10 }, { lat: 10, lon: 10 }), 0);
 });
 
-test("the presumed range: the farthest station heard in each 15-degree sector", async () => {
-  const { bearingDeg, destination, distanceKm, reachOutlines, reachSectors, REACH_SECTORS } = await import(
-    "../../src/remoteg90ctl/server/static/propagation.js"
-  );
+test("a great circle: both ends, steps, no jump in longitude", async () => {
+  const { bearingDeg, distanceKm, greatCircle } = await import("../../src/remoteg90ctl/server/static/propagation.js");
   const home = { lat: 53.5, lon: 17 };
-  assert.ok(Math.abs(bearingDeg(home, { lat: 60, lon: 17 })) < 0.01 || Math.abs(bearingDeg(home, { lat: 60, lon: 17 }) - 360) < 0.01);
   assert.ok(Math.abs(bearingDeg(home, { lat: 40, lon: 17 }) - 180) < 0.01);
   assert.ok(Math.abs(bearingDeg({ lat: 0, lon: 0 }, { lat: 0, lon: 10 }) - 90) < 0.01);
-  const at = (bearing, km) => destination(home.lat, home.lon, bearing, km);
-  const reach = reachSectors(home, [at(5, 800), at(10, 2500), at(100, 1200), at(275, 6000), home]);
-  assert.equal(reach.length, REACH_SECTORS);
-  assert.ok(Math.abs(reach[0] - 2500) < 5, `north ${reach[0]}`); // the farther of the two
-  assert.ok(Math.abs(reach[6] - 1200) < 5, `east ${reach[6]}`);
-  assert.ok(Math.abs(reach[18] - 6000) < 5, `west ${reach[18]}`);
-  assert.equal(reach.filter((km) => km > 0).length, 3); // nothing heard elsewhere: empty
-  const outlines = reachOutlines(home, reach);
-  assert.equal(outlines.length, 3);
-  for (const outline of outlines) {
-    assert.deepEqual(outline[0], home);
-    // No jump in longitude; every point within the sector's distance.
-    for (let i = 1; i < outline.length; i++) assert.ok(Math.abs(outline[i].lon - outline[i - 1].lon) <= 180);
+  const tokyo = { lat: 35.7, lon: 139.7 };
+  const path = greatCircle(home, tokyo);
+  assert.deepEqual(path[0], home);
+  assert.ok(Math.abs(path[path.length - 1].lat - tokyo.lat) < 1e-9 && Math.abs(path[path.length - 1].lon - tokyo.lon) < 1e-9);
+  assert.equal(path.length, Math.ceil(distanceKm(home, tokyo) / 250) + 1);
+  // Over the north: higher than both ends on the way.
+  assert.ok(Math.max(...path.map((p) => p.lat)) > 60);
+  for (let i = 1; i < path.length; i++) {
+    assert.ok(Math.abs(distanceKm(path[i - 1], path[i]) - 250) < 1 || i === path.length - 1);
+    assert.ok(Math.abs(path[i].lon - path[i - 1].lon) <= 180);
   }
-  const north = outlines[0];
-  const far = Math.max(...north.map((p) => distanceKm(home, { lat: p.lat, lon: p.lon })));
-  assert.ok(Math.abs(far - 2500) < 5, `far ${far}`);
   // Across the date line the longitudes run on.
-  const pacific = reachOutlines({ lat: 0, lon: 175 }, reachSectors({ lat: 0, lon: 175 }, [{ lat: 0, lon: -170 }]));
-  assert.ok(Math.max(...pacific[0].map((p) => p.lon)) > 180);
+  const pacific = greatCircle({ lat: 0, lon: 175 }, { lat: 0, lon: -170 });
+  assert.ok(pacific[pacific.length - 1].lon > 180);
+  assert.equal(greatCircle(home, home).length, 1);
+});
+
+test("the SNR field: around the stations heard, the nearer the heavier, empty elsewhere", async () => {
+  const { destination, FIELD_RADIUS_KM, snrColour, snrField } = await import("../../src/remoteg90ctl/server/static/propagation.js");
+  assert.equal(FIELD_RADIUS_KM, 800);
+  const at = (field, lat, lon) => {
+    const i = Math.floor(90 - lat) * field.cols + Math.floor(lon + 180);
+    return { snr: field.snr[i], alpha: field.alpha[i] };
+  };
+  const one = snrField([{ lat: 50.5, lon: 10.5, snr: -7 }]);
+  assert.equal(one.snr.length, 360 * 180);
+  const here = at(one, 50.5, 10.5);
+  assert.ok(Math.abs(here.snr + 7) < 1e-6 && here.alpha > 0.99, JSON.stringify(here));
+  const half = destination(50.5, 10.5, 180, 400);
+  const mid = at(one, half.lat, half.lon);
+  assert.ok(Math.abs(mid.snr + 7) < 1e-6 && Math.abs(mid.alpha - 0.5) < 0.1, JSON.stringify(mid));
+  const far = destination(50.5, 10.5, 90, 900);
+  assert.ok(Number.isNaN(at(one, far.lat, far.lon).snr) && at(one, far.lat, far.lon).alpha === 0);
+  assert.ok(Number.isNaN(at(one, -30.5, 100.5).snr));
+  // Two stations: between them a value between theirs, nearer to the nearer one.
+  const two = snrField([
+    { lat: 50.5, lon: 10.5, snr: -20 },
+    { lat: 50.5, lon: 16.5, snr: 0 },
+  ]);
+  const left = at(two, 50.5, 11.5).snr;
+  const middle = at(two, 50.5, 13.5).snr;
+  const right = at(two, 50.5, 15.5).snr;
+  assert.ok(left < middle && middle < right, `${left} ${middle} ${right}`);
+  assert.ok(Math.abs(middle + 10) < 1.5, `middle ${middle}`);
+  // Across the date line and near a pole nothing breaks.
+  const edge = snrField([{ lat: 0.5, lon: 179.5, snr: 3 }, { lat: 88.5, lon: 0.5, snr: 5 }]);
+  assert.ok(Math.abs(at(edge, 0.5, -179.5).snr - 3) < 1e-6);
+  assert.ok(Math.abs(at(edge, 89.5, 120.5).snr - 5) < 1e-6);
+  // Colours: blue at -20 and below, green -10, yellow 0, red +10 and above.
+  assert.deepEqual(snrColour(-30), [59, 108, 255]);
+  assert.deepEqual(snrColour(-20), [59, 108, 255]);
+  assert.deepEqual(snrColour(-10), [63, 191, 111]);
+  assert.deepEqual(snrColour(0), [255, 209, 102]);
+  assert.deepEqual(snrColour(10), [255, 90, 79]);
+  assert.deepEqual(snrColour(25), [255, 90, 79]);
+  assert.deepEqual(snrColour(-5), [159, 200, 107]);
 });
