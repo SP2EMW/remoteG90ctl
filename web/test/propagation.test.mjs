@@ -231,7 +231,13 @@ test("the SNR field: around the stations heard, the nearer the heavier, empty el
   assert.ok(Math.abs(here.snr + 7) < 1e-6 && here.alpha > 0.99, JSON.stringify(here));
   const half = destination(50.5, 10.5, 180, 600);
   const mid = at(one, half.lat, half.lon);
-  assert.ok(Math.abs(mid.snr + 7) < 1e-6 && Math.abs(mid.alpha - 0.5) < 0.1, JSON.stringify(mid));
+  // One joined field: full all the way, fading only at the outer edge.
+  assert.ok(Math.abs(mid.snr + 7) < 1e-6 && mid.alpha === 1, JSON.stringify(mid));
+  const near = destination(50.5, 10.5, 180, 950);
+  assert.equal(at(one, near.lat, near.lon).alpha, 1);
+  const rim = destination(50.5, 10.5, 180, 1120);
+  const edge = at(one, rim.lat, rim.lon).alpha;
+  assert.ok(edge > 0.1 && edge < 0.9, `edge ${edge}`);
   const far = destination(50.5, 10.5, 90, 1300);
   assert.ok(Number.isNaN(at(one, far.lat, far.lon).snr) && at(one, far.lat, far.lon).alpha === 0);
   assert.ok(Number.isNaN(at(one, -30.5, 100.5).snr));
@@ -246,9 +252,12 @@ test("the SNR field: around the stations heard, the nearer the heavier, empty el
   assert.ok(left < middle && middle < right, `${left} ${middle} ${right}`);
   assert.ok(Math.abs(middle + 10) < 1.5, `middle ${middle}`);
   // Across the date line and near a pole nothing breaks.
-  const edge = snrField([{ lat: 0.5, lon: 179.5, snr: 3 }, { lat: 88.5, lon: 0.5, snr: 5 }]);
-  assert.ok(Math.abs(at(edge, 0.5, -179.5).snr - 3) < 1e-6);
-  assert.ok(Math.abs(at(edge, 89.5, 120.5).snr - 5) < 1e-6);
+  const wrap = snrField([{ lat: 0.5, lon: 179.5, snr: 3 }, { lat: 88.5, lon: 0.5, snr: 5 }]);
+  assert.ok(Math.abs(at(wrap, 0.5, -179.5).snr - 3) < 1e-6);
+  assert.ok(Math.abs(at(wrap, 89.5, 120.5).snr - 5) < 1e-6);
+  // Two stations 2000 km apart: no gap between them.
+  const pair = snrField([{ lat: 50.5, lon: 0.5, snr: -15 }, { lat: 50.5, lon: 28.5, snr: 5 }]);
+  for (let lon = 0.5; lon <= 28.5; lon += 1) assert.equal(at(pair, 50.5, lon).alpha, 1, `lon ${lon}`);
   // Colours: blue at -20 and below, green -10, yellow 0, red +10 and above.
   assert.deepEqual(snrColour(-30), [59, 108, 255]);
   assert.deepEqual(snrColour(-20), [59, 108, 255]);

@@ -8216,7 +8216,8 @@ class PropagationWindow {
     // What the last scans heard (owner's choices 2026-12-08; the sectors of
     // the first version widened with the distance and misled).
     // The FT8 band scan, with one band chosen: a field around its stations
-    // coloured by the SNR heard, fading to nothing 1200 km from the nearest.
+    // coloured by the SNR heard: one joined field within 1200 km of a station,
+    // fading only at its outer edge.
     if (this.viewBand !== null) {
       const stations: { lat: number; lon: number; snr: number }[] = [];
       for (const st of this.scan.stations.values()) {

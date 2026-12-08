@@ -183,10 +183,14 @@ export function greatCircle(a, b, stepKm = 250) {
 // The field of the SNR heard around the stations of an FT8 band scan, on a
 // grid of the whole world (`cols` x `rows`, equirectangular, the first row in
 // the north). In each cell the stations within FIELD_RADIUS_KM are averaged,
-// the nearer the heavier; `alpha` is 1 at a station and falls to 0 at the
-// radius, and is 0 (with `snr` NaN) where no station is that near: nothing is
-// said about places nobody was heard from.
+// the nearer the heavier, so the colour runs smoothly from one station to the
+// next. The fields of stations join into one (owner's choice 2026-12-08):
+// `alpha` is 1 everywhere within the radius of a station and falls to 0 only
+// over the last FIELD_EDGE of it, at the outer edge; it is 0 (with `snr` NaN)
+// where no station is that near: nothing is said about places nobody was
+// heard from.
 export const FIELD_RADIUS_KM = 1200; // owner's choice 2026-12-08 (800 at first)
+const FIELD_EDGE = 0.15; // the part of the radius over which the outer edge fades
 export function snrField(stations, cols = 360, rows = 180) {
     const weight = new Float32Array(cols * rows);
     const sum = new Float32Array(cols * rows);
@@ -214,7 +218,7 @@ export function snrField(stations, cols = 360, rows = 180) {
                 const i = row * cols + col;
                 weight[i] += w;
                 sum[i] += w * st.snr;
-                alpha[i] = Math.max(alpha[i], near);
+                alpha[i] = Math.max(alpha[i], Math.min(1, near / FIELD_EDGE));
             }
         }
     }
