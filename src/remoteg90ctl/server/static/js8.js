@@ -31,6 +31,38 @@ export const SUBMODES = [
     { name: "Turbo", nsps: 600, seconds: 6, ndownsps: 12, startDelayMs: 100, costas: COSTAS_MODIFIED },
     { name: "Slow", nsps: 3840, seconds: 30, ndownsps: 32, startDelayMs: 500, costas: COSTAS_MODIFIED },
 ];
+// Where JS8 is (JS8Call-improved's default_frequency_list, D67): the dial in U-D.
+export const JS8_DIAL_HZ = {
+    "160m": 1843500,
+    "80m": 3578000,
+    "60m": 5353000,
+    "40m": 7078000,
+    "30m": 10130000,
+    "20m": 14078000,
+    "17m": 18104000,
+    "15m": 21078000,
+    "12m": 24922000,
+    "10m": 28078000,
+};
+export function addFrame(lines, frame, startMs, kept = 200) {
+    const first = (frame.flags & 1) === 1;
+    const last = (frame.flags & 2) === 2;
+    let line = first
+        ? undefined
+        : lines.find((l) => l.open && l.submode === frame.submode && Math.abs(l.freq - frame.freq) <= 10 && l.lastMs < startMs);
+    if (line === undefined) {
+        line = { key: `${frame.submode}:${startMs}:${frame.freq}`, submode: frame.submode, freq: frame.freq, startMs, lastMs: startMs, snr: frame.snr, text: "", open: true };
+        lines.push(line);
+        if (lines.length > kept)
+            lines.splice(0, lines.length - kept);
+    }
+    line.text += frame.text;
+    line.lastMs = startMs;
+    line.snr = Math.max(line.snr, frame.snr);
+    if (last)
+        line.open = false;
+    return line;
+}
 export const RATE = 12000;
 const N = 174;
 const K = 87;

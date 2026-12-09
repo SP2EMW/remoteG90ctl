@@ -43,6 +43,56 @@ export const SUBMODES: readonly Js8Submode[] = [
   { name: "Slow", nsps: 3840, seconds: 30, ndownsps: 32, startDelayMs: 500, costas: COSTAS_MODIFIED },
 ];
 
+// Where JS8 is (JS8Call-improved's default_frequency_list, D67): the dial in U-D.
+export const JS8_DIAL_HZ: Readonly<Record<string, number>> = {
+  "160m": 1_843_500,
+  "80m": 3_578_000,
+  "60m": 5_353_000,
+  "40m": 7_078_000,
+  "30m": 10_130_000,
+  "20m": 14_078_000,
+  "17m": 18_104_000,
+  "15m": 21_078_000,
+  "12m": 24_922_000,
+  "10m": 28_078_000,
+};
+
+// Frames of one message, joined as they come (FLAG_FIRST starts one, FLAG_LAST
+// ends it), by submode and tone (within 10 Hz).
+export interface Js8Line {
+  key: string;
+  submode: Js8Submode["name"];
+  freq: number;
+  startMs: number; // UTC of its first period
+  lastMs: number;
+  snr: number;
+  text: string;
+  open: boolean; // more frames may come
+}
+
+export function addFrame(
+  lines: Js8Line[],
+  frame: { submode: Js8Submode["name"]; freq: number; snr: number; text: string; flags: number },
+  startMs: number,
+  kept = 200,
+): Js8Line {
+  const first = (frame.flags & 1) === 1;
+  const last = (frame.flags & 2) === 2;
+  let line = first
+    ? undefined
+    : lines.find((l) => l.open && l.submode === frame.submode && Math.abs(l.freq - frame.freq) <= 10 && l.lastMs < startMs);
+  if (line === undefined) {
+    line = { key: `${frame.submode}:${startMs}:${frame.freq}`, submode: frame.submode, freq: frame.freq, startMs, lastMs: startMs, snr: frame.snr, text: "", open: true };
+    lines.push(line);
+    if (lines.length > kept) lines.splice(0, lines.length - kept);
+  }
+  line.text += frame.text;
+  line.lastMs = startMs;
+  line.snr = Math.max(line.snr, frame.snr);
+  if (last) line.open = false;
+  return line;
+}
+
 export const RATE = 12000;
 const N = 174;
 const K = 87;

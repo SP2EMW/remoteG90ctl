@@ -63,13 +63,14 @@ const FRAME_MS = 20; // one audio frame of the stream (as ft8.ts)
 // Receive audio cut into the 10-second slots by the server's clock frames, as
 // ft8.ts cuts it into FT8 cycles. A slot is given out when the next begins.
 export class SlotCollector {
-    constructor(sampleRate = 48000) {
+    constructor(sampleRate = 48000, slotMs = SLOT_MS) {
         this.sampleRate = sampleRate;
+        this.slotMs = slotMs;
         this.anchor = null;
         this.start = null;
         this.filled = 0;
         this.onSlot = () => { };
-        this.slotSamples = (SLOT_MS * sampleRate) / 1000;
+        this.slotSamples = (slotMs * sampleRate) / 1000;
         this.buffer = new Float32Array(this.slotSamples);
     }
     setClock(clock) {
@@ -89,7 +90,7 @@ export class SlotCollector {
             return; // an earlier stream
         let from = 0;
         while (from < samples.length) {
-            const slotStart = Math.floor(timeMs / SLOT_MS) * SLOT_MS;
+            const slotStart = Math.floor(timeMs / this.slotMs) * this.slotMs;
             if (this.start !== null && slotStart < this.start)
                 return; // late audio of a finished slot
             if (slotStart !== this.start) {

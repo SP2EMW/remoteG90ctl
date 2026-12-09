@@ -90,8 +90,11 @@ export class SlotCollector {
   private readonly slotSamples: number;
   onSlot: (slot: Slot) => void = () => {};
 
-  constructor(readonly sampleRate = 48000) {
-    this.slotSamples = (SLOT_MS * sampleRate) / 1000;
+  constructor(
+    readonly sampleRate = 48000,
+    private readonly slotMs = SLOT_MS, // other lengths: the JS8 window's periods
+  ) {
+    this.slotSamples = (slotMs * sampleRate) / 1000;
     this.buffer = new Float32Array(this.slotSamples);
   }
 
@@ -112,7 +115,7 @@ export class SlotCollector {
     if (Math.abs(timeMs - anchor.utcMs) > MAX_FROM_CLOCK_MS) return; // an earlier stream
     let from = 0;
     while (from < samples.length) {
-      const slotStart = Math.floor(timeMs / SLOT_MS) * SLOT_MS;
+      const slotStart = Math.floor(timeMs / this.slotMs) * this.slotMs;
       if (this.start !== null && slotStart < this.start) return; // late audio of a finished slot
       if (slotStart !== this.start) {
         if (this.start !== null) {

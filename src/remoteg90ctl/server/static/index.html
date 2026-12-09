@@ -130,6 +130,22 @@
       </table>
     </div>
   </aside>
+  <aside id="js8" hidden aria-label="JS8 reception">
+    <div id="js8-title"><span>JS8 (reception only)</span> <button id="js8-close" type="button" title="Close (reception stops; the radio goes back to the frequency and mode from before)" aria-label="Close">×</button></div>
+    <div id="js8-controls">
+      <select id="js8-band" title="Band and dial frequency (MHz, U-D): the JS8 frequencies of JS8Call. Opening the window tunes the radio there in U-D; closing it puts the radio back as it was. Nothing is transmitted"></select>
+      <span id="js8-submodes" title="The submodes decoded; each can be switched off, for a slower device"></span>
+      <span id="js8-state" role="status"></span>
+    </div>
+    <div id="js8-table-wrap">
+      <table id="js8-table">
+        <thead><tr><th>UTC</th><th title="Submode: A Normal, B Fast, C Turbo, E Slow">m</th><th title="Signal-to-noise ratio in 2500 Hz">dB</th><th title="Audio frequency of the lowest tone, Hz">Hz</th><th>message</th></tr></thead>
+        <tbody id="js8-rows"></tbody>
+      </table>
+    </div>
+    <div id="js8-heard-title">Stations heard</div>
+    <div id="js8-heard-wrap"><table id="js8-heard"><tbody id="js8-heard-rows"></tbody></table></div>
+  </aside>
   <aside id="ft8" hidden aria-label="FT8 and FT4 reception">
     <div id="ft8-title"><span id="ft8-name">FT8/FT4</span> <button id="ft8-close" type="button" title="Close (reception goes on)" aria-label="Close">×</button></div>
     <div id="ft8-controls">
@@ -384,6 +400,7 @@
     <div id="main-row">
       <button id="log-open" type="button" title="Station log: log a QSO, the list, ADIF import and export">Log</button>
       <button id="ft8-open" type="button" title="FT8/FT4 reception: decodes in a list and over the waterfall">FT8</button>
+      <button id="js8-open" type="button" title="JS8 reception (receive only): messages and the stations heard, decoded in this browser">JS8</button>
       <button id="rtty-open" type="button" title="RTTY reception (45.45 baud, 170 Hz): the text as it is received">RTTY</button>
       <button id="cw-open" type="button" title="CW skimmer: reads up to 8 CW signals in the passband at once (U-D/L-D)">CW</button>
       <button id="sstv-open" type="button" title="SSTV reception: pictures as they are received (Martin, Scottie, Robot, PD, Wraase; the mode is found by itself)">SSTV</button>

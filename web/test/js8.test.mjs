@@ -15,6 +15,8 @@ import {
   frameOf,
   RATE,
   SUBMODES,
+  addFrame,
+  JS8_DIAL_HZ,
   to12k,
   tonesOf,
 } from "../../src/remoteg90ctl/server/static/js8.js";
@@ -245,4 +247,27 @@ test("receive audio at 48 kHz is brought to 12 kHz and decodes", () => {
   const x = period(mode, [{ frame: "FROM48KHZok+", flags: 3, freq: 900, snr: -8 }], 1, 48000);
   const found = decodePeriod(to12k(x, 48000), mode);
   assert.deepEqual(found.map((d) => d.frame), ["FROM48KHZok+"]);
+});
+
+test("frames join into messages by submode and tone, from the first to the last", () => {
+  const lines = [];
+  const f = (text, flags, freq = 1000, submode = "Normal") => ({ submode, freq, snr: -10, text, flags });
+  addFrame(lines, f("SP2EMW: DL1ABC ", 1), 0);
+  addFrame(lines, f("HELLO", 1, 1500), 0); // another station at the same time
+  addFrame(lines, f("GOOD MORNING ", 0, 1003), 15000);
+  addFrame(lines, f("73", 2, 998), 30000);
+  addFrame(lines, f("W1AW: @HB HEARTBEAT FN31 ", 3, 1000), 45000);
+  assert.deepEqual(
+    lines.map((l) => [l.text, l.open]),
+    [
+      ["SP2EMW: DL1ABC GOOD MORNING 73", false],
+      ["HELLO", true],
+      ["W1AW: @HB HEARTBEAT FN31 ", false],
+    ],
+  );
+  // Another submode on the same tone is another message.
+  addFrame(lines, f("X", 0, 1500, "Fast"), 60000);
+  assert.equal(lines.length, 4);
+  assert.equal(JS8_DIAL_HZ["20m"], 14_078_000);
+  assert.equal(JS8_DIAL_HZ["160m"], 1_843_500);
 });
