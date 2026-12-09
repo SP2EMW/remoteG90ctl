@@ -70,7 +70,8 @@ section 11:
   station list the locator column shows "~JO72", with the area in the
   tooltip. DX cluster spots of the last 30 minutes are small crosses on the
   Propagation map, by band, placed the same way; in the DX cluster window
-  the country's tooltip gives the area.
+  the country's tooltip gives the area. The list under the map ("Stations not on the
+  map") keeps only the stations that could not be placed at all.
 - **JS8 reception** (receive only; decisions.md D67, D64 point 11): the "JS8"
   button opens its window, which tunes the radio to the band's JS8
   frequency in U-D (JS8Call's list, 160 to 10 m) and decodes every whole
