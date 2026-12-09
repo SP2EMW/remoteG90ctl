@@ -197,7 +197,7 @@ export function destination(lat: number, lon: number, bearing: number, km: numbe
   return { lat: p2 / DEG, lon: normalizeLon(l2 / DEG) };
 }
 
-// ---- The presumed range on the map (owner's request 2026-12-07)
+// ---- What was heard, on the map (owner's requests 2026-12-07 and 2026-12-08)
 
 // The bearing in degrees (0 north, 90 east) from `a` to `b` along the great circle.
 export function bearingDeg(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
@@ -209,53 +209,98 @@ export function bearingDeg(a: { lat: number; lon: number }, b: { lat: number; lo
   return (Math.atan2(y, x) / DEG + 360) % 360;
 }
 
-export const REACH_SECTORS = 24; // of 15 degrees each
-const REACH_MAX_KM = 19000; // short of the antipode, where a sector has no shape
-const REACH_ARC_STEP_DEG = 3;
-const REACH_SIDE_STEP_KM = 500;
-
-// How far each sector of directions around `home` was heard: the distance in
-// km to the farthest of `points` in it, 0 where none was heard. Not a
-// forecast: where no station is (an ocean), nothing can be heard.
-export function reachSectors(home: { lat: number; lon: number }, points: Iterable<{ lat: number; lon: number }>): number[] {
-  const reach = new Array<number>(REACH_SECTORS).fill(0);
-  const width = 360 / REACH_SECTORS;
-  for (const point of points) {
-    const km = distanceKm(home, point);
-    if (!(km > 0)) continue;
-    const sector = Math.floor(bearingDeg(home, point) / width) % REACH_SECTORS;
-    reach[sector] = Math.max(reach[sector], Math.min(km, REACH_MAX_KM));
-  }
-  return reach;
+// The great circle from `a` to `b` as points every `stepKm`, both ends
+// included. Longitudes run on without a jump at 180 degrees (they may leave
+// -180..180), for an unbroken drawing.
+export function greatCircle(a: { lat: number; lon: number }, b: { lat: number; lon: number }, stepKm = 250): { lat: number; lon: number }[] {
+  const km = distanceKm(a, b);
+  const bearing = bearingDeg(a, b);
+  const points = [{ lat: a.lat, lon: a.lon }];
+  const add = (point: { lat: number; lon: number }): void => {
+    const last = points[points.length - 1];
+    let lon = point.lon;
+    while (lon - last.lon > 180) lon -= 360;
+    while (lon - last.lon < -180) lon += 360;
+    points.push({ lat: point.lat, lon });
+  };
+  for (let d = stepKm; d < km; d += stepKm) add(destination(a.lat, a.lon, bearing, d));
+  if (km > 0) add(b);
+  return points;
 }
 
-// The outline of each sector heard, as points along great circles: from
-// `home` out along the sector's first edge, round the arc at its distance,
-// and back along the other edge. Longitudes run on without a jump at 180
-// degrees (they may leave -180..180), for an unbroken drawing.
-export function reachOutlines(home: { lat: number; lon: number }, reach: readonly number[]): { lat: number; lon: number }[][] {
-  const width = 360 / reach.length;
-  const outlines: { lat: number; lon: number }[][] = [];
-  reach.forEach((km, sector) => {
-    if (!(km > 0)) return;
-    const from = sector * width;
-    const to = from + width;
-    const outline: { lat: number; lon: number }[] = [{ lat: home.lat, lon: home.lon }];
-    const add = (bearing: number, d: number): void => {
-      const point = destination(home.lat, home.lon, bearing, d);
-      const last = outline[outline.length - 1];
-      let lon = point.lon;
-      while (lon - last.lon > 180) lon -= 360;
-      while (lon - last.lon < -180) lon += 360;
-      outline.push({ lat: point.lat, lon });
-    };
-    for (let d = REACH_SIDE_STEP_KM; d < km; d += REACH_SIDE_STEP_KM) add(from, d);
-    for (let b = from; b < to; b += REACH_ARC_STEP_DEG) add(b, km);
-    add(to, km);
-    for (let d = Math.floor((km - 1) / REACH_SIDE_STEP_KM) * REACH_SIDE_STEP_KM; d > 0; d -= REACH_SIDE_STEP_KM) add(to, d);
-    outlines.push(outline);
-  });
-  return outlines;
+// The field of the SNR heard around the stations of an FT8 band scan, on a
+// grid of the whole world (`cols` x `rows`, equirectangular, the first row in
+// the north). In each cell the stations within FIELD_RADIUS_KM are averaged,
+// the nearer the heavier, so the colour runs smoothly from one station to the
+// next. The fields of stations join into one (owner's choice 2026-12-08):
+// `alpha` is 1 everywhere within the radius of a station and falls to 0 only
+// over the last FIELD_EDGE of it, at the outer edge; it is 0 (with `snr` NaN)
+// where no station is that near: nothing is said about places nobody was
+// heard from.
+export const FIELD_RADIUS_KM = 1200; // owner's choice 2026-12-08 (800 at first)
+const FIELD_EDGE = 0.15; // the part of the radius over which the outer edge fades
+
+export interface SnrField {
+  cols: number;
+  rows: number;
+  snr: Float32Array; // dB; NaN where nothing was heard near
+  alpha: Float32Array; // 0..1
+}
+
+export function snrField(stations: Iterable<{ lat: number; lon: number; snr: number }>, cols = 360, rows = 180): SnrField {
+  const weight = new Float32Array(cols * rows);
+  const sum = new Float32Array(cols * rows);
+  const alpha = new Float32Array(cols * rows);
+  const cellLat = 180 / rows;
+  const cellLon = 360 / cols;
+  for (const st of stations) {
+    const reachLat = FIELD_RADIUS_KM / 111.2; // degrees of latitude
+    const top = Math.max(0, Math.floor((90 - (st.lat + reachLat)) / cellLat));
+    const bottom = Math.min(rows - 1, Math.floor((90 - (st.lat - reachLat)) / cellLat));
+    for (let row = top; row <= bottom; row++) {
+      const lat = 90 - (row + 0.5) * cellLat;
+      // Degrees of longitude the radius spans at this latitude (all of them near a pole).
+      const shrink = Math.cos(Math.min(89, Math.abs(lat) + reachLat) * DEG);
+      const reachLon = Math.min(180, reachLat / Math.max(shrink, 1e-3));
+      const span = Math.ceil(reachLon / cellLon);
+      const centre = Math.floor((st.lon + 180) / cellLon);
+      for (let dc = -span; dc <= span && dc < cols - span; dc++) {
+        const col = (((centre + dc) % cols) + cols) % cols;
+        const km = distanceKm(st, { lat, lon: (col + 0.5) * cellLon - 180 });
+        if (km >= FIELD_RADIUS_KM) continue;
+        const near = 1 - km / FIELD_RADIUS_KM;
+        const w = near * near;
+        const i = row * cols + col;
+        weight[i] += w;
+        sum[i] += w * st.snr;
+        alpha[i] = Math.max(alpha[i], Math.min(1, near / FIELD_EDGE));
+      }
+    }
+  }
+  const snr = new Float32Array(cols * rows);
+  for (let i = 0; i < snr.length; i++) snr[i] = weight[i] > 0 ? sum[i] / weight[i] : NaN;
+  return { cols, rows, snr, alpha };
+}
+
+// The field's colours (owner's choice 2026-12-08): blue at -20 dB and below,
+// green at -10, yellow at 0, red at +10 dB and above.
+export const SNR_COLOURS: readonly (readonly [number, number, number, number])[] = [
+  [-20, 59, 108, 255],
+  [-10, 63, 191, 111],
+  [0, 255, 209, 102],
+  [10, 255, 90, 79],
+];
+
+export function snrColour(db: number): [number, number, number] {
+  const stops = SNR_COLOURS;
+  if (db <= stops[0][0]) return [stops[0][1], stops[0][2], stops[0][3]];
+  for (let k = 1; k < stops.length; k++) {
+    if (db > stops[k][0]) continue;
+    const f = (db - stops[k - 1][0]) / (stops[k][0] - stops[k - 1][0]);
+    return [1, 2, 3].map((c) => Math.round(stops[k - 1][c] + (stops[k][c] - stops[k - 1][c]) * f)) as [number, number, number];
+  }
+  const last = stops[stops.length - 1];
+  return [last[1], last[2], last[3]];
 }
 
 export function daylight(home: { lat: number; lon: number }, ms: number): Daylight {
