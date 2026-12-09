@@ -128,6 +128,7 @@ import {
 import { addFrame, closeStale, JS8_DIAL_HZ, type Js8Line, SUBMODES } from "./js8.js";
 import type { Js8Answer, Js8Request } from "./js8-worker.js";
 import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
+import { approxPlace, locatorOf } from "./approx-place.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
@@ -4645,7 +4646,11 @@ class Js8Window {
     this.heardRows.replaceChildren(
       ...heard.map((h) => {
         const tr = document.createElement("tr");
-        tr.append(cell(h.call), countryCell(h.call), cell(h.grid ?? ""), cell(`${signedDb(h.snr)} dB`), cell(new Date(h.at).toISOString().slice(11, 16)));
+        // No locator sent: roughly from the callsign, marked "~" (owner's choice 2026-12-09).
+        const guess = h.grid === null ? approxPlace(h.call) : null;
+        const grid = cell(h.grid ?? (guess === null ? "" : `~${locatorOf(guess.lat, guess.lon)}`));
+        if (guess !== null) grid.title = `Approximately, from the callsign: ${guess.area}`;
+        tr.append(cell(h.call), countryCell(h.call), grid, cell(`${signedDb(h.snr)} dB`), cell(new Date(h.at).toISOString().slice(11, 16)));
         return tr;
       }),
     );
@@ -8130,6 +8135,15 @@ class PropagationWindow {
     }
   }
 
+  // Where a scanned station is: its locator, or roughly from its callsign
+  // (approx-place.ts, owner's request 2026-12-09; `approx` says what of).
+  private placeOf(st: ScanStation): { lat: number; lon: number; approx: string | null } | null {
+    const at = st.grid === null ? null : locatorCentre(st.grid);
+    if (at !== null) return { ...at, approx: null };
+    const guess = approxPlace(st.call);
+    return guess === null ? null : { lat: guess.lat, lon: guess.lon, approx: guess.area };
+  }
+
   // The bands either scan covered, in the order of the band table.
   private scannedBands(): string[] {
     const scanned = new Set([...this.scan.bands, ...[...this.beacons.heard.values()].map((h) => h.band)]);
@@ -8419,7 +8433,7 @@ class PropagationWindow {
     const reach = (e.pointerType === "mouse" ? 6 : 14) * point.perPx;
     const near: ScanStation[] = [];
     for (const st of this.scan.stations.values()) {
-      const at = st.grid === null || !this.shows(st.band) ? null : locatorCentre(st.grid);
+      const at = this.shows(st.band) ? this.placeOf(st) : null;
       if (at === null) continue;
       const sx = ((at.lon + 180) / 360) * MAP_WIDTH;
       const sy = ((90 - at.lat) / 180) * MAP_HEIGHT;
@@ -8455,10 +8469,11 @@ class PropagationWindow {
     }
     near.sort((a, b) => a.band.localeCompare(b.band, undefined, { numeric: true }) || b.snr - a.snr);
     const lines = near.slice(0, MAP_TIP_MAX).map((st) => {
-      const at = st.grid === null ? null : locatorCentre(st.grid);
-      const km = at === null || this.home === null ? "" : `, ${Math.round(distanceKm(this.home, at))} km`;
+      const at = this.placeOf(st);
+      const km = at === null || this.home === null ? "" : `, ${at.approx === null ? "" : "~"}${Math.round(distanceKm(this.home, at))} km`;
       const time = new Date(st.at).toISOString().slice(11, 16);
-      return `${st.band} ${st.call} — ${countryOf(st.call) ?? "country unknown"}, ${st.grid ?? ""}, ${signedDb(st.snr)} dB, ${time} UTC${km}`;
+      const where = at?.approx != null ? `approx. ${at.approx} (no locator sent)` : (st.grid ?? "");
+      return `${st.band} ${st.call} — ${countryOf(st.call) ?? "country unknown"}, ${where}, ${signedDb(st.snr)} dB, ${time} UTC${km}`;
     });
     if (near.length > MAP_TIP_MAX) lines.push(`+${near.length - MAP_TIP_MAX} more`);
     lines.unshift(...beaconLines);
@@ -8543,10 +8558,11 @@ class PropagationWindow {
     // where many stations were heard, a faint glow around a lone one, nothing
     // where nobody was heard (owner's choice 2026-12-09).
     if (this.viewBand !== null) {
-      const stations: { lat: number; lon: number; snr: number }[] = [];
+      const stations: { lat: number; lon: number; snr: number; weight: number }[] = [];
       for (const st of this.scan.stations.values()) {
-        const at = st.band !== this.viewBand || st.grid === null ? null : locatorCentre(st.grid);
-        if (at !== null) stations.push({ ...at, snr: st.snr });
+        const at = st.band === this.viewBand ? this.placeOf(st) : null;
+        // A place guessed from the callsign weighs half (owner's choice 2026-12-09).
+        if (at !== null) stations.push({ lat: at.lat, lon: at.lon, snr: st.snr, weight: at.approx === null ? 1 : 0.5 });
       }
       if (stations.length > 0) {
         const field = snrField(stations);
@@ -8589,12 +8605,19 @@ class PropagationWindow {
       ctx.setLineDash([]);
       ctx.lineWidth = 1;
     }
-    // Stations heard by the scan that sent a locator, by band.
+    // Stations heard by the scan, by band: a square at the locator sent, an
+    // empty one where the callsign alone places it (roughly).
     for (const st of this.scan.stations.values()) {
-      const at = st.grid === null || !this.shows(st.band) ? null : locatorCentre(st.grid);
+      const at = this.shows(st.band) ? this.placeOf(st) : null;
       if (at === null) continue;
-      ctx.fillStyle = BAND_COLOURS[st.band] ?? "#fff";
-      ctx.fillRect(x(at.lon) - 2.5, y(at.lat) - 2.5, 5, 5);
+      if (at.approx === null) {
+        ctx.fillStyle = BAND_COLOURS[st.band] ?? "#fff";
+        ctx.fillRect(x(at.lon) - 2.5, y(at.lat) - 2.5, 5, 5);
+      } else {
+        ctx.strokeStyle = BAND_COLOURS[st.band] ?? "#fff";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x(at.lon) - 2.5, y(at.lat) - 2.5, 5, 5);
+      }
     }
     // The NCDXF beacons of the last beacon scan: a circle for each band
     // scanned, in a row at the beacon's place.
