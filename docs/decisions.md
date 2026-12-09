@@ -490,6 +490,50 @@ outside. No locator or no frequency reading means refusal.
 - Accepted risk: a locator that does not match the transmitter's location
   gives the region of another place.
 
+## D68. JS8 transmission from the server
+
+The page transmits JS8 from its JS8 window (owner's decisions 2026-12-09):
+each message on the operator's click — to a station or a group, CQ, free
+text, a heartbeat. The page packs the text into frames as JS8Call does; the
+server checks each frame, generates its signal (8-FSK, the submode's timing)
+and sends it to the radio within the page's lease, as FT8 (D53). The encoder
+is our own code (AGENTS.md section 6); the protocol's tables — the LDPC
+generator matrix, the CRC polynomial, the Costas arrays, the JSC word list —
+must be JS8Call's for other stations to decode us: they are data of the
+protocol, taken from JS8Call-improved (GPL-3.0-or-later) and listed in
+`third-party.md`.
+
+**Leases:** each period is a separate lease, so a message of several frames
+is several leases; before sending, the page shows how long it lasts and how
+much of the duty cycle (D31) it takes. The guard's limits stay as they are.
+
+**Automations** (owner's decisions 2026-12-09), later and step by step:
+heartbeats (at most every 30 minutes), heartbeat acknowledgements,
+automatic replies (SNR?, INFO?, GRID?, STATUS?, HEARING?, QUERY CALL,
+QUERY MSGS), the mailbox (MSG, MSG TO:, "MSG ID n" after the addressee's
+heartbeat, handing out by QUERY MSG ID) and relay. Each needs its own key in
+the configuration's `[js8]` section (`heartbeat`, `hb_ack`, `auto_reply`,
+`mailbox`: `false` by default; `relay = "ask"` by default, `"auto"`
+possible); the page shows their state and cannot change it. The operator
+watchdog (6 minutes without a click or key press) stops all of them, as it
+stops everything else (owner's choice 2026-12-09); other rules for
+emergency communication belong to the planned EmComm window.
+
+**Third parties:** relay and the mailbox send other people's text under the
+operator's callsign, possibly from unlicensed senders. ITU Radio
+Regulations No. 25.3 allows international communications on behalf of
+third parties only in emergencies or for disaster relief; the Polish
+regulation on amateur permits (Dz.U. 2026 poz. 406) says nothing on the
+content of messages. So relay and handing out wait for the operator's
+approval by default; `relay = "auto"` is the operator's own responsibility.
+
+**Why:** answering and joining JS8 activity from the same page, toward the
+planned EmComm window.
+
+**Consequences:** the same safeguards as FT8 and RTTY: the page's lease,
+the operator watchdog, the duty cycle, the band check (rule 17), the clock;
+nothing transmits without an operator at the page.
+
 ## D67. JS8 reception in the browser
 
 The page receives JS8 (owner's decisions 2026-12-08 and 2026-12-09) in its
@@ -513,12 +557,8 @@ the text.
 
 **Why:** watching JS8 activity from the same page, without another program.
 
-**Consequences:** reception only. There is no path to transmitting: no
-JS8 transmission, no relay, no store-and-forward (MSG, QUERY MSGS), no
-heartbeats and no automatic replies (SNR?, INFO? and the like); each of
-them needs a separate decision. Relay and automatic replies would send other
-people's unread text, possibly from unlicensed senders, under the operator's
-callsign. JS8 messages do not go to the station log.
+**Consequences:** the decoder has no path to transmitting; transmission is
+D68's. JS8 messages do not go to the station log.
 
 ## D66. SSTV transmission from the server
 
