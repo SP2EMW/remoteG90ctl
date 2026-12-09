@@ -180,30 +180,29 @@ export function greatCircle(a, b, stepKm = 250) {
         add(b);
     return points;
 }
-// The field of the SNR heard around the stations of an FT8 band scan, on a
-// grid of the whole world (`cols` x `rows`, equirectangular, the first row in
-// the north). In each cell the stations within FIELD_RADIUS_KM are averaged,
-// the nearer the heavier, so the colour runs smoothly from one station to the
-// next. The fields of stations join into one (owner's choice 2026-12-08):
-// `alpha` is 1 everywhere within the radius of a station and falls to 0 only
-// over the last FIELD_EDGE of it, at the outer edge; it is 0 (with `snr` NaN)
-// where no station is that near: nothing is said about places nobody was
-// heard from.
-export const FIELD_RADIUS_KM = 1200; // owner's choice 2026-12-08 (800 at first)
-const FIELD_EDGE = 0.15; // the part of the radius over which the outer edge fades
+// The field of the SNR heard around the stations of an FT8 band scan, drawn
+// like a hypsometric map (owner's choice 2026-12-09): on a grid of the whole
+// world (`cols` x `rows`, equirectangular, the first row in the north) each
+// station adds a soft bell of FIELD_SIGMA_KM around it. Where many stations
+// were heard the bells add up and the field is opaque; around a lone station
+// it is only a faint glow; three widths out it is nothing. `snr` is the SNR
+// of the stations around, weighted by their bells; `alpha` grows with how
+// many there are, up to 1 (at FIELD_FULL bells' worth).
+export const FIELD_SIGMA_KM = 500;
+const FIELD_FULL = 2;
 export function snrField(stations, cols = 360, rows = 180) {
     const weight = new Float32Array(cols * rows);
     const sum = new Float32Array(cols * rows);
-    const alpha = new Float32Array(cols * rows);
     const cellLat = 180 / rows;
     const cellLon = 360 / cols;
+    const reachKm = 3 * FIELD_SIGMA_KM;
     for (const st of stations) {
-        const reachLat = FIELD_RADIUS_KM / 111.2; // degrees of latitude
+        const reachLat = reachKm / 111.2; // degrees of latitude
         const top = Math.max(0, Math.floor((90 - (st.lat + reachLat)) / cellLat));
         const bottom = Math.min(rows - 1, Math.floor((90 - (st.lat - reachLat)) / cellLat));
         for (let row = top; row <= bottom; row++) {
             const lat = 90 - (row + 0.5) * cellLat;
-            // Degrees of longitude the radius spans at this latitude (all of them near a pole).
+            // Degrees of longitude the reach spans at this latitude (all of them near a pole).
             const shrink = Math.cos(Math.min(89, Math.abs(lat) + reachLat) * DEG);
             const reachLon = Math.min(180, reachLat / Math.max(shrink, 1e-3));
             const span = Math.ceil(reachLon / cellLon);
@@ -211,21 +210,27 @@ export function snrField(stations, cols = 360, rows = 180) {
             for (let dc = -span; dc <= span && dc < cols - span; dc++) {
                 const col = (((centre + dc) % cols) + cols) % cols;
                 const km = distanceKm(st, { lat, lon: (col + 0.5) * cellLon - 180 });
-                if (km >= FIELD_RADIUS_KM)
+                if (km >= reachKm)
                     continue;
-                const near = 1 - km / FIELD_RADIUS_KM;
-                const w = near * near;
+                const w = Math.exp(-0.5 * (km / FIELD_SIGMA_KM) ** 2);
                 const i = row * cols + col;
                 weight[i] += w;
                 sum[i] += w * st.snr;
-                alpha[i] = Math.max(alpha[i], Math.min(1, near / FIELD_EDGE));
             }
         }
     }
     const snr = new Float32Array(cols * rows);
-    for (let i = 0; i < snr.length; i++)
+    const alpha = new Float32Array(cols * rows);
+    for (let i = 0; i < snr.length; i++) {
         snr[i] = weight[i] > 0 ? sum[i] / weight[i] : NaN;
+        alpha[i] = Math.min(1, weight[i] / FIELD_FULL);
+    }
     return { cols, rows, snr, alpha };
+}
+// The SNR in the field's steps: 5 dB, as the height bands of a map.
+export const FIELD_STEP_DB = 5;
+export function snrBand(db) {
+    return Math.round(db / FIELD_STEP_DB) * FIELD_STEP_DB || 0; // not -0
 }
 // The field's colours (owner's choice 2026-12-08): blue at -20 dB and below,
 // green at -10, yellow at 0, red at +10 dB and above.

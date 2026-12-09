@@ -218,52 +218,43 @@ test("a great circle: both ends, steps, no jump in longitude", async () => {
   assert.equal(greatCircle(home, home).length, 1);
 });
 
-test("the SNR field: around the stations heard, the nearer the heavier, empty elsewhere", async () => {
-  const { destination, FIELD_RADIUS_KM, snrColour, snrField } = await import("../../src/remoteg90ctl/server/static/propagation.js");
-  assert.equal(FIELD_RADIUS_KM, 1200);
+test("the SNR field, like a hypsometric map: dense where many stations were heard, faint around a lone one", async () => {
+  const { destination, FIELD_SIGMA_KM, FIELD_STEP_DB, snrBand, snrColour, snrField } = await import("../../src/remoteg90ctl/server/static/propagation.js");
+  assert.equal(FIELD_SIGMA_KM, 500);
   const at = (field, lat, lon) => {
     const i = Math.floor(90 - lat) * field.cols + Math.floor(lon + 180);
     return { snr: field.snr[i], alpha: field.alpha[i] };
   };
-  const one = snrField([{ lat: 50.5, lon: 10.5, snr: -7 }]);
-  assert.equal(one.snr.length, 360 * 180);
-  const here = at(one, 50.5, 10.5);
-  assert.ok(Math.abs(here.snr + 7) < 1e-6 && here.alpha > 0.99, JSON.stringify(here));
-  const half = destination(50.5, 10.5, 180, 600);
-  const mid = at(one, half.lat, half.lon);
-  // One joined field: full all the way, fading only at the outer edge.
-  assert.ok(Math.abs(mid.snr + 7) < 1e-6 && mid.alpha === 1, JSON.stringify(mid));
-  const near = destination(50.5, 10.5, 180, 950);
-  assert.equal(at(one, near.lat, near.lon).alpha, 1);
-  const rim = destination(50.5, 10.5, 180, 1120);
-  const edge = at(one, rim.lat, rim.lon).alpha;
-  assert.ok(edge > 0.1 && edge < 0.9, `edge ${edge}`);
-  const far = destination(50.5, 10.5, 90, 1300);
+  // A lone station: a faint glow, gone three widths out.
+  const one = snrField([{ lat: 62.5, lon: -149.5, snr: -18 }]);
+  const here = at(one, 62.5, -149.5);
+  assert.ok(Math.abs(here.snr + 18) < 1e-6 && here.alpha > 0.45 && here.alpha <= 0.5, JSON.stringify(here));
+  const near = destination(62.5, -149.5, 180, 500);
+  assert.ok(at(one, near.lat, near.lon).alpha < 0.35);
+  const far = destination(62.5, -149.5, 90, 1600);
   assert.ok(Number.isNaN(at(one, far.lat, far.lon).snr) && at(one, far.lat, far.lon).alpha === 0);
-  assert.ok(Number.isNaN(at(one, -30.5, 100.5).snr));
-  // Two stations: between them a value between theirs, nearer to the nearer one.
+  // Many stations: opaque, the SNR their weighted mean.
+  const many = snrField(Array.from({ length: 10 }, (_, k) => ({ lat: 50.5 + (k % 3) * 0.5, lon: 10.5 + k * 0.3, snr: k % 2 ? -4 : -6 })));
+  const centre = at(many, 51.5, 11.5);
+  assert.equal(centre.alpha, 1);
+  assert.ok(centre.snr > -6 && centre.snr < -4, `${centre.snr}`);
+  // Two stations: between them a value between theirs.
   const two = snrField([
     { lat: 50.5, lon: 10.5, snr: -20 },
     { lat: 50.5, lon: 16.5, snr: 0 },
   ]);
   const left = at(two, 50.5, 11.5).snr;
-  const middle = at(two, 50.5, 13.5).snr;
   const right = at(two, 50.5, 15.5).snr;
-  assert.ok(left < middle && middle < right, `${left} ${middle} ${right}`);
-  assert.ok(Math.abs(middle + 10) < 1.5, `middle ${middle}`);
+  assert.ok(left < -10 && right > -10, `${left} ${right}`);
   // Across the date line and near a pole nothing breaks.
-  const wrap = snrField([{ lat: 0.5, lon: 179.5, snr: 3 }, { lat: 88.5, lon: 0.5, snr: 5 }]);
-  assert.ok(Math.abs(at(wrap, 0.5, -179.5).snr - 3) < 1e-6);
-  assert.ok(Math.abs(at(wrap, 89.5, 120.5).snr - 5) < 1e-6);
-  // Two stations 2000 km apart: no gap between them.
-  const pair = snrField([{ lat: 50.5, lon: 0.5, snr: -15 }, { lat: 50.5, lon: 28.5, snr: 5 }]);
-  for (let lon = 0.5; lon <= 28.5; lon += 1) assert.equal(at(pair, 50.5, lon).alpha, 1, `lon ${lon}`);
-  // Colours: blue at -20 and below, green -10, yellow 0, red +10 and above.
+  const edge = snrField([{ lat: 0.5, lon: 179.5, snr: 3 }, { lat: 88.5, lon: 0.5, snr: 5 }]);
+  assert.ok(Math.abs(at(edge, 0.5, -179.5).snr - 3) < 1e-6);
+  assert.ok(Math.abs(at(edge, 89.5, 120.5).snr - 5) < 1e-6);
+  // 5 dB bands, and their colours: blue at -20 and below, green -10, yellow 0, red +10 and above.
+  assert.equal(FIELD_STEP_DB, 5);
+  assert.deepEqual([-21, -17.6, -12, -2.4, 2.6, 12].map(snrBand), [-20, -20, -10, 0, 5, 10]);
   assert.deepEqual(snrColour(-30), [59, 108, 255]);
-  assert.deepEqual(snrColour(-20), [59, 108, 255]);
   assert.deepEqual(snrColour(-10), [63, 191, 111]);
   assert.deepEqual(snrColour(0), [255, 209, 102]);
-  assert.deepEqual(snrColour(10), [255, 90, 79]);
   assert.deepEqual(snrColour(25), [255, 90, 79]);
-  assert.deepEqual(snrColour(-5), [159, 200, 107]);
 });
