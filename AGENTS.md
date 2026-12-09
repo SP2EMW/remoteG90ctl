@@ -29,6 +29,7 @@ private network (e.g. Tailscale), with a browser interface:
 - two-way audio (receive, and voice transmission from the browser's microphone),
 - a wideband waterfall from the radio's factory I/Q output (UX model: HDSDR),
 - FT8/FT4 reception and transmission built in (no WSJT-X needed),
+- JS8 reception (receive only) in the browser, in its own window,
 - RTTY reception and transmission (45.45 baud, 170 Hz shift),
 - reading CW in the browser (a skimmer: several signals at once in the U-D/L-D passband),
 - SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36),
@@ -122,6 +123,7 @@ browser / CLI
 | Web server | `aiohttp` |
 | Frontend | TypeScript without a framework; the compiled JavaScript is committed and CI checks it |
 | FT8/FT4 | decoder in the browser: `ft8ts` (GPL-3.0) in a Web Worker; encoder on the server: `ft8lib` (GPL-3.0-or-later) |
+| JS8 (reception) | decoder in the browser in a Web Worker: our own port of the JS8Call-improved decoder (GPL-3.0) (D67) |
 | RTTY | decoder in the browser, encoder on the server; our own code (models: fldigi, minimodem, GPL-3.0) |
 | CW (reception) | decoder in the browser; our own code (ideas: fldigi, GPL-3.0) |
 | SSTV | decoder in the browser: our own port of the `robot36` decoder (0BSD) in a Web Worker; encoder on the server, our own code (D66) |
@@ -188,7 +190,7 @@ The hardware checklist before connecting a radio is in
 
 ## 9. Out of scope
 
-- Digital modes other than FT8, FT4, RTTY and SSTV (no JS8, PSK, WSPR…). SSTV modes other than Martin 1 and 2, Scottie 1 and 2 and Robot 36 need a separate decision for transmission.
+- Digital modes other than FT8, FT4, JS8, RTTY and SSTV (no PSK, WSPR…). JS8 is reception only: JS8 transmission, relay, store-and-forward, heartbeats and automatic replies need a separate decision. SSTV modes other than Martin 1 and 2, Scottie 1 and 2 and Robot 36 need a separate decision for transmission.
 - Integration of external digital-mode programs (WSJT-X, JTDX, fldigi) or exposing the radio through `rigctld`/flrig.
 - Radios other than the G90 (abstractions only when there is a real need).
 - Windows, macOS or Android as the server platform.

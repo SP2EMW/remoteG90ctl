@@ -490,6 +490,36 @@ outside. No locator or no frequency reading means refusal.
 - Accepted risk: a locator that does not match the transmitter's location
   gives the region of another place.
 
+## D67. JS8 reception in the browser
+
+The page receives JS8 (owner's decisions 2026-12-08 and 2026-12-09) in its
+own "JS8" window, as the FT8/FT4 window: the decoder runs in the browser, in
+a Web Worker, on the receive audio before any processing (as FT8, D52); the
+server decodes nothing. The window shows the messages received (time, SNR,
+tone, text, the callsigns in them) and a list of the stations heard. The
+submodes Normal (15 s), Fast (10 s), Turbo (6 s) and Slow (30 s) are decoded
+together; each can be switched off in the window, for a slower device. The
+window tunes the radio as the FT8/FT4 window does (D64 point 11), to the JS8
+frequencies of JS8Call-improved (1.8435, 3.578, 5.353, 7.078, 10.130,
+14.078, 18.104, 21.078, 24.922 and 28.078 MHz).
+
+**The decoder** is our own TypeScript port of the receive part of
+JS8Call-improved (https://github.com/JS8Call-improved/JS8Call-improved,
+GPL-3.0): demodulation with each submode's timing and sync, LDPC decoding,
+and the unpacking of the text (varicode, JSC compression). Author, licence
+and source in the files and in `third-party.md`. `ft8ts` cannot be used: JS8
+differs from FT8 in the sync of its submodes, the timing and the packing of
+the text.
+
+**Why:** watching JS8 activity from the same page, without another program.
+
+**Consequences:** reception only. There is no path to transmitting: no
+JS8 transmission, no relay, no store-and-forward (MSG, QUERY MSGS), no
+heartbeats and no automatic replies (SNR?, INFO? and the like); each of
+them needs a separate decision. Relay and automatic replies would send other
+people's unread text, possibly from unlicensed senders, under the operator's
+callsign. JS8 messages do not go to the station log.
+
 ## D66. SSTV transmission from the server
 
 The page transmits SSTV pictures (owner's decision 2026-12-05) in Martin 1,
@@ -622,6 +652,11 @@ automatic change made so far is allowed):
     a call or a tuning (before anything is transmitted), by another decoding
     window, by a change of a radio setting after a question, by receive
     audio lost for 10 s or a closed page; the two scans never run together.
+11. The JS8 window (D67, 09.12.2026), as the FT8/FT4 window (point 3):
+    opening it sets U-D and the JS8 frequency of the band chosen in it; a
+    band change in the window moves to that band's JS8 frequency; closing
+    the window (also when another decoding window opens) brings back the
+    frequency and mode from before.
 
 Seek, tuning by a click on the waterfall and the SSB dialog's "This computer"
 are the operator's own actions.
