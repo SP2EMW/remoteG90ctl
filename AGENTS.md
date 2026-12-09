@@ -29,7 +29,7 @@ private network (e.g. Tailscale), with a browser interface:
 - two-way audio (receive, and voice transmission from the browser's microphone),
 - a wideband waterfall from the radio's factory I/Q output (UX model: HDSDR),
 - FT8/FT4 reception and transmission built in (no WSJT-X needed),
-- JS8 reception (receive only) in the browser, in its own window,
+- JS8 reception and transmission in its own window (decoder in the browser, signal from the server; D67, D68),
 - RTTY reception and transmission (45.45 baud, 170 Hz shift),
 - reading CW in the browser (a skimmer: several signals at once in the U-D/L-D passband),
 - SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36),
@@ -123,7 +123,7 @@ browser / CLI
 | Web server | `aiohttp` |
 | Frontend | TypeScript without a framework; the compiled JavaScript is committed and CI checks it |
 | FT8/FT4 | decoder in the browser: `ft8ts` (GPL-3.0) in a Web Worker; encoder on the server: `ft8lib` (GPL-3.0-or-later) |
-| JS8 (reception) | decoder in the browser in a Web Worker: our own port of the JS8Call-improved decoder (GPL-3.0) (D67) |
+| JS8 | decoder in the browser in a Web Worker: our own port of the JS8Call-improved decoder (GPL-3.0) (D67); encoder on the server, our own code with JS8Call's protocol tables (D68) |
 | RTTY | decoder in the browser, encoder on the server; our own code (models: fldigi, minimodem, GPL-3.0) |
 | CW (reception) | decoder in the browser; our own code (ideas: fldigi, GPL-3.0) |
 | SSTV | decoder in the browser: our own port of the `robot36` decoder (0BSD) in a Web Worker; encoder on the server, our own code (D66) |
@@ -190,7 +190,7 @@ The hardware checklist before connecting a radio is in
 
 ## 9. Out of scope
 
-- Digital modes other than FT8, FT4, JS8, RTTY and SSTV (no PSK, WSPR…). JS8 is reception only: JS8 transmission, relay, store-and-forward, heartbeats and automatic replies need a separate decision. SSTV modes other than Martin 1 and 2, Scottie 1 and 2 and Robot 36 need a separate decision for transmission.
+- Digital modes other than FT8, FT4, JS8, RTTY and SSTV (no PSK, WSPR…). JS8 is transmitted as D68 says: each message on the operator's click; the protocol's automations (heartbeats, heartbeat acknowledgements, automatic replies, the mailbox, relay) only each behind its own configuration key, off by default, and never without an operator at the page (section 10). SSTV modes other than Martin 1 and 2, Scottie 1 and 2 and Robot 36 need a separate decision for transmission.
 - Integration of external digital-mode programs (WSJT-X, JTDX, fldigi) or exposing the radio through `rigctld`/flrig.
 - Radios other than the G90 (abstractions only when there is a real need).
 - Windows, macOS or Android as the server platform.
@@ -221,6 +221,20 @@ All rules of section 2 apply without exception, and in addition:
 - **The server generates the signal** (`ft8lib`) from the message text, within the page's lease, through the limiter and the audio path to the radio (D53); the browser never sends FT8/FT4 audio to the radio.
 - **Audio to the radio only during a lease** (section 3).
 - **No unattended mode:** nothing transmits without an open operator session. Compliance of the automation with the operator's licence conditions is the operator's responsibility.
+
+### Requirements for JS8 transmission (D68)
+
+All rules of section 2 apply without exception, and in addition:
+
+- **Each period is a separate lease**, held and renewed by the operator's browser page (rule 5); a message of several frames is several leases. A closed tab, a sleeping phone or a dropped VPN ends the transmission.
+- **Operator watchdog**: after **6 minutes** without a click or key press on the page nothing is transmitted any more, the protocol's automations included; it cannot be turned off.
+- **Clock:** the server refuses JS8 transmission while the system clock is not synchronised.
+- **Duty cycle and power:** consecutive periods are limited by the guard's duty cycle (D31); the power is the operator's setting within `safety.max_rf_power_w`.
+- **Tone:** the whole signal must lie within 200–2800 Hz of the radio's audio passband; other values are refused.
+- **The server generates the signal** from the frames, within the page's lease, through the limiter and the audio path to the radio; the browser never sends JS8 audio to the radio.
+- **Audio to the radio only during a lease** (section 3).
+- **Automations only by configuration:** heartbeats, heartbeat acknowledgements, automatic replies, the mailbox and relay each need their own key in `[js8]` (`heartbeat`, `hb_ack`, `auto_reply`, `mailbox`: `false` by default; `relay = "ask"` by default, `"auto"` possible); the page shows their state and cannot change it. Relay and handing out other people's messages wait for the operator's approval unless `relay = "auto"`.
+- **No unattended mode:** nothing transmits without an open operator session.
 
 ### Requirements for RTTY transmission (D61)
 
