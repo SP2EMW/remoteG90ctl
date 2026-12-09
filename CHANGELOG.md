@@ -61,6 +61,16 @@ section 11:
 
 ### Added
 
+- Stations heard without a locator are placed roughly by their callsign
+  (owner's request 2026-12-09): the middle of their country (Natural Earth),
+  or of their call district in the largest countries (USA, Canada, Russia,
+  Japan, Australia, Brazil, China; Hawaii, Alaska, Puerto Rico by prefix).
+  On the Propagation map they are empty squares, with "approx." and the
+  area in the bubble, and count half in the SNR field; in the JS8 window's
+  station list the locator column shows "~JO72", with the area in the
+  tooltip. DX cluster spots of the last 30 minutes are small crosses on the
+  Propagation map, by band, placed the same way; in the DX cluster window
+  the country's tooltip gives the area.
 - **JS8 reception** (receive only; decisions.md D67, D64 point 11): the "JS8"
   button opens its window, which tunes the radio to the band's JS8
   frequency in U-D (JS8Call's list, 160 to 10 m) and decodes every whole

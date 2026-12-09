@@ -246,6 +246,9 @@ test("the SNR field, like a hypsometric map: dense where many stations were hear
   const left = at(two, 50.5, 11.5).snr;
   const right = at(two, 50.5, 15.5).snr;
   assert.ok(left < -10 && right > -10, `${left} ${right}`);
+  // A place guessed from the callsign weighs half.
+  const half = snrField([{ lat: 62.5, lon: -149.5, snr: -18, weight: 0.5 }]);
+  assert.ok(Math.abs(at(half, 62.5, -149.5).alpha - here.alpha / 2) < 1e-6);
   // Across the date line and near a pole nothing breaks.
   const edge = snrField([{ lat: 0.5, lon: 179.5, snr: 3 }, { lat: 88.5, lon: 0.5, snr: 5 }]);
   assert.ok(Math.abs(at(edge, 0.5, -179.5).snr - 3) < 1e-6);

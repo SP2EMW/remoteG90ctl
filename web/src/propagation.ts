@@ -246,7 +246,9 @@ export interface SnrField {
   alpha: Float32Array; // 0..1
 }
 
-export function snrField(stations: Iterable<{ lat: number; lon: number; snr: number }>, cols = 360, rows = 180): SnrField {
+// A station's `weight` (1 by default) scales its bell: less for a place only
+// guessed from the callsign.
+export function snrField(stations: Iterable<{ lat: number; lon: number; snr: number; weight?: number }>, cols = 360, rows = 180): SnrField {
   const weight = new Float32Array(cols * rows);
   const sum = new Float32Array(cols * rows);
   const cellLat = 180 / rows;
@@ -267,7 +269,7 @@ export function snrField(stations: Iterable<{ lat: number; lon: number; snr: num
         const col = (((centre + dc) % cols) + cols) % cols;
         const km = distanceKm(st, { lat, lon: (col + 0.5) * cellLon - 180 });
         if (km >= reachKm) continue;
-        const w = Math.exp(-0.5 * (km / FIELD_SIGMA_KM) ** 2);
+        const w = (st.weight ?? 1) * Math.exp(-0.5 * (km / FIELD_SIGMA_KM) ** 2);
         const i = row * cols + col;
         weight[i] += w;
         sum[i] += w * st.snr;
