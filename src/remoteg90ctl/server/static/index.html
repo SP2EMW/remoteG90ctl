@@ -288,8 +288,8 @@
     <div id="propagation-map-tip" hidden role="tooltip"></div>
     <div id="beacon-list-title" hidden title="The last beacon scan: for each band scanned, the level above the noise (dB, in 47 Hz) of each dash heard, in the order 100 W, 10 W, 1 W, 0.1 W; a question mark: the callsign was not read; a dash: not heard (no propagation, or the beacon is off the air)">Beacons, last scan: dB of the dashes heard (100, 10, 1, 0.1 W)</div>
     <div id="beacon-list-wrap"><table id="beacon-table"><thead id="beacon-list-head"></thead><tbody id="beacon-list"></tbody></table></div>
-    <div id="scan-list-title" hidden>Stations without a locator</div>
-    <div id="scan-list-wrap" title="Stations heard by the scan without a locator"><table id="scan-table"><tbody id="scan-list"></tbody></table></div>
+    <div id="scan-list-title" hidden title="Stations the FT8 band scan heard that sent no locator and whose callsign gives no country (special calls, the ITU table has none for them)">Stations not on the map</div>
+    <div id="scan-list-wrap" title="Stations heard by the scan that could not be placed on the map"><table id="scan-table"><tbody id="scan-list"></tbody></table></div>
   </aside>
   <dialog id="scan-dialog" aria-label="FT8 band scan">
     <h2>FT8 band scan</h2>
