@@ -296,7 +296,10 @@ dialog input { font-size: 1em; padding: 0.3em; }
 /* The map keeps some height when the lists under it are long; the window then scrolls. */
 #propagation-view { flex: 1; min-height: 7em; }
 #propagation.floating { overflow-y: auto; }
-#propagation-map { width: 100%; height: 100%; object-fit: contain; }
+#propagation-map { width: 100%; height: 100%; object-fit: contain; touch-action: none; cursor: grab; }
+#propagation-view { position: relative; }
+#map-zoom { position: absolute; right: 6px; top: 6px; display: flex; flex-direction: column; gap: 3px; }
+#map-zoom button { width: 26px; height: 26px; padding: 0; font-size: 15px; line-height: 1; background: #0b1018cc; color: #c8d3e0; border: 1px solid #2c3a50; border-radius: 3px; cursor: pointer; }
 #propagation-map-tip { position: fixed; z-index: 100; pointer-events: none; white-space: pre; font: 12px monospace; color: #e8eef6; background: #0b1018ee; border: 1px solid #2c3a50; border-radius: 3px; padding: 0.3em 0.5em; }
 #propagation-open.active { background: #2a6a3a; color: #fff; }
 #prop-bands { border-collapse: collapse; font: 12px monospace; margin-bottom: 0.4em; }

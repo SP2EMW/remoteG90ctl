@@ -7318,6 +7318,7 @@ class Ft8BandScan {
 const BEACON_STORE_KEY = "remoteg90ctl.beaconScan"; // localStorage: this browser
 const BEACON_BANDS_KEY = "beaconscan.bands"; // the bands chosen, kept on the account
 const BEACON_SLOTS = BEACONS.length; // a full cycle
+const MAP_ZOOM_MAX = 8;
 const FIELD_OPACITY = 0.75; // of the FT8 SNR field where many stations were heard
 const BEACON_MARK_STEP = 9; // map pixels between a beacon's band circles
 const BEACON_SLOTS_MAX = BEACON_SLOTS + 6; // slots lost (audio gaps) are waited for this long
@@ -7642,7 +7643,12 @@ class PropagationWindow {
         this.warnings = el("propagation-warnings");
         this.clock = el("propagation-clock");
         this.map = el("propagation-map");
-        this.land = null; // drawn once
+        this.landRings = null; // parsed once: lon, lat… degrees
+        // The map's view (owner's request 2026-12-09): zoom 1..MAP_ZOOM_MAX and the
+        // top left corner of what is shown, in the whole map's own pixels.
+        this.view = { z: 1, x0: 0, y0: 0 };
+        this.pointers = new Map();
+        this.dragMoved = false;
         this.scanButton = el("scan-start");
         this.scanState = el("scan-state");
         this.scanList = el("scan-list");
@@ -7666,12 +7672,64 @@ class PropagationWindow {
         this.map.height = MAP_HEIGHT;
         // The stations under the pointer in a bubble; on a phone a touch shows it
         // (owner's request 2026-11-30).
-        this.map.addEventListener("pointermove", (e) => this.showMapTip(e));
-        this.map.addEventListener("pointerdown", (e) => this.showMapTip(e));
+        // Zoom and drag (owner's request 2026-12-09): the wheel or two fingers
+        // zoom, one finger or the mouse drags, a double click shows it whole; a
+        // tap or a click without moving shows the bubble as before.
+        this.map.addEventListener("wheel", (e) => {
+            e.preventDefault();
+            const at = this.canvasPoint(e.clientX, e.clientY);
+            if (at !== null)
+                this.zoomAt(e.deltaY < 0 ? 1.25 : 1 / 1.25, at.x, at.y);
+        }, { passive: false });
+        this.map.addEventListener("dblclick", () => this.setView(1, 0, 0));
+        this.map.addEventListener("pointerdown", (e) => {
+            this.map.setPointerCapture(e.pointerId);
+            this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            this.dragMoved = false;
+        });
+        this.map.addEventListener("pointermove", (e) => {
+            const last = this.pointers.get(e.pointerId);
+            if (last === undefined) {
+                if (e.pointerType === "mouse")
+                    this.showMapTip(e); // hovering
+                return;
+            }
+            const rect = this.map.getBoundingClientRect();
+            const scale = Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT) || 1;
+            if (this.pointers.size >= 2) {
+                // Two fingers: zoom by the change of their distance, about their middle.
+                const [a, b] = [...this.pointers.entries()];
+                const other = a[0] === e.pointerId ? b[1] : a[1];
+                const before = Math.hypot(last.x - other.x, last.y - other.y);
+                const after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+                const mid = this.canvasPoint((e.clientX + other.x) / 2, (e.clientY + other.y) / 2);
+                if (before > 0 && mid !== null)
+                    this.zoomAt(after / before, mid.x, mid.y);
+                this.dragMoved = true;
+            }
+            else if (this.dragMoved || Math.hypot(e.clientX - last.x, e.clientY - last.y) > 4) {
+                const { z, x0, y0 } = this.view;
+                this.dragMoved = true;
+                this.setView(z, x0 - (e.clientX - last.x) / scale / z, y0 - (e.clientY - last.y) / scale / z);
+            }
+            else {
+                return; // not a drag yet: keep the start point
+            }
+            this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        });
+        const release = (e) => {
+            if (this.pointers.delete(e.pointerId) && !this.dragMoved && this.pointers.size === 0)
+                this.showMapTip(e);
+        };
+        this.map.addEventListener("pointerup", release);
+        this.map.addEventListener("pointercancel", (e) => this.pointers.delete(e.pointerId));
         this.map.addEventListener("pointerleave", (e) => {
-            if (e.pointerType === "mouse")
+            if (e.pointerType === "mouse" && this.pointers.size === 0)
                 this.hideMapTip();
         });
+        el("map-zoom-in").addEventListener("click", () => this.zoomAt(1.5, MAP_WIDTH / 2, MAP_HEIGHT / 2));
+        el("map-zoom-out").addEventListener("click", () => this.zoomAt(1 / 1.5, MAP_WIDTH / 2, MAP_HEIGHT / 2));
+        el("map-zoom-reset").addEventListener("click", () => this.setView(1, 0, 0));
         document.addEventListener("pointerdown", (e) => {
             if (e.target !== this.map)
                 this.hideMapTip();
@@ -8142,7 +8200,36 @@ class PropagationWindow {
             return null;
         const left = rect.left + (rect.width - MAP_WIDTH * scale) / 2;
         const top = rect.top + (rect.height - MAP_HEIGHT * scale) / 2;
-        return { x: (e.clientX - left) / scale, y: (e.clientY - top) / scale, perPx: 1 / scale };
+        const { z, x0, y0 } = this.view;
+        return { x: x0 + (e.clientX - left) / scale / z, y: y0 + (e.clientY - top) / scale / z, perPx: 1 / scale / z };
+    }
+    // The canvas's own pixel under a client position (before the view).
+    canvasPoint(clientX, clientY) {
+        const rect = this.map.getBoundingClientRect();
+        const scale = Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT);
+        if (!(scale > 0))
+            return null;
+        return {
+            x: (clientX - rect.left - (rect.width - MAP_WIDTH * scale) / 2) / scale,
+            y: (clientY - rect.top - (rect.height - MAP_HEIGHT * scale) / 2) / scale,
+        };
+    }
+    // Zoom by `factor` keeping the map's point under (cx, cy) canvas pixels in place.
+    zoomAt(factor, cx, cy) {
+        const { z, x0, y0 } = this.view;
+        const nz = Math.min(MAP_ZOOM_MAX, Math.max(1, z * factor));
+        const bx = x0 + cx / z;
+        const by = y0 + cy / z;
+        this.setView(nz, bx - cx / nz, by - cy / nz);
+    }
+    setView(z, x0, y0) {
+        this.view = {
+            z,
+            x0: Math.min(MAP_WIDTH - MAP_WIDTH / z, Math.max(0, x0)),
+            y0: Math.min(MAP_HEIGHT - MAP_HEIGHT / z, Math.max(0, y0)),
+        };
+        this.hideMapTip();
+        this.drawMap();
     }
     showMapTip(e) {
         const point = this.mapPoint(e);
@@ -8183,7 +8270,7 @@ class PropagationWindow {
                 return;
             const sx = ((at.lon + 180) / 360) * MAP_WIDTH;
             const sy = ((90 - at.lat) / 180) * MAP_HEIGHT;
-            const half = (results.length * BEACON_MARK_STEP) / 2;
+            const half = (results.length * BEACON_MARK_STEP) / 2 / this.view.z; // marks keep their size when zoomed
             if (Math.abs(sx - point.x) > half + reach || Math.abs(sy - point.y) > BEACON_MARK_STEP / 2 + reach)
                 return;
             const km = this.home === null ? "" : `, ${Math.round(distanceKm(this.home, at))} km`;
@@ -8230,38 +8317,31 @@ class PropagationWindow {
         const ctx = this.map.getContext("2d");
         if (ctx === null)
             return;
-        const x = (lon) => ((lon + 180) / 360) * MAP_WIDTH;
-        const y = (lat) => ((90 - lat) / 180) * MAP_HEIGHT;
-        if (this.land === null) {
-            const land = document.createElement("canvas");
-            land.width = MAP_WIDTH;
-            land.height = MAP_HEIGHT;
-            const c = land.getContext("2d");
-            if (c === null)
-                return;
-            c.fillStyle = "#0d2238";
-            c.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
-            c.strokeStyle = "#1d3550";
-            for (let lon = -150; lon < 180; lon += 30)
-                c.strokeRect(x(lon), 0, 0, MAP_HEIGHT);
-            for (let lat = -60; lat <= 60; lat += 30)
-                c.strokeRect(0, y(lat), MAP_WIDTH, 0);
-            c.fillStyle = "#3b6b46";
-            for (const ring of LAND_RINGS) {
-                const v = ring.split(",").map(Number);
-                c.beginPath();
-                for (let i = 0; i < v.length; i += 2) {
-                    if (i === 0)
-                        c.moveTo(x(v[i] / 10), y(v[i + 1] / 10));
-                    else
-                        c.lineTo(x(v[i] / 10), y(v[i + 1] / 10));
-                }
-                c.closePath();
-                c.fill();
+        // The view: the whole map's own pixels, zoomed by z from (x0, y0).
+        const { z, x0, y0 } = this.view;
+        const x = (lon) => (((lon + 180) / 360) * MAP_WIDTH - x0) * z;
+        const y = (lat) => (((90 - lat) / 180) * MAP_HEIGHT - y0) * z;
+        const span = MAP_WIDTH * z; // the whole map's width on the canvas
+        ctx.fillStyle = "#0d2238";
+        ctx.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
+        ctx.strokeStyle = "#1d3550";
+        for (let lon = -150; lon < 180; lon += 30)
+            ctx.strokeRect(x(lon), 0, 0, MAP_HEIGHT);
+        for (let lat = -60; lat <= 60; lat += 30)
+            ctx.strokeRect(0, y(lat), MAP_WIDTH, 0);
+        this.landRings ?? (this.landRings = LAND_RINGS.map((ring) => Float32Array.from(ring.split(",").map((v) => Number(v) / 10))));
+        ctx.fillStyle = "#3b6b46";
+        for (const v of this.landRings) {
+            ctx.beginPath();
+            for (let i = 0; i < v.length; i += 2) {
+                if (i === 0)
+                    ctx.moveTo(x(v[i]), y(v[i + 1]));
+                else
+                    ctx.lineTo(x(v[i]), y(v[i + 1]));
             }
-            this.land = land;
+            ctx.closePath();
+            ctx.fill();
         }
-        ctx.drawImage(this.land, 0, 0);
         // Night and the grey line, computed on a coarse grid and smoothed.
         const sun = subsolarPoint(Date.now());
         const w = MAP_WIDTH / NIGHT_GRID;
@@ -8284,7 +8364,7 @@ class PropagationWindow {
         }
         nctx.putImageData(image, 0, 0);
         ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(night, 0, 0, MAP_WIDTH, MAP_HEIGHT);
+        ctx.drawImage(night, x(-180), y(90), span, MAP_HEIGHT * z);
         // The Sun overhead, and this station.
         ctx.fillStyle = "#ffd166";
         ctx.beginPath();
@@ -8320,7 +8400,7 @@ class PropagationWindow {
                     }
                     sctx.putImageData(image, 0, 0);
                     ctx.imageSmoothingEnabled = true;
-                    ctx.drawImage(small, 0, 0, MAP_WIDTH, MAP_HEIGHT);
+                    ctx.drawImage(small, x(-180), y(90), span, MAP_HEIGHT * z);
                 }
             }
         }
@@ -8338,7 +8418,7 @@ class PropagationWindow {
                 ctx.lineWidth = 0.4 + 0.6 * h.dashes;
                 ctx.setLineDash(h.confirmed ? [] : [5, 4]);
                 // Drawn three times, a map's width apart: a line that crosses 180 degrees shows on both sides.
-                for (const shift of [-MAP_WIDTH, 0, MAP_WIDTH]) {
+                for (const shift of [-span, 0, span]) {
                     ctx.beginPath();
                     path.forEach((p, i) => (i === 0 ? ctx.moveTo(x(p.lon) + shift, y(p.lat)) : ctx.lineTo(x(p.lon) + shift, y(p.lat))));
                     ctx.stroke();
