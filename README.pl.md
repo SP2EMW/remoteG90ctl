@@ -112,11 +112,11 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   linii z czasem UTC i tabela pasm: spoty od spotterów z Twojego kontynentu,
   to, co usłyszał ostatni przegląd pasm FT8, i zgrubna ocena. **Przegląd pasm
   FT8** (uruchamiany tylko z tego okna) słucha od jednego do czterech okresów FT8
-  (do wyboru) na każdym paśmie z włączonym tłumikiem, nanosi usłyszane stacje na mapę, a potem
+  (do wyboru) na każdym paśmie z wyłączonymi PRE i ATT i RF gain 50 %, nanosi usłyszane stacje na mapę, a potem
   przywraca ustawienia radia. **Przegląd beaconów NCDXF** (też uruchamiany
   tylko z tego okna) słucha jednego 3-minutowego cyklu na każdym wybranym
   paśmie beaconów (14,100, 18,110, 21,150, 24,930, 28,200 MHz) z wyłączonymi
-  PRE i ATT, czyta znak każdego beacona i jego kreski 100, 10, 1 i 0,1 W,
+  PRE i ATT i RF gain 50 %, czyta znak każdego beacona i jego kreski 100, 10, 1 i 0,1 W,
   pokazuje na mapie, które beacony było słychać i do jakiej mocy, a potem
   przywraca ustawienia radia. (remoteG90ctl nie jest powiązany z NCDXF ani
   IARU i nie jest przez nie zatwierdzony.) Na mapie do
