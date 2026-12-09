@@ -60,9 +60,10 @@ section 11:
   one band or all. Beacon scan: a line along the great circle to each beacon
   heard, in the band's color; the weaker the dash still heard, the thicker;
   dashed when the callsign was not read. FT8 band scan, with one band
-  chosen: a field around its stations colored by the SNR heard (blue at
-  -20 dB to red at +10 dB), one joined field within 1200 km of a station; empty where
-  nobody was heard. With "all": the stations, beacons and lines of every
+  chosen: a field around its stations colored by the SNR heard, like a
+  hypsometric map: 5 dB bands from blue at -20 dB to red at +10 dB, opaque
+  where many stations were heard, a faint glow around a lone one, empty
+  where nobody was heard. With "all": the stations, beacons and lines of every
   band, without the field.
 - Propagation window: the **NCDXF beacon scan** ("Scan beacons"; decisions.md
   D64 point 10, owner's decisions 2026-12-07). On each beacon band chosen

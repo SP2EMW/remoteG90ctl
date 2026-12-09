@@ -93,6 +93,8 @@ import {
   locatorCentre,
   greatCircle,
   SNR_COLOURS,
+  FIELD_STEP_DB,
+  snrBand,
   snrColour,
   snrField,
   solarGrade,
@@ -7292,7 +7294,7 @@ class Ft8BandScan {
 const BEACON_STORE_KEY = "remoteg90ctl.beaconScan"; // localStorage: this browser
 const BEACON_BANDS_KEY = "beaconscan.bands"; // the bands chosen, kept on the account
 const BEACON_SLOTS = BEACONS.length; // a full cycle
-const FIELD_OPACITY = 0.6; // of the FT8 SNR field at a station
+const FIELD_OPACITY = 0.75; // of the FT8 SNR field where many stations were heard
 const BEACON_MARK_STEP = 9; // map pixels between a beacon's band circles
 const BEACON_SLOTS_MAX = BEACON_SLOTS + 6; // slots lost (audio gaps) are waited for this long
 
@@ -7852,10 +7854,19 @@ class PropagationWindow {
     if (field) {
       const legend = document.createElement("span");
       legend.className = "snr-legend";
-      legend.title = "The field on the map: the SNR the FT8 band scan heard around its stations (within 1200 km of one), from blue (-20 dB and below) through green and yellow to red (+10 dB and above)";
+      legend.title = "The field on the map, like a hypsometric map: the SNR the FT8 band scan heard around its stations, in 5 dB bands from blue (-20 dB and below) through green and yellow to red (+10 dB and above); opaque where many stations were heard, faint around a lone one";
       const bar = document.createElement("span");
       bar.className = "snr-bar";
-      bar.style.background = `linear-gradient(to right, ${SNR_COLOURS.map(([, r, g, b]) => `rgb(${r}, ${g}, ${b})`).join(", ")})`;
+      // The bands as they are drawn: one colour each.
+      const bands: string[] = [];
+      const lowest = SNR_COLOURS[0][0];
+      const highest = SNR_COLOURS[SNR_COLOURS.length - 1][0];
+      const count = (highest - lowest) / FIELD_STEP_DB + 1;
+      for (let k = 0; k < count; k++) {
+        const [r, g, b] = snrColour(snrBand(lowest + k * FIELD_STEP_DB));
+        bands.push(`rgb(${r}, ${g}, ${b}) ${(100 * k) / count}% ${(100 * (k + 1)) / count}%`);
+      }
+      bar.style.background = `linear-gradient(to right, ${bands.join(", ")})`;
       legend.append(`FT8 ${SNR_COLOURS[0][0]} dB`, bar, `+${SNR_COLOURS[SNR_COLOURS.length - 1][0]} dB`);
       this.mapBands.append(legend);
     }
@@ -8216,8 +8227,9 @@ class PropagationWindow {
     // What the last scans heard (owner's choices 2026-12-08; the sectors of
     // the first version widened with the distance and misled).
     // The FT8 band scan, with one band chosen: a field around its stations
-    // coloured by the SNR heard: one joined field within 1200 km of a station,
-    // fading only at its outer edge.
+    // coloured by the SNR heard in 5 dB bands, like a hypsometric map: opaque
+    // where many stations were heard, a faint glow around a lone one, nothing
+    // where nobody was heard (owner's choice 2026-12-09).
     if (this.viewBand !== null) {
       const stations: { lat: number; lon: number; snr: number }[] = [];
       for (const st of this.scan.stations.values()) {
@@ -8234,7 +8246,7 @@ class PropagationWindow {
           const image = sctx.createImageData(field.cols, field.rows);
           for (let i = 0; i < field.snr.length; i++) {
             if (!(field.alpha[i] > 0)) continue;
-            image.data.set(snrColour(field.snr[i]), 4 * i);
+            image.data.set(snrColour(snrBand(field.snr[i])), 4 * i);
             image.data[4 * i + 3] = Math.round(FIELD_OPACITY * 255 * field.alpha[i]);
           }
           sctx.putImageData(image, 0, 0);
