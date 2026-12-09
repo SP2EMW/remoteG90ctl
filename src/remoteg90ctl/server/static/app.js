@@ -22,7 +22,9 @@ import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js"
 import { CwSkimmer, splitCalls } from "./cw.js";
 import { makeFloating } from "./floating.js";
 import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
-import { addFrame, closeStale, JS8_DIAL_HZ, SUBMODES } from "./js8.js";
+import { addFrame, closeStale, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
+import { buildFrames, JscEncoder } from "./js8-pack.js";
+import { Jsc, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { numberField } from "./number-field.js";
@@ -4146,19 +4148,40 @@ function openingModeWindow(name) {
 const JS8_KEY = "remoteg90ctl.js8";
 const JS8_SUBMODE_LETTER = { Normal: "A", Fast: "B", Turbo: "C", Slow: "E" };
 const JS8_QUEUE_MAX = 6; // periods waiting for the decoder; older ones are dropped
+const JS8_WATCHDOG_MS = 6 * 60 * 1000; // AGENTS.md section 10 (D68): everything stops
+const JS8_LEASE_AHEAD_MS = 300; // the lease is asked for this long before the period
+const JS8_SENT_GRACE_MS = 2500; // the server's confirmation may come this late
+const JS8_DUTY_S = 300; // D31: in any 600 s
 class Js8Window {
-    constructor(connection, radio, view, listening) {
+    constructor(connection, radio, view, listening, mycall, locator) {
         this.connection = connection;
         this.radio = radio;
         this.view = view;
         this.listening = listening;
+        this.mycall = mycall;
+        this.locator = locator;
         this.box = el("js8");
         this.bandSelect = el("js8-band");
         this.submodeBox = el("js8-submodes");
         this.state = el("js8-state");
         this.rows = el("js8-rows");
         this.heardRows = el("js8-heard-rows");
-        this.stored = { band: "20m", off: [] };
+        this.stored = { band: "20m", off: [], txMode: "Normal", tone: 1500, level: -10 };
+        // Transmission (D68): each message on a click, one frame a period, a lease each.
+        this.toInput = el("js8-to");
+        this.textInput = el("js8-text");
+        this.sendButton = el("js8-send");
+        this.txModeSelect = el("js8-tx-mode");
+        this.toneInput = el("js8-tone");
+        this.levelInput = el("js8-level");
+        this.txState = el("js8-txstate");
+        this.words = null;
+        this.sending = false;
+        this.stopRequested = false;
+        this.lease = null;
+        this.sentWaiter = null;
+        this.lastActivity = performance.now();
+        this.serverOffsets = [];
         this.collectors = [];
         this.worker = null;
         this.queue = [];
@@ -4199,6 +4222,7 @@ class Js8Window {
                 this.tune();
             }
         });
+        this.installTx();
         modeWindows.set("js8", () => this.close());
         el("js8-open").addEventListener("click", () => {
             if (!this.box.hidden) {
@@ -4242,6 +4266,7 @@ class Js8Window {
         }
         if (this.box.hidden)
             return; // closed meanwhile
+        void this.wordList().then(() => this.preview()); // for transmitting
         this.listening.audio.setDigital(true);
         this.connection.slowWaterfall("js8", true);
         this.tune();
@@ -4265,6 +4290,10 @@ class Js8Window {
         audio.onClock = (clock) => {
             for (const c of collectors)
                 c.setClock(clock);
+            // The server's clock, for the periods to transmit in (as FT8/FT4).
+            this.serverOffsets.push(clock.utcMs + FT8_AUDIO_DELAY_MS - Date.now());
+            if (this.serverOffsets.length > 10)
+                this.serverOffsets.shift();
         };
         audio.onPcm = (seq, samples) => {
             for (const c of collectors)
@@ -4346,7 +4375,7 @@ class Js8Window {
         };
         this.rows.replaceChildren(...[...this.lines].reverse().map((line) => {
             const tr = document.createElement("tr");
-            tr.className = line.open ? "js8-open" : line.incomplete ? "js8-incomplete" : "";
+            tr.className = line.key.startsWith("tx:") ? "js8-sent" : line.open ? "js8-open" : line.incomplete ? "js8-incomplete" : "";
             tr.title = [
                 line.fragment ? "Its first frame was not decoded" : "",
                 line.open ? "More frames of this message may come" : line.incomplete ? "Incomplete: its last frame was not decoded" : "",
@@ -4365,10 +4394,222 @@ class Js8Window {
             if (guess !== null)
                 grid.title = `Approximately, from the callsign: ${guess.area}`;
             tr.append(cell(h.call), countryCell(h.call), grid, cell(`${signedDb(h.snr)} dB`), cell(new Date(h.at).toISOString().slice(11, 16)));
+            tr.title = `Click: send to ${h.call}`;
+            tr.addEventListener("click", () => {
+                this.toInput.value = h.call;
+                this.preview();
+            });
             return tr;
         }));
     }
+    // ---- Transmission (D68)
+    installTx() {
+        this.txModeSelect.value = SUBMODES.some((m) => m.name === this.stored.txMode) ? this.stored.txMode : "Normal";
+        this.toneInput.value = String(this.stored.tone);
+        this.levelInput.value = String(this.stored.level);
+        this.txModeSelect.addEventListener("change", () => {
+            this.stored.txMode = this.txModeSelect.value;
+            this.keep();
+            this.preview();
+        });
+        numberField(this.toneInput, (hz) => {
+            this.stored.tone = hz;
+            this.keep();
+            this.preview();
+        });
+        numberField(this.levelInput, (db) => {
+            this.stored.level = db;
+            this.keep();
+        });
+        for (const input of [this.toInput, this.textInput])
+            input.addEventListener("input", () => this.preview());
+        this.textInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter")
+                void this.send(this.toInput.value, this.textInput.value);
+        });
+        this.sendButton.addEventListener("click", () => void this.send(this.toInput.value, this.textInput.value));
+        el("js8-hb").addEventListener("click", () => void this.send("", "HB"));
+        el("js8-cq").addEventListener("click", () => void this.send("", "CQ CQ CQ"));
+        el("js8-stop").addEventListener("click", () => this.halt(""));
+        for (const kind of ["pointerdown", "keydown"]) {
+            document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
+        }
+        this.connection.eventHandlers.push((message) => {
+            if (this.lease === null || message.lease !== this.lease)
+                return;
+            if (message.event === "js8_sent")
+                this.sentWaiter?.(true);
+            else if (message.event === "tx_ended") {
+                this.lease = null;
+                this.sentWaiter?.(false);
+                this.halt(`JS8 transmission ended: ${String(message.reason)}`);
+            }
+        });
+        // The operator watchdog (AGENTS.md section 10): nothing after 6 minutes without a click or key.
+        window.setInterval(() => {
+            if (this.sending && performance.now() - this.lastActivity > JS8_WATCHDOG_MS) {
+                this.halt("JS8 transmission stopped: 6 minutes without a click or key on the page");
+            }
+        }, 1000);
+    }
+    wordList() {
+        this.words ?? (this.words = fetch("/static/js8-words.json")
+            .then((r) => {
+            if (!r.ok)
+                throw new Error(`HTTP ${r.status}`);
+            return r.json();
+        })
+            .then((list) => ({ encoder: new JscEncoder(list), reader: new Jsc(list) })));
+        return this.words;
+    }
+    txSubmode() {
+        return SUBMODES.find((m) => m.name === this.stored.txMode) ?? SUBMODES[0];
+    }
+    framesOf(to, text, encoder) {
+        return buildFrames({ mycall: this.mycall, mygrid: this.locator.slice(0, 4), to, text, fast: this.txSubmode().name !== "Normal" }, encoder);
+    }
+    // How long a message goes on the air and how much of the duty cycle it takes,
+    // before it is sent (D68).
+    preview() {
+        if (this.sending)
+            return;
+        const words = this.words;
+        if (words === null) {
+            this.txState.textContent = "";
+            return;
+        }
+        void words.then(({ encoder }) => {
+            if (this.sending)
+                return;
+            const text = this.textInput.value.trim();
+            if (text === "") {
+                this.txState.textContent = "";
+                return;
+            }
+            const frames = this.framesOf(this.toInput.value, text, encoder);
+            const mode = this.txSubmode();
+            if (frames === null) {
+                this.txState.textContent = "cannot be sent: a callsign or text JS8 does not carry";
+                return;
+            }
+            const onAir = frames.length * 79 * (mode.nsps / RATE);
+            this.txState.textContent = `${frames.length} frame${frames.length === 1 ? "" : "s"}, ${Math.round(onAir)} s on the air in ${Math.ceil((frames.length * mode.seconds) / 60)} min (${Math.round((100 * onAir) / JS8_DUTY_S)} % of the ${JS8_DUTY_S} s allowed in 10 min)`;
+        });
+    }
+    serverNow() {
+        if (this.serverOffsets.length === 0)
+            return null;
+        return Date.now() + Math.max(...this.serverOffsets);
+    }
+    async send(to, text) {
+        if (this.sending)
+            return;
+        if (!this.running) {
+            this.txState.textContent = "open the window and let it receive first";
+            return;
+        }
+        const { encoder, reader } = await this.wordList();
+        const frames = this.framesOf(to, text, encoder);
+        if (frames === null) {
+            this.txState.textContent = "cannot be sent: a callsign or text JS8 does not carry";
+            return;
+        }
+        const mode = this.txSubmode();
+        const tone = this.stored.tone;
+        this.sending = true;
+        this.stopRequested = false;
+        this.lastActivity = performance.now();
+        this.sendButton.classList.add("transmitting");
+        const period = mode.seconds * 1000;
+        let lineKey = null;
+        for (let i = 0; i < frames.length && !this.stopRequested; i++) {
+            const now = this.serverNow();
+            if (now === null) {
+                this.halt("JS8: the server's clock is not known yet");
+                return;
+            }
+            const start = Math.ceil((now + JS8_LEASE_AHEAD_MS + 200) / period) * period;
+            this.txState.textContent = `frame ${i + 1}/${frames.length} at ${new Date(start).toISOString().slice(11, 19)} UTC`;
+            await new Promise((resolve) => window.setTimeout(resolve, Math.max(0, start - JS8_LEASE_AHEAD_MS - (this.serverNow() ?? now))));
+            if (this.stopRequested)
+                break;
+            const granted = await this.connection.request("tx_request", { antenna_confirmed: true });
+            if (granted.ok !== true || typeof granted.lease !== "string") {
+                this.halt(`JS8 transmission refused: ${String(granted.message ?? granted.error)}`);
+                return;
+            }
+            if (this.stopRequested) {
+                void this.connection.request("tx_release", { lease: granted.lease });
+                break;
+            }
+            const lease = granted.lease;
+            this.lease = lease;
+            this.renewTimer = window.setInterval(() => {
+                if (this.lease === lease)
+                    void this.connection.request("tx_renew", { lease });
+            }, RENEW_MS);
+            const frame = frames[i];
+            const sent = new Promise((resolve) => (this.sentWaiter = resolve));
+            const answer = await this.connection.request("js8_transmit", {
+                lease,
+                submode: mode.name,
+                frame: frame.frame,
+                flags: frame.flags,
+                tone_hz: tone,
+                level_db: this.stored.level,
+                start_ms: start,
+            });
+            if (answer.ok !== true) {
+                this.halt(`JS8 transmission refused: ${String(answer.message ?? answer.error)}`);
+                return;
+            }
+            const duration = typeof answer.duration_s === "number" ? answer.duration_s : mode.seconds;
+            const timeout = window.setTimeout(() => this.sentWaiter?.(false), start + mode.startDelayMs + duration * 1000 - (this.serverNow() ?? start) + JS8_SENT_GRACE_MS);
+            const ok = await sent;
+            window.clearTimeout(timeout);
+            this.sentWaiter = null;
+            if (this.lease === lease) {
+                window.clearInterval(this.renewTimer);
+                this.lease = null;
+                void this.connection.request("tx_release", { lease });
+            }
+            if (!ok) {
+                if (!this.stopRequested)
+                    this.halt("JS8 transmission stopped: the server did not confirm the frame");
+                return;
+            }
+            // Our own frame in the list, in orange, joined as the others' are.
+            const line = addFrame(this.lines, { submode: mode.name, freq: tone, snr: 0, text: unpackFrame(frame.frame, frame.flags, reader).text, flags: frame.flags }, start);
+            if (lineKey === null) {
+                line.key = `tx:${line.key}`;
+                lineKey = line.key;
+            }
+            this.show();
+        }
+        this.finishTx(this.stopRequested ? "stopped" : "");
+    }
+    finishTx(state) {
+        this.sending = false;
+        this.sentWaiter = null;
+        this.sendButton.classList.remove("transmitting");
+        this.txState.textContent = state;
+    }
+    // Stop at once: the frame on the air is cut, the rest dropped.
+    halt(why) {
+        this.stopRequested = true;
+        window.clearInterval(this.renewTimer);
+        const lease = this.lease;
+        this.lease = null;
+        if (lease !== null)
+            void this.connection.request("tx_release", { lease });
+        this.sentWaiter?.(false);
+        if (this.sending)
+            this.finishTx(why === "" ? "stopped" : "");
+        if (why !== "")
+            errorBox.show(why);
+    }
     close() {
+        this.halt("");
         this.box.hidden = true;
         el("js8-open").classList.remove("active");
         if (!this.running && this.before === null)
@@ -5200,7 +5441,7 @@ async function main() {
     const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const cw = new CwWindow(radio, view, listening, digital, rtty);
     const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
-    new Js8Window(connection, radio, view, listening);
+    new Js8Window(connection, radio, view, listening, account.callsign.toUpperCase(), account.locator);
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
     const scan = new Ft8BandScan(radio, listening);
     // Every change of a radio setting from the page passes the band scan first:
