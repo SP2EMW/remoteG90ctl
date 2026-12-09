@@ -15,6 +15,9 @@ import {
   frameOf,
   RATE,
   SUBMODES,
+  addFrame,
+  closeStale,
+  JS8_DIAL_HZ,
   to12k,
   tonesOf,
 } from "../../src/remoteg90ctl/server/static/js8.js";
@@ -245,4 +248,49 @@ test("receive audio at 48 kHz is brought to 12 kHz and decodes", () => {
   const x = period(mode, [{ frame: "FROM48KHZok+", flags: 3, freq: 900, snr: -8 }], 1, 48000);
   const found = decodePeriod(to12k(x, 48000), mode);
   assert.deepEqual(found.map((d) => d.frame), ["FROM48KHZok+"]);
+});
+
+test("frames join into messages by submode and tone, from the first to the last", () => {
+  const lines = [];
+  const f = (text, flags, freq = 1000, submode = "Normal") => ({ submode, freq, snr: -10, text, flags });
+  const view = () => lines.map((l) => [l.text, l.open, l.fragment, l.incomplete]);
+  addFrame(lines, f("SP2EMW: DL1ABC ", 1), 0);
+  addFrame(lines, f("HELLO", 1, 1500), 0); // another station at the same time
+  addFrame(lines, f("GOOD MORNING ", 0, 1003), 15000);
+  addFrame(lines, f("73", 2, 998), 30000);
+  addFrame(lines, f("W1AW: @HB HEARTBEAT FN31 ", 3, 1000), 45000);
+  assert.deepEqual(view(), [
+    ["SP2EMW: DL1ABC GOOD MORNING 73", false, false, false],
+    ["HELLO", false, false, true], // no next frame for two periods: incomplete
+    ["W1AW: @HB HEARTBEAT FN31 ", false, false, false],
+  ]);
+  // Another submode on the same tone is another message.
+  addFrame(lines, f("X", 0, 1500, "Fast"), 60000);
+  assert.equal(lines.length, 4);
+  assert.deepEqual(view()[3], ["… X", true, true, false]); // its first frame was not decoded
+});
+
+test("a message whose last frame is lost: cut off by a new one, or closed when stale", () => {
+  const lines = [];
+  const f = (text, flags) => ({ submode: "Turbo", freq: 700, snr: -5, text, flags });
+  addFrame(lines, f("KB1ESM: ", 1), 0);
+  addFrame(lines, f("KB1ESM: ", 1), 6000); // a new first frame on the same tone
+  assert.deepEqual(lines.map((l) => [l.open, l.incomplete]), [[false, true], [true, false]]);
+  closeStale(lines, 18000); // Turbo: 6 s periods, two of them passed
+  assert.deepEqual(lines.map((l) => [l.open, l.incomplete]), [[false, true], [true, false]]);
+  closeStale(lines, 18001);
+  assert.deepEqual(lines.map((l) => [l.open, l.incomplete]), [[false, true], [false, true]]);
+  assert.equal(JS8_DIAL_HZ["20m"], 14_078_000);
+  assert.equal(JS8_DIAL_HZ["160m"], 1_843_500);
+});
+
+test("the same frame decoded on another tone too is shown once, the strongest", () => {
+  const mode = SUBMODES.find((m) => m.name === "Normal");
+  const x = period(mode, [
+    { frame: "DH1MGJN49abc", flags: 3, freq: 682, snr: -9 },
+    { frame: "DH1MGJN49abc", flags: 3, freq: 1782, snr: -15 },
+  ]);
+  const found = decodePeriod(x, mode);
+  assert.equal(found.length, 1, JSON.stringify(found));
+  assert.ok(Math.abs(found[0].freq - 682) <= 2);
 });

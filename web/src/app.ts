@@ -125,6 +125,8 @@ import {
   SlotCollector,
   weakestWatts,
 } from "./beacons.js";
+import { addFrame, closeStale, JS8_DIAL_HZ, type Js8Line, SUBMODES } from "./js8.js";
+import type { Js8Answer, Js8Request } from "./js8-worker.js";
 import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
@@ -4397,6 +4399,289 @@ function openingModeWindow(name: string): boolean {
   return true;
 }
 
+// JS8 reception (decisions.md D67; D64 point 11): its own window. Opening it
+// tunes the radio to the band's JS8 frequency in U-D, as the FT8/FT4 window;
+// every whole period of each submode chosen is decoded in a Web Worker
+// (js8-worker.ts), on the audio before any processing (as FT8, D52); closing
+// it puts the radio back as it was. Messages are joined frame by frame; the
+// stations heard are listed. Reception only: nothing here transmits, and
+// nothing goes to the station log.
+const JS8_KEY = "remoteg90ctl.js8";
+const JS8_SUBMODE_LETTER: Record<string, string> = { Normal: "A", Fast: "B", Turbo: "C", Slow: "E" };
+const JS8_QUEUE_MAX = 6; // periods waiting for the decoder; older ones are dropped
+
+interface Js8Stored {
+  band: string;
+  off: string[]; // submodes switched off
+}
+
+interface Js8Heard {
+  call: string;
+  grid: string | null;
+  snr: number;
+  at: number;
+  submode: string;
+}
+
+class Js8Window {
+  private readonly box = el<HTMLElement>("js8");
+  private readonly bandSelect = el<HTMLSelectElement>("js8-band");
+  private readonly submodeBox = el<HTMLElement>("js8-submodes");
+  private readonly state = el<HTMLElement>("js8-state");
+  private readonly rows = el<HTMLElement>("js8-rows");
+  private readonly heardRows = el<HTMLElement>("js8-heard-rows");
+  private stored: Js8Stored = { band: "20m", off: [] };
+  private collectors: SlotCollector[] = [];
+  private worker: Worker | null = null;
+  private queue: Js8Request[] = [];
+  private busy = false;
+  private before: { hz: number | null; mode: string | null } | null = null;
+  private lines: Js8Line[] = [];
+  private heard = new Map<string, Js8Heard>();
+
+  constructor(
+    private readonly connection: Connection,
+    private readonly radio: Radio,
+    private readonly view: Waterfall,
+    private readonly listening: AudioControl | null,
+  ) {
+    try {
+      this.stored = { ...this.stored, ...(JSON.parse(loadSetting(JS8_KEY) ?? "{}") as Partial<Js8Stored>) };
+    } catch {
+      // keep the defaults
+    }
+    if (!(this.stored.band in JS8_DIAL_HZ)) this.stored.band = "20m";
+    this.bandSelect.replaceChildren(
+      ...Object.entries(JS8_DIAL_HZ).map(([name, hz]) => new Option(`${name} ${(hz / 1e6).toFixed(4)}`, name)),
+    );
+    this.bandSelect.value = this.stored.band;
+    this.submodeBox.replaceChildren(
+      ...SUBMODES.map((mode) => {
+        const label = document.createElement("label");
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = !this.stored.off.includes(mode.name);
+        input.addEventListener("change", () => {
+          this.stored.off = SUBMODES.filter((_, i) => !(this.submodeBox.querySelectorAll("input")[i] as HTMLInputElement).checked).map((m) => m.name);
+          this.keep();
+          if (this.running) this.collect();
+        });
+        label.title = `${mode.name}: ${mode.seconds} s periods`;
+        label.append(input, ` ${mode.name}`);
+        return label;
+      }),
+    );
+    this.bandSelect.addEventListener("change", () => {
+      this.stored.band = this.bandSelect.value;
+      this.keep();
+      if (this.running) {
+        this.collect(); // a period with two frequencies decodes neither well
+        this.tune();
+      }
+    });
+    modeWindows.set("js8", () => this.close());
+    el<HTMLButtonElement>("js8-open").addEventListener("click", () => {
+      if (!this.box.hidden) {
+        this.close();
+        return;
+      }
+      if (!openingModeWindow("js8")) return;
+      this.box.hidden = false;
+      el<HTMLButtonElement>("js8-open").classList.add("active");
+      void this.start();
+    });
+    el<HTMLButtonElement>("js8-close").addEventListener("click", () => this.close());
+    // No mode is remembered for a band while it runs (as FT8/FT4).
+    const before = radio.digitalActive;
+    radio.digitalActive = () => before() || this.running;
+  }
+
+  get running(): boolean {
+    return this.collectors.length > 0;
+  }
+
+  private keep(): void {
+    saveSetting(JS8_KEY, JSON.stringify(this.stored));
+  }
+
+  private tune(): void {
+    const dial = JS8_DIAL_HZ[this.stored.band];
+    this.connection.send("set_mode", { mode: "U-D" });
+    this.connection.send("set_frequency", { hz: dial });
+    this.view.showRange(dial, dial + 3200, dial);
+  }
+
+  private async start(): Promise<void> {
+    if (this.listening === null) {
+      this.state.textContent = "receive audio does not work in this browser";
+      return;
+    }
+    this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode };
+    this.listening.setBitrateOverride(FT8_BITRATE);
+    if (!(await this.listening.ensureListening())) {
+      this.listening.setBitrateOverride(null);
+      this.state.textContent = "listening could not start";
+      return;
+    }
+    if (this.box.hidden) return; // closed meanwhile
+    this.listening.audio.setDigital(true);
+    this.tune();
+    this.collect();
+  }
+
+  // One collector a submode switched on, all fed from the same audio.
+  private collect(): void {
+    const audio = this.listening?.audio;
+    if (audio === undefined) return;
+    this.collectors = SUBMODES.filter((m) => !this.stored.off.includes(m.name)).map((mode) => {
+      const collector = new SlotCollector(48000, mode.seconds * 1000);
+      collector.onSlot = (slot) => {
+        if (slot.coverage < MIN_COVERAGE) return;
+        this.decode({ submode: mode.name, startMs: slot.startMs, samples: slot.samples, sampleRate: 48000 });
+      };
+      return collector;
+    });
+    const collectors = this.collectors;
+    audio.onClock = (clock) => {
+      for (const c of collectors) c.setClock(clock);
+    };
+    audio.onPcm = (seq, samples) => {
+      for (const c of collectors) c.push(seq, samples);
+    };
+    const previous = this.radio.onRetune;
+    this.radio.onRetune = () => {
+      previous();
+      for (const c of collectors) c.reset();
+    };
+    this.state.textContent = collectors.length === 0 ? "no submode chosen" : "waiting for the first whole periods";
+  }
+
+  private decode(request: Js8Request): void {
+    this.queue.push(request);
+    if (this.queue.length > JS8_QUEUE_MAX) {
+      this.queue.shift();
+      this.state.textContent = "the decoder is behind: a period was skipped (switch off a submode on a slow device)";
+    }
+    this.next();
+  }
+
+  private next(): void {
+    if (this.busy || this.queue.length === 0) return;
+    const request = this.queue.shift();
+    if (request === undefined) return;
+    if (this.worker === null) {
+      this.worker = new Worker("/static/js8-worker.js", { type: "module" });
+      this.worker.onmessage = (e: MessageEvent<Js8Answer>) => {
+        this.busy = false;
+        this.decoded(e.data);
+        this.next();
+      };
+      this.worker.onerror = (e) => {
+        this.busy = false;
+        errorBox.show(`JS8 decoder: ${e.message}`);
+      };
+    }
+    this.busy = true;
+    this.worker.postMessage(request, [request.samples.buffer]);
+  }
+
+  private decoded(answer: Js8Answer): void {
+    if (!this.running) return;
+    const when = new Date(answer.startMs).toISOString().slice(11, 19);
+    if (answer.error !== undefined) {
+      this.state.textContent = `${when} ${answer.submode}: decoder error`;
+      errorBox.show(`JS8 decoder: ${answer.error}`);
+      return;
+    }
+    const decodes = answer.decodes ?? [];
+    closeStale(this.lines, answer.startMs);
+    this.state.textContent = `${when} ${answer.submode}: ${decodes.length} decoded in ${(answer.ms / 1000).toFixed(1)} s`;
+    for (const d of decodes) {
+      addFrame(this.lines, { submode: d.submode, freq: d.freq, snr: d.snr, text: d.text, flags: d.flags }, answer.startMs);
+      for (const call of [d.from, d.to]) {
+        if (call === null || call === "" || call.startsWith("@") || call === "<....>") continue;
+        const old = this.heard.get(call);
+        // The strongest SNR heard from the station (owner's choice 2026-12-09).
+        const snr = call === d.from ? Math.max(d.snr, old?.snr ?? -99) : (old?.snr ?? d.snr);
+        this.heard.set(call, {
+          call,
+          grid: call === d.from ? (d.grid ?? old?.grid ?? null) : (old?.grid ?? null),
+          snr,
+          at: answer.startMs,
+          submode: d.submode,
+        });
+      }
+    }
+    this.show();
+  }
+
+  private show(): void {
+    const cell = (text: string): HTMLTableCellElement => {
+      const td = document.createElement("td");
+      td.textContent = text;
+      return td;
+    };
+    this.rows.replaceChildren(
+      ...[...this.lines].reverse().map((line) => {
+        const tr = document.createElement("tr");
+        tr.className = line.open ? "js8-open" : line.incomplete ? "js8-incomplete" : "";
+        tr.title = [
+          line.fragment ? "Its first frame was not decoded" : "",
+          line.open ? "More frames of this message may come" : line.incomplete ? "Incomplete: its last frame was not decoded" : "",
+        ]
+          .filter((t) => t !== "")
+          .join("; ");
+        tr.append(
+          cell(new Date(line.startMs).toISOString().slice(11, 19)),
+          cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"),
+          cell(signedDb(line.snr)),
+          cell(String(line.freq)),
+          cell(line.text.trim() + (line.incomplete ? " …" : "")),
+        );
+        return tr;
+      }),
+    );
+    const heard = [...this.heard.values()].sort((a, b) => b.at - a.at);
+    this.heardRows.replaceChildren(
+      ...heard.map((h) => {
+        const tr = document.createElement("tr");
+        tr.append(cell(h.call), countryCell(h.call), cell(h.grid ?? ""), cell(`${signedDb(h.snr)} dB`), cell(new Date(h.at).toISOString().slice(11, 16)));
+        return tr;
+      }),
+    );
+  }
+
+  private close(): void {
+    this.box.hidden = true;
+    el<HTMLButtonElement>("js8-open").classList.remove("active");
+    if (!this.running && this.before === null) return;
+    const audio = this.listening?.audio;
+    if (audio !== undefined) {
+      audio.onPcm = null;
+      audio.onClock = () => {};
+      audio.setDigital(false);
+    }
+    this.listening?.setBitrateOverride(null);
+    this.radio.onRetune = () => this.listening?.audio.flush();
+    this.collectors = [];
+    this.queue = [];
+    this.worker?.terminate();
+    this.worker = null;
+    this.busy = false;
+    this.view.releaseRange();
+    const before = this.before;
+    this.before = null;
+    if (before !== null) {
+      // As the FT8/FT4 window: the frequency first, then the voice mode.
+      const hz = before.hz ?? this.radio.frequencyHz;
+      const mode = before.mode !== null && before.mode !== "U-D" ? before.mode : hz !== null ? this.radio.voiceModeFor(hz) : null;
+      if (before.hz !== null) this.radio.tuneTo(before.hz, mode !== null);
+      if (mode !== null) this.radio.requestMode(mode);
+    }
+    this.state.textContent = "";
+  }
+}
+
 class DigitalReceiver {
   private readonly box = el<HTMLElement>("ft8");
   private readonly modeSelect = el<HTMLSelectElement>("ft8-mode");
@@ -5184,6 +5469,7 @@ async function main(): Promise<void> {
   const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
   const cw = new CwWindow(radio, view, listening, digital, rtty);
   const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
+  new Js8Window(connection, radio, view, listening);
   const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
   const scan = new Ft8BandScan(radio, listening);
   // Every change of a radio setting from the page passes the band scan first:
@@ -5205,7 +5491,7 @@ async function main(): Promise<void> {
   // take it to a station from before the pause).
   installShortcuts(radio, digital, new Seeker(radio, view, () => digital.receiving || paused()));
   // Movable, resizable windows; place and size kept in this browser.
-  for (const id of ["logbook", "ft8", "rtty", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about", "colors"]) {
+  for (const id of ["logbook", "ft8", "js8", "rtty", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about", "colors"]) {
     const key = `${SETTINGS_PREFIX}window.${id}`;
     makeFloating(el(id), el(`${id}-title`), () => loadLayout(key), (text) => saveLayout(key, text));
   }

@@ -61,6 +61,21 @@ section 11:
 
 ### Added
 
+- **JS8 reception** (receive only; decisions.md D67, D64 point 11): the "JS8"
+  button opens its window, which tunes the radio to the band's JS8
+  frequency in U-D (JS8Call's list, 160 to 10 m) and decodes every whole
+  period of Normal (15 s), Fast (10 s), Turbo (6 s) and Slow (30 s) in this
+  browser, on the audio before any processing; each submode can be switched
+  off. Messages are joined frame by frame (heartbeats, CQs, directed
+  messages, text), with the time, the submode, the SNR and the tone, as
+  JS8Call does: a message whose first frame was not decoded is shown as a
+  fragment ("… HELLO"), one whose last frame does not come within two
+  periods as incomplete; the same frame decoded on several tones is shown
+  once. The stations heard are listed with their grid and the strongest
+  SNR. Closing the window puts the
+  radio back as it was. Our own decoder after JS8Call-improved (GPL-3.0);
+  JS8Call's word list (2.4 MB) is loaded only when the window decodes. No
+  transmission, relay or automatic replies, and nothing goes to the log.
 - Propagation window: what the last scans heard, drawn on the map (owner's
   requests 2026-12-07 and 2026-12-08). A switch right above the map shows
   one band or all. Beacon scan: a line along the great circle to each beacon

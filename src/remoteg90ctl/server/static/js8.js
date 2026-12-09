@@ -31,6 +31,71 @@ export const SUBMODES = [
     { name: "Turbo", nsps: 600, seconds: 6, ndownsps: 12, startDelayMs: 100, costas: COSTAS_MODIFIED },
     { name: "Slow", nsps: 3840, seconds: 30, ndownsps: 32, startDelayMs: 500, costas: COSTAS_MODIFIED },
 ];
+// Where JS8 is (JS8Call-improved's default_frequency_list, D67): the dial in U-D.
+export const JS8_DIAL_HZ = {
+    "160m": 1843500,
+    "80m": 3578000,
+    "60m": 5353000,
+    "40m": 7078000,
+    "30m": 10130000,
+    "20m": 14078000,
+    "17m": 18104000,
+    "15m": 21078000,
+    "12m": 24922000,
+    "10m": 28078000,
+};
+const STALE_PERIODS = 2;
+function periodMs(submode) {
+    return (SUBMODES.find((m) => m.name === submode)?.seconds ?? 15) * 1000;
+}
+// Closes the messages that waited too long for their next frame (at `nowMs`,
+// the start of the newest period decoded).
+export function closeStale(lines, nowMs) {
+    for (const line of lines) {
+        if (line.open && nowMs - line.lastMs > STALE_PERIODS * periodMs(line.submode)) {
+            line.open = false;
+            line.incomplete = true;
+        }
+    }
+}
+export function addFrame(lines, frame, startMs, kept = 200) {
+    const first = (frame.flags & 1) === 1;
+    const last = (frame.flags & 2) === 2;
+    closeStale(lines, startMs);
+    const sameTone = (l) => l.open && l.submode === frame.submode && Math.abs(l.freq - frame.freq) <= 10 && l.lastMs < startMs;
+    if (first) {
+        for (const l of lines) {
+            if (sameTone(l)) {
+                l.open = false;
+                l.incomplete = true;
+            }
+        }
+    }
+    let line = first ? undefined : lines.find(sameTone);
+    if (line === undefined) {
+        line = {
+            key: `${frame.submode}:${startMs}:${frame.freq}`,
+            submode: frame.submode,
+            freq: frame.freq,
+            startMs,
+            lastMs: startMs,
+            snr: frame.snr,
+            text: first ? "" : "… ",
+            open: true,
+            fragment: !first,
+            incomplete: false,
+        };
+        lines.push(line);
+        if (lines.length > kept)
+            lines.splice(0, lines.length - kept);
+    }
+    line.text += frame.text;
+    line.lastMs = startMs;
+    line.snr = Math.max(line.snr, frame.snr);
+    if (last)
+        line.open = false;
+    return line;
+}
 export const RATE = 12000;
 const N = 174;
 const K = 87;
@@ -613,8 +678,14 @@ export function decodePeriod(x, mode, fmin = 200, fmax = 2900) {
         const d = decodeCandidate(spec, mode, c);
         if (d === null)
             continue;
-        if (out.some((o) => o.frame === d.frame && Math.abs(o.freq - d.freq) < 10))
+        // The same frame on another tone too (images of a strong or distorted
+        // signal; owner's report 2026-12-09): once, the strongest.
+        const same = out.findIndex((o) => o.frame === d.frame && o.flags === d.flags);
+        if (same >= 0) {
+            if (d.snr > out[same].snr)
+                out[same] = d;
             continue;
+        }
         out.push(d);
     }
     return out;
