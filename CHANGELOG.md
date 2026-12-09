@@ -17,6 +17,10 @@ section 11:
 
 ### Changed
 
+- While FT8/FT4 or JS8 decodes, the waterfall runs at 1 line/s (owner's
+  request 2026-12-09): less data and less work for the browser. The speed
+  list is locked meanwhile, and your own choice comes back when decoding
+  stops; a waterfall switched off stays off.
 - Propagation window: the FT8 band scan and the beacon scan switch the
   attenuator and the preamp off and set RF gain to 50 % for the scan (owner's
   decision 2026-12-09, D64 points 9 and 10; the FT8 scan switched the

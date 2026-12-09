@@ -902,6 +902,11 @@ class Connection {
         // Paused from the header (owner's request 2026-11-14): like "off", without
         // changing the chosen speed.
         this.paused = false;
+        // "off" (to save the link): no subscription, so the server sends no lines.
+        // FT8/FT4 and JS8 slow the waterfall to 1 line/s while they decode (owner's
+        // request 2026-12-09): less data and CPU for the decoder. The operator's
+        // own choice comes back when they stop; "off" stays off.
+        this.slowHolders = new Set();
         // A request whose answer goes to the caller only (not to the radio display).
         this.pending = new Map();
         // Called with events the page's other parts do not handle (e.g. log_changed).
@@ -934,7 +939,21 @@ class Connection {
         if (this.ws?.readyState === WebSocket.OPEN)
             this.subscribe();
     }
-    // "off" (to save the link): no subscription, so the server sends no lines.
+    slowWaterfall(who, on) {
+        const before = this.slowHolders.size > 0;
+        if (on)
+            this.slowHolders.add(who);
+        else
+            this.slowHolders.delete(who);
+        const slow = this.slowHolders.size > 0;
+        if (slow === before)
+            return;
+        const chosen = loadSetting(SPEED_KEY) || "fast";
+        this.speedSelect.disabled = slow && chosen !== "off";
+        this.speedSelect.value = slow && chosen !== "off" ? "slowest" : chosen;
+        this.speedSelect.title = this.speedSelect.disabled ? "1 line/s while FT8/FT4 or JS8 decodes; your choice comes back when it stops" : "";
+        this.subscribe();
+    }
     subscribe() {
         const off = this.speedSelect.value === "off";
         el("waterfall-off").hidden = !off || this.paused;
@@ -4224,6 +4243,7 @@ class Js8Window {
         if (this.box.hidden)
             return; // closed meanwhile
         this.listening.audio.setDigital(true);
+        this.connection.slowWaterfall("js8", true);
         this.tune();
         this.collect();
     }
@@ -4359,6 +4379,7 @@ class Js8Window {
             audio.onClock = () => { };
             audio.setDigital(false);
         }
+        this.connection.slowWaterfall("js8", false);
         this.listening?.setBitrateOverride(null);
         this.radio.onRetune = () => this.listening?.audio.flush();
         this.collectors = [];
@@ -4577,6 +4598,7 @@ class DigitalReceiver {
             return;
         }
         this.listening.audio.setDigital(true);
+        this.connection.slowWaterfall("ft8", true);
         this.view.setDigitalBand(DECODE_BAND_HZ);
         this.tune();
         this.startCollecting();
@@ -4587,6 +4609,7 @@ class DigitalReceiver {
         this.halt("");
         this.stopCollecting();
         this.listening?.audio.setDigital(false);
+        this.connection.slowWaterfall("ft8", false);
         this.listening?.setBitrateOverride(null);
         const before = this.before;
         if (before !== null) {
