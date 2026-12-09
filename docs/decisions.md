@@ -624,23 +624,25 @@ automatic change made so far is allowed):
 8. When the radio reports a power above `safety.max_rf_power_w` after a power
    change, the server sets the power to 0 (D44).
 9. The FT8 band scan in the Propagation window (27.11.2026): started only by
-   its button in the window; it switches the attenuator on for the whole
-   scan; on each band it tunes to the FT8 calling frequency in U-D and listens
+   its button in the window; it switches the attenuator and the preamp off
+   and sets RF gain to 50 % for the whole scan (owner's decision 09.12.2026;
+   before, it switched the attenuator on); on each band it tunes to the FT8 calling frequency in U-D and listens
    for one to four full 15-second periods (chosen in the scan's dialog, four
    by default; owner's decision 07.12.2026), then moves to the next band; the stations
    heard go on the window's map by band. When it ends or is stopped, the
-   frequency, the mode and the preamp/attenuator setting from before come
-   back.
+   frequency, the mode, the preamp/attenuator setting and RF gain from
+   before come back.
    Closing the window warns that the scan will stop, and stops it.
 10. The NCDXF/IARU beacon scan in the Propagation window (07.12.2026):
     started only by its button in the window, on the beacon bands chosen
     there (14.100, 18.110, 21.150, 24.930 and 28.200 MHz); it switches the
-    attenuator and the preamp off for the whole scan; on each band it tunes
+    attenuator and the preamp off and sets RF gain to 50 % (owner's decision
+    09.12.2026) for the whole scan; on each band it tunes
     1 kHz below the beacon frequency in U-D and listens for one full 3-minute
     cycle (all 18 beacons), then moves to the next band; the beacons heard go
     on the window's map by band. It transmits nothing. When it ends or is
-    stopped, the frequency, the mode and the preamp/attenuator setting from
-    before come back. Closing the window warns that the scan will stop, and
+    stopped, the frequency, the mode, the preamp/attenuator setting and RF
+    gain from before come back. Closing the window warns that the scan will stop, and
     stops it.
     What is measured (owner's decisions 07.12.2026): from the receive audio,
     in each 10-second slot, the beacon's one-second dashes (100, 10, 1 and

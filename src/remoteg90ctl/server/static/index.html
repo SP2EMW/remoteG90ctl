@@ -258,12 +258,12 @@
     </div>
     <div id="propagation-warnings" role="status" title="From the newest WCY report: the expected K, the solar activity and aurora"></div>
     <div id="scan-controls">
-      <button id="scan-start" type="button" title="FT8 band scan: on each band chosen, the FT8 calling frequency in U-D with the attenuator on, one to four full 15 s periods decoded (chosen in the dialog); the stations heard go on the map (by band). Afterwards the radio goes back to the frequency, mode and PRE/ATT from before">Scan FT8 bands</button>
+      <button id="scan-start" type="button" title="FT8 band scan: on each band chosen, the FT8 calling frequency in U-D with PRE and ATT off and RF gain 50 %, one to four full 15 s periods decoded (chosen in the dialog); the stations heard go on the map (by band). Afterwards the radio goes back to the frequency, mode and PRE/ATT from before">Scan FT8 bands</button>
       <span id="scan-state" role="status"></span>
       <span id="scan-legend"></span>
     </div>
     <div id="beacon-controls">
-      <button id="beacon-start" type="button" title="NCDXF/IARU beacon scan: on each beacon band chosen (14.100, 18.110, 21.150, 24.930, 28.200 MHz) the radio listens 1 kHz below the beacon in U-D, with PRE and ATT off, for one full 3-minute cycle (all 18 beacons); the beacons heard go on the map (by band). Nothing is transmitted. Afterwards the radio goes back to the frequency, mode and PRE/ATT from before">Scan beacons</button>
+      <button id="beacon-start" type="button" title="NCDXF/IARU beacon scan: on each beacon band chosen (14.100, 18.110, 21.150, 24.930, 28.200 MHz) the radio listens 1 kHz below the beacon in U-D, with PRE and ATT off and RF gain 50 %, for one full 3-minute cycle (all 18 beacons); the beacons heard go on the map (by band). Nothing is transmitted. Afterwards the radio goes back to the frequency, mode and PRE/ATT from before">Scan beacons</button>
       <span id="beacon-state" role="status"></span>
     </div>
     <table id="prop-bands" title="Band conditions: measured (DX cluster, FT8 scan, NCDXF beacons) and a grey estimate"></table>
@@ -277,7 +277,7 @@
   </aside>
   <dialog id="scan-dialog" aria-label="FT8 band scan">
     <h2>FT8 band scan</h2>
-    <p>Bands to scan. The radio is tuned and set to U-D with the attenuator on; afterwards it goes back as it was.</p>
+    <p>Bands to scan. The radio is tuned and set to U-D with PRE and ATT off and RF gain 50 %; afterwards it goes back as it was.</p>
     <div id="scan-bands"></div>
     <p><label title="How many full 15-second FT8 periods are decoded on each band: 1 to 4. Four take about a minute a band and hear more stations; one is the quickest">periods on a band <input id="scan-periods" class="num" type="number" min="1" max="4" step="1" value="4" enterkeyhint="done"></label> (15 s each)</p>
     <div class="dialog-buttons">
@@ -287,7 +287,7 @@
   </dialog>
   <dialog id="beacon-dialog" aria-label="NCDXF beacon scan">
     <h2>NCDXF beacon scan</h2>
-    <p>Beacon bands to scan (about 3 minutes each: all 18 beacons). The radio is tuned 1 kHz below the beacon and set to U-D with PRE and ATT off; afterwards it goes back as it was. Nothing is transmitted.</p>
+    <p>Beacon bands to scan (about 3 minutes each: all 18 beacons). The radio is tuned 1 kHz below the beacon and set to U-D with PRE and ATT off and RF gain 50 %; afterwards it goes back as it was. Nothing is transmitted.</p>
     <div id="beacon-bands"></div>
     <div class="dialog-buttons">
       <button type="button" id="beacon-cancel">Cancel</button>

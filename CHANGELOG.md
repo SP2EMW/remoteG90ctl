@@ -17,6 +17,12 @@ section 11:
 
 ### Changed
 
+- Propagation window: the FT8 band scan and the beacon scan switch the
+  attenuator and the preamp off and set RF gain to 50 % for the scan (owner's
+  decision 2026-12-09, D64 points 9 and 10; the FT8 scan switched the
+  attenuator on before). Afterwards RF gain comes back too, with the
+  frequency, the mode and PRE/ATT; a scan does not start while the radio's
+  RF gain is not known.
 - SSTV window: a range in the frequency list (3730–3740 kHz, 7035–7045 kHz)
   tunes to its middle (3735 and 7040 kHz), not to its start.
 - FT8/FT4 window: the cycle list is labeled "CQ in" (it was "TX"): it is the

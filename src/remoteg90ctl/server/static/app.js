@@ -1709,6 +1709,10 @@ class Radio {
         this.agcBadge.textContent = letter === undefined ? "AGC" : `AGC-${letter}`;
         this.agcBadge.title = letter === undefined ? "AGC: state unknown" : `AGC ${agc}`;
     }
+    // RF gain in %, as the radio reported it (null before it did).
+    get rfGainPercent() {
+        return this.rfGainShown;
+    }
     // PRE, ATT or neither, as the radio reported it ("" before it did).
     get frontEndState() {
         return this.reported.frontEnd;
@@ -6674,6 +6678,7 @@ const ESTIMATE_EVERY_MS = 60000;
 // and audio that stops flowing (a sleeping phone) stop it; a hidden page goes
 // on. Nothing transmits. The results stay until the next scan, at most three
 // hours (in this browser).
+const SCAN_RF_GAIN = 50; // % during the FT8 and beacon scans (owner's decision 2026-12-09)
 const SCAN_PERIODS_MAX = 4; // 15 s periods on a band: 1 to this many, the operator's choice (2026-12-07)
 const SCAN_PERIODS_KEY = "ft8scan.periods"; // kept on the account
 const SCAN_TUNE_WAIT_MS = 5000; // for the radio to report the calling frequency
@@ -6818,6 +6823,13 @@ class Ft8BandScan {
             errorBox.show("FT8 band scan: the radio's PRE/ATT is not known yet; try again in a moment");
             return;
         }
+        // So must RF gain (owner's decision 2026-12-09: the scans set it to 50 %).
+        const rfGain = this.radio.rfGainPercent;
+        if (rfGain === null) {
+            this.radio.send("get_rf_gain");
+            errorBox.show("FT8 band scan: the radio's RF gain is not known yet; try again in a moment");
+            return;
+        }
         // Not while the page transmits or calls (review 2026-11-30, B1).
         if (txGate.busy()) {
             errorBox.show("FT8 band scan: not while transmitting or calling; stop that first");
@@ -6841,7 +6853,7 @@ class Ft8BandScan {
         if (this.running || txGate.busy())
             return;
         const audio = this.listening.audio;
-        this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState };
+        this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState, rfGain };
         this.bands = bands;
         this.wanted = periods;
         this.stations.clear();
@@ -6875,7 +6887,10 @@ class Ft8BandScan {
         };
         this.worker = worker;
         this.asking = true; // the scan's own change
-        this.radio.send("set_front_end", { state: "att" });
+        // No attenuator or preamp, RF gain 50 % (owner's decision 2026-12-09;
+        // before, the attenuator was on).
+        this.radio.send("set_front_end", { state: "off" });
+        this.radio.send("set_rf_gain", { percent: SCAN_RF_GAIN });
         this.asking = false;
         this.goTo(0);
     }
@@ -6990,6 +7005,7 @@ class Ft8BandScan {
                 this.radio.requestMode(before.mode); // review 2026-11-30, B3
             if (before.frontEnd !== "")
                 this.radio.send("set_front_end", { state: before.frontEnd });
+            this.radio.send("set_rf_gain", { percent: before.rfGain });
             this.asking = false;
         }
         this.save();
@@ -7152,6 +7168,13 @@ class BeaconScan {
             errorBox.show("Beacon scan: the radio's PRE/ATT is not known yet; try again in a moment");
             return;
         }
+        // So must RF gain (owner's decision 2026-12-09: the scans set it to 50 %).
+        const rfGain = this.radio.rfGainPercent;
+        if (rfGain === null) {
+            this.radio.send("get_rf_gain");
+            errorBox.show("Beacon scan: the radio's RF gain is not known yet; try again in a moment");
+            return;
+        }
         if (txGate.busy()) {
             errorBox.show("Beacon scan: not while transmitting or calling; stop that first");
             return;
@@ -7173,7 +7196,7 @@ class BeaconScan {
         if (this.running || txGate.busy() || scanGate.running())
             return;
         const audio = this.listening.audio;
-        this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState };
+        this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState, rfGain };
         this.bands = bands;
         this.heard.clear();
         this.savedAt = null;
@@ -7195,6 +7218,7 @@ class BeaconScan {
         }, 1000);
         this.asking = true; // the scan's own change
         this.radio.send("set_front_end", { state: "off" });
+        this.radio.send("set_rf_gain", { percent: SCAN_RF_GAIN });
         this.asking = false;
         this.goTo(0);
     }
@@ -7289,6 +7313,7 @@ class BeaconScan {
                 this.radio.requestMode(before.mode);
             if (before.frontEnd !== "")
                 this.radio.send("set_front_end", { state: before.frontEnd });
+            this.radio.send("set_rf_gain", { percent: before.rfGain });
             this.asking = false;
         }
         this.savedAt = Date.now();
