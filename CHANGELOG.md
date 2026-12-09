@@ -61,6 +61,11 @@ section 11:
 
 ### Added
 
+- Propagation window: the map zooms (up to 8 times) and drags (owner's
+  request 2026-12-09): the mouse wheel or two fingers zoom about where they
+  are, the mouse or one finger drags, a double click or the ⤢ button shows
+  the whole map again; + and − buttons in its corner. A tap or a click
+  without moving still shows the bubble; the marks keep their size.
 - Stations heard without a locator are placed roughly by their callsign
   (owner's request 2026-12-09): the middle of their country (Natural Earth),
   or of their call district in the largest countries (USA, Canada, Russia,
