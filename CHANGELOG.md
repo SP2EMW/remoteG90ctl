@@ -15,6 +15,15 @@ section 11:
 
 ## [Unreleased]
 
+### Safety
+
+- JS8 transmission, on the server (decisions.md D68; the page follows): a
+  frame goes out only within the page's lease for its period, from the
+  submode's start delay, through the limiter; refused without a synchronised
+  clock, too late in the period, or with any part of the signal outside
+  200–2800 Hz; one FT8/FT4 or JS8 signal at a time. The encoder is our own
+  code; the guard's limits are unchanged.
+
 ### Changed
 
 - While FT8/FT4 or JS8 decodes, the waterfall runs at 1 line/s (owner's

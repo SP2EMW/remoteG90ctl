@@ -16,6 +16,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Protocol
 
 import ft8lib.pack  # type: ignore[import-untyped]  # ft8lib ships no type information
 import numpy as np
@@ -174,6 +175,19 @@ def check_timing(signal: Ft8Signal, now_utc: float) -> None:
 
 
 Pcm = npt.NDArray[np.int16]
+
+
+class Playable(Protocol):
+    """A signal to play in a period: FT8/FT4 here, JS8 (js8_tx.py) too."""
+
+    @property
+    def mode(self) -> str: ...
+    @property
+    def start_utc(self) -> float: ...
+    @property
+    def pcm(self) -> Pcm: ...
+
+
 # Offers a frame to the radio's audio path; False when it was not taken: the
 # lease is gone, or the card's queue is full for the moment.
 Feed = Callable[[Pcm], bool]
@@ -185,9 +199,10 @@ STALL_STEP_S = 0.02
 
 
 async def play(  # noqa: PLR0913  (the clocks and the sleep are injected for the tests)
-    signal: Ft8Signal,
+    signal: Playable,
     feed: Feed,
     *,
+    delay_s: float = TX_DELAY_S,
     alive: Callable[[], bool] = lambda: True,
     wall_clock: Callable[[], float] = time.time,
     monotonic: Callable[[], float] | None = None,
@@ -201,7 +216,7 @@ async def play(  # noqa: PLR0913  (the clocks and the sleep are injected for the
     clock in the middle does not disturb it.
     """
     pace = monotonic if monotonic is not None else wall_clock
-    start = signal.start_utc + TX_DELAY_S
+    start = signal.start_utc + delay_s
     wait = start - wall_clock()
     if wait > 0:
         await sleep(wait)
