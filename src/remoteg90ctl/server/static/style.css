@@ -360,6 +360,7 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #js8-table th { color: #8fa3bb; font-weight: normal; position: sticky; top: 0; background: #0b1018; }
 #js8-table td:last-child { white-space: pre-wrap; word-break: break-word; }
 #js8-table tr.js8-open td:last-child { color: #ffd166; }
+#js8-table tr.js8-incomplete td:last-child { color: #8fa3bb; }
 #js8-heard-title { color: #8fa3bb; font-size: 0.85em; margin-top: 0.4em; }
 #js8-heard-wrap { max-height: 7em; overflow: auto; }
 #ft8 { position: fixed; right: 12px; top: 12px; z-index: 14; width: min(34em, calc(100vw - 24px)); max-height: 60vh; display: flex; flex-direction: column; background: #0b1018; border: 1px solid #2c3a50; border-radius: 4px; padding: 0.5em 0.8em; box-shadow: 0 2px 16px #000c; }

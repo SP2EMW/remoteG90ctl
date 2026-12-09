@@ -44,14 +44,47 @@ export const JS8_DIAL_HZ = {
     "12m": 24922000,
     "10m": 28078000,
 };
+const STALE_PERIODS = 2;
+function periodMs(submode) {
+    return (SUBMODES.find((m) => m.name === submode)?.seconds ?? 15) * 1000;
+}
+// Closes the messages that waited too long for their next frame (at `nowMs`,
+// the start of the newest period decoded).
+export function closeStale(lines, nowMs) {
+    for (const line of lines) {
+        if (line.open && nowMs - line.lastMs > STALE_PERIODS * periodMs(line.submode)) {
+            line.open = false;
+            line.incomplete = true;
+        }
+    }
+}
 export function addFrame(lines, frame, startMs, kept = 200) {
     const first = (frame.flags & 1) === 1;
     const last = (frame.flags & 2) === 2;
-    let line = first
-        ? undefined
-        : lines.find((l) => l.open && l.submode === frame.submode && Math.abs(l.freq - frame.freq) <= 10 && l.lastMs < startMs);
+    closeStale(lines, startMs);
+    const sameTone = (l) => l.open && l.submode === frame.submode && Math.abs(l.freq - frame.freq) <= 10 && l.lastMs < startMs;
+    if (first) {
+        for (const l of lines) {
+            if (sameTone(l)) {
+                l.open = false;
+                l.incomplete = true;
+            }
+        }
+    }
+    let line = first ? undefined : lines.find(sameTone);
     if (line === undefined) {
-        line = { key: `${frame.submode}:${startMs}:${frame.freq}`, submode: frame.submode, freq: frame.freq, startMs, lastMs: startMs, snr: frame.snr, text: "", open: true };
+        line = {
+            key: `${frame.submode}:${startMs}:${frame.freq}`,
+            submode: frame.submode,
+            freq: frame.freq,
+            startMs,
+            lastMs: startMs,
+            snr: frame.snr,
+            text: first ? "" : "… ",
+            open: true,
+            fragment: !first,
+            incomplete: false,
+        };
         lines.push(line);
         if (lines.length > kept)
             lines.splice(0, lines.length - kept);
@@ -645,8 +678,14 @@ export function decodePeriod(x, mode, fmin = 200, fmax = 2900) {
         const d = decodeCandidate(spec, mode, c);
         if (d === null)
             continue;
-        if (out.some((o) => o.frame === d.frame && Math.abs(o.freq - d.freq) < 10))
+        // The same frame on another tone too (images of a strong or distorted
+        // signal; owner's report 2026-12-09): once, the strongest.
+        const same = out.findIndex((o) => o.frame === d.frame && o.flags === d.flags);
+        if (same >= 0) {
+            if (d.snr > out[same].snr)
+                out[same] = d;
             continue;
+        }
         out.push(d);
     }
     return out;

@@ -57,8 +57,12 @@ export const JS8_DIAL_HZ: Readonly<Record<string, number>> = {
   "10m": 28_078_000,
 };
 
-// Frames of one message, joined as they come (FLAG_FIRST starts one, FLAG_LAST
-// ends it), by submode and tone (within 10 Hz).
+// Frames of one message, joined as they come, as JS8Call does: by submode and
+// tone (within 10 Hz), FLAG_FIRST starting one and FLAG_LAST ending it
+// (owner's report 2026-12-09). A frame whose first one was not decoded starts
+// a fragment ("… HELLO"); a message with no next frame for STALE_PERIODS
+// periods, or cut off by a new first frame on its tone, is closed as
+// incomplete. The sender is not guessed from the tone.
 export interface Js8Line {
   key: string;
   submode: Js8Submode["name"];
@@ -68,6 +72,25 @@ export interface Js8Line {
   snr: number;
   text: string;
   open: boolean; // more frames may come
+  fragment: boolean; // its first frame was not decoded
+  incomplete: boolean; // closed before its last frame
+}
+
+const STALE_PERIODS = 2;
+
+function periodMs(submode: Js8Submode["name"]): number {
+  return (SUBMODES.find((m) => m.name === submode)?.seconds ?? 15) * 1000;
+}
+
+// Closes the messages that waited too long for their next frame (at `nowMs`,
+// the start of the newest period decoded).
+export function closeStale(lines: Js8Line[], nowMs: number): void {
+  for (const line of lines) {
+    if (line.open && nowMs - line.lastMs > STALE_PERIODS * periodMs(line.submode)) {
+      line.open = false;
+      line.incomplete = true;
+    }
+  }
 }
 
 export function addFrame(
@@ -78,11 +101,30 @@ export function addFrame(
 ): Js8Line {
   const first = (frame.flags & 1) === 1;
   const last = (frame.flags & 2) === 2;
-  let line = first
-    ? undefined
-    : lines.find((l) => l.open && l.submode === frame.submode && Math.abs(l.freq - frame.freq) <= 10 && l.lastMs < startMs);
+  closeStale(lines, startMs);
+  const sameTone = (l: Js8Line): boolean => l.open && l.submode === frame.submode && Math.abs(l.freq - frame.freq) <= 10 && l.lastMs < startMs;
+  if (first) {
+    for (const l of lines) {
+      if (sameTone(l)) {
+        l.open = false;
+        l.incomplete = true;
+      }
+    }
+  }
+  let line = first ? undefined : lines.find(sameTone);
   if (line === undefined) {
-    line = { key: `${frame.submode}:${startMs}:${frame.freq}`, submode: frame.submode, freq: frame.freq, startMs, lastMs: startMs, snr: frame.snr, text: "", open: true };
+    line = {
+      key: `${frame.submode}:${startMs}:${frame.freq}`,
+      submode: frame.submode,
+      freq: frame.freq,
+      startMs,
+      lastMs: startMs,
+      snr: frame.snr,
+      text: first ? "" : "… ",
+      open: true,
+      fragment: !first,
+      incomplete: false,
+    };
     lines.push(line);
     if (lines.length > kept) lines.splice(0, lines.length - kept);
   }
@@ -680,7 +722,13 @@ export function decodePeriod(x: Float32Array, mode: Js8Submode, fmin = 200, fmax
   for (const c of found) {
     const d = decodeCandidate(spec, mode, c);
     if (d === null) continue;
-    if (out.some((o) => o.frame === d.frame && Math.abs(o.freq - d.freq) < 10)) continue;
+    // The same frame on another tone too (images of a strong or distorted
+    // signal; owner's report 2026-12-09): once, the strongest.
+    const same = out.findIndex((o) => o.frame === d.frame && o.flags === d.flags);
+    if (same >= 0) {
+      if (d.snr > out[same].snr) out[same] = d;
+      continue;
+    }
     out.push(d);
   }
   return out;

@@ -22,7 +22,7 @@ import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js"
 import { CwSkimmer, splitCalls } from "./cw.js";
 import { makeFloating } from "./floating.js";
 import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
-import { addFrame, JS8_DIAL_HZ, SUBMODES } from "./js8.js";
+import { addFrame, closeStale, JS8_DIAL_HZ, SUBMODES } from "./js8.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
@@ -4296,6 +4296,7 @@ class Js8Window {
             return;
         }
         const decodes = answer.decodes ?? [];
+        closeStale(this.lines, answer.startMs);
         this.state.textContent = `${when} ${answer.submode}: ${decodes.length} decoded in ${(answer.ms / 1000).toFixed(1)} s`;
         for (const d of decodes) {
             addFrame(this.lines, { submode: d.submode, freq: d.freq, snr: d.snr, text: d.text, flags: d.flags }, answer.startMs);
@@ -4303,17 +4304,18 @@ class Js8Window {
                 if (call === null || call === "" || call.startsWith("@") || call === "<....>")
                     continue;
                 const old = this.heard.get(call);
+                // The strongest SNR heard from the station (owner's choice 2026-12-09).
+                const snr = call === d.from ? Math.max(d.snr, old?.snr ?? -99) : (old?.snr ?? d.snr);
                 this.heard.set(call, {
                     call,
                     grid: call === d.from ? (d.grid ?? old?.grid ?? null) : (old?.grid ?? null),
-                    snr: call === d.from ? d.snr : (old?.snr ?? d.snr),
+                    snr,
                     at: answer.startMs,
                     submode: d.submode,
                 });
             }
         }
-        if (decodes.length > 0)
-            this.show();
+        this.show();
     }
     show() {
         const cell = (text) => {
@@ -4323,9 +4325,14 @@ class Js8Window {
         };
         this.rows.replaceChildren(...[...this.lines].reverse().map((line) => {
             const tr = document.createElement("tr");
-            tr.className = line.open ? "js8-open" : "";
-            tr.title = line.open ? "More frames of this message may come" : "";
-            tr.append(cell(new Date(line.startMs).toISOString().slice(11, 19)), cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"), cell(signedDb(line.snr)), cell(String(line.freq)), cell(line.text.trim()));
+            tr.className = line.open ? "js8-open" : line.incomplete ? "js8-incomplete" : "";
+            tr.title = [
+                line.fragment ? "Its first frame was not decoded" : "",
+                line.open ? "More frames of this message may come" : line.incomplete ? "Incomplete: its last frame was not decoded" : "",
+            ]
+                .filter((t) => t !== "")
+                .join("; ");
+            tr.append(cell(new Date(line.startMs).toISOString().slice(11, 19)), cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"), cell(signedDb(line.snr)), cell(String(line.freq)), cell(line.text.trim() + (line.incomplete ? " …" : "")));
             return tr;
         }));
         const heard = [...this.heard.values()].sort((a, b) => b.at - a.at);

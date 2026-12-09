@@ -67,8 +67,12 @@ section 11:
   period of Normal (15 s), Fast (10 s), Turbo (6 s) and Slow (30 s) in this
   browser, on the audio before any processing; each submode can be switched
   off. Messages are joined frame by frame (heartbeats, CQs, directed
-  messages, text), with the time, the submode, the SNR and the tone; the
-  stations heard are listed with their grid. Closing the window puts the
+  messages, text), with the time, the submode, the SNR and the tone, as
+  JS8Call does: a message whose first frame was not decoded is shown as a
+  fragment ("… HELLO"), one whose last frame does not come within two
+  periods as incomplete; the same frame decoded on several tones is shown
+  once. The stations heard are listed with their grid and the strongest
+  SNR. Closing the window puts the
   radio back as it was. Our own decoder after JS8Call-improved (GPL-3.0);
   JS8Call's word list (2.4 MB) is loaded only when the window decodes. No
   transmission, relay or automatic replies, and nothing goes to the log.
