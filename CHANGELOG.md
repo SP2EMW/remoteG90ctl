@@ -17,6 +17,8 @@ section 11:
 
 ### Changed
 
+- SSTV window: a range in the frequency list (3730–3740 kHz, 7035–7045 kHz)
+  tunes to its middle (3735 and 7040 kHz), not to its start.
 - FT8/FT4 window: the cycle list is labeled "CQ in" (it was "TX"): it is the
   choice for your own CQ only. The cycles a transmission really goes out in
   are shown beside the next message ("TX in 1st, next: …"): an answer goes

@@ -5995,14 +5995,14 @@ const SSTV_KEPT = 12; // pictures in the list
 // Where SSTV is usual (commonly published activity frequencies, not a band
 // plan), Hz; picking one tunes the radio, any other frequency decodes too
 // (owner's request 2026-11-29).
-// [Hz, shown]: a range is tuned at its start (owner's list and choices,
-// 2026-11-29).
+// [Hz, shown]: a range is tuned at its middle (owner's list 2026-11-29; the
+// middle instead of the start, owner's choice 2026-12-08).
 const SSTV_WATCHDOG_MS = 6 * 60 * 1000; // as RTTY (AGENTS.md section 10, D66)
 
 const SSTV_FREQUENCIES: readonly (readonly [number, string])[] = [
-  [3_730_000, "3730–3740 kHz 80m EU"],
+  [3_735_000, "3730–3740 kHz 80m EU"],
   [3_845_000, "3845 kHz 80m NA"],
-  [7_035_000, "7035–7045 kHz 40m narrow"],
+  [7_040_000, "7035–7045 kHz 40m narrow"],
   [7_165_000, "7165 kHz 40m EU"],
   [7_171_000, "7171 kHz 40m NA"],
   [10_132_000, "10132 kHz 30m narrow"],
