@@ -7110,6 +7110,11 @@ class ClusterWindow {
       const cells = [spot.utc, spot.freq_khz.toFixed(1), spot.dx, "", mode, spot.spotter, spot.comment];
       cells.forEach((text, index) => {
         const td = index === 3 ? countryCell(spot.dx) : document.createElement("td");
+        if (index === 3) {
+          // Roughly where, from the call (owner's choice 2026-12-09).
+          const guess = approxPlace(spot.dx);
+          if (guess !== null && guess.area !== td.title) td.title = `${td.title ? `${td.title}; ` : ""}approx. ${guess.area}`;
+        }
         if (index !== 3) td.textContent = text;
         if (index === 2) td.className = "cluster-dx";
         tr.append(td);
@@ -8039,8 +8044,12 @@ class PropagationWindow {
     });
     beacons.onChange = () => this.showScan();
     cluster.onSpots = () => {
-      // New spots come often: the table at most every 5 s.
-      if (!this.box.hidden && performance.now() - this.bandsShownAt > 5000) this.showBands();
+      // New spots come often: the table and the map at most every 5 s.
+      if (!this.box.hidden && performance.now() - this.bandsShownAt > 5000) {
+        this.showBands();
+        this.showMapBands();
+        this.drawMap();
+      }
     };
     el<HTMLElement>("scan-legend").replaceChildren(
       ...Object.keys(DIAL_HZ.FT8).map((band) => {
@@ -8150,13 +8159,34 @@ class PropagationWindow {
     return SPOT_BANDS.map(([name]) => name).filter((band) => scanned.has(band));
   }
 
+  // The DX cluster's spots of the last 30 minutes with a place for the
+  // spotted station (its callsign, roughly) and a band (owner's choice
+  // 2026-12-09: a layer on the map).
+  private recentSpots(): { spot: Spot; band: string; lat: number; lon: number; area: string }[] {
+    const now = Date.now();
+    const out: { spot: Spot; band: string; lat: number; lon: number; area: string }[] = [];
+    for (const spot of this.cluster.allSpots) {
+      if (now - spot.received_ms > BAND_SPOTS_MS) continue;
+      const band = spotBand(spot.freq_khz);
+      const at = band === null ? null : approxPlace(spot.dx);
+      if (band !== null && at !== null) out.push({ spot, band, lat: at.lat, lon: at.lon, area: at.area });
+    }
+    return out;
+  }
+
+  // The bands the switch above the map offers: scanned, or spotted lately.
+  private mapBandNames(): string[] {
+    const have = new Set([...this.scannedBands(), ...this.recentSpots().map((s) => s.band)]);
+    return SPOT_BANDS.map(([name]) => name).filter((band) => have.has(band));
+  }
+
   private shows(band: string): boolean {
     return this.viewBand === null || this.viewBand === band;
   }
 
   // The switch right above the map: one band or all (owner's choice 2026-12-07).
   private showMapBands(): void {
-    const bands = this.scannedBands();
+    const bands = this.mapBandNames();
     if (this.viewBand !== null && !bands.includes(this.viewBand)) this.viewBand = null;
     this.mapBands.hidden = bands.length === 0;
     this.mapBands.replaceChildren(
@@ -8439,6 +8469,15 @@ class PropagationWindow {
       const sy = ((90 - at.lat) / 180) * MAP_HEIGHT;
       if (Math.abs(sx - point.x) <= reach && Math.abs(sy - point.y) <= reach) near.push(st);
     }
+    // DX cluster spots there (the last 30 minutes, roughly placed).
+    const spotLines: string[] = [];
+    for (const r of this.recentSpots()) {
+      if (!this.shows(r.band)) continue;
+      const sx = ((r.lon + 180) / 360) * MAP_WIDTH;
+      const sy = ((90 - r.lat) / 180) * MAP_HEIGHT;
+      if (Math.abs(sx - point.x) > reach || Math.abs(sy - point.y) > reach) continue;
+      spotLines.push(`spot ${r.band} ${r.spot.dx} — approx. ${r.area}, ${r.spot.freq_khz.toFixed(1)} kHz, by ${r.spot.spotter}, ${r.spot.utc.slice(0, 2)}:${r.spot.utc.slice(2)} UTC`);
+    }
     // The NCDXF beacons there (their row of circles is wider than a station).
     const beaconLines: string[] = [];
     BEACONS.forEach((beacon, index) => {
@@ -8463,7 +8502,7 @@ class PropagationWindow {
         );
       }
     });
-    if (near.length === 0 && beaconLines.length === 0) {
+    if (near.length === 0 && beaconLines.length === 0 && spotLines.length === 0) {
       this.hideMapTip();
       return;
     }
@@ -8477,6 +8516,7 @@ class PropagationWindow {
     });
     if (near.length > MAP_TIP_MAX) lines.push(`+${near.length - MAP_TIP_MAX} more`);
     lines.unshift(...beaconLines);
+    lines.push(...spotLines.slice(0, MAP_TIP_MAX));
     this.mapTip.textContent = lines.join("\n");
     this.mapTip.hidden = false;
     this.map.title = ""; // not the map's own tooltip over the bubble
@@ -8618,6 +8658,20 @@ class PropagationWindow {
         ctx.lineWidth = 1;
         ctx.strokeRect(x(at.lon) - 2.5, y(at.lat) - 2.5, 5, 5);
       }
+    }
+    // The DX cluster's spots of the last 30 minutes: a small cross in the
+    // band's colour where the spotted call places the station, roughly.
+    for (const r of this.recentSpots()) {
+      if (!this.shows(r.band)) continue;
+      ctx.strokeStyle = BAND_COLOURS[r.band] ?? "#fff";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x(r.lon) - 3, y(r.lat) - 3);
+      ctx.lineTo(x(r.lon) + 3, y(r.lat) + 3);
+      ctx.moveTo(x(r.lon) + 3, y(r.lat) - 3);
+      ctx.lineTo(x(r.lon) - 3, y(r.lat) + 3);
+      ctx.stroke();
+      ctx.lineWidth = 1;
     }
     // The NCDXF beacons of the last beacon scan: a circle for each band
     // scanned, in a row at the beacon's place.
