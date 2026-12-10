@@ -209,6 +209,27 @@ def is_heartbeat(frame: str, flags: int) -> bool:
     return kind == 0 or (kind == 3 and command == 29)
 
 
+# Automations the page may mark a frame as (D68): each needs its [js8] key.
+AUTO_KINDS = ("heartbeat", "hb_ack")
+# At most one automatic heartbeat in this time (D68).
+HEARTBEAT_INTERVAL_S = 30 * 60
+
+
+def frame_kind(frame: str, flags: int) -> str:
+    """ "heartbeat", "cq" (both frame type 0, told apart by the grid field's
+    top bit, as JS8Call's packHeartbeatMessage sets it), "hb_ack" (a directed
+    frame with the HEARTBEAT SNR command, 29) or "other"."""
+    if flags & FLAG_DATA:
+        return "other"
+    bits = message_bits(frame, flags)
+    kind = bits[0] << 2 | bits[1] << 1 | bits[2]
+    if kind == 0:
+        # type (3), callsign (50), then the 16-bit number: its top bit is CQ.
+        return "cq" if bits[53] else "heartbeat"
+    command = int("".join(str(b) for b in bits[59:64]), 2)
+    return "hb_ack" if kind == 3 and command == 29 else "other"
+
+
 def tones(frame: str, flags: int, submode: Js8Submode) -> list[int]:
     """The 79 tones: Costas, 29 of parity, Costas, 29 of the message, Costas."""
     message = np.array(message_bits(frame, flags), dtype=np.uint8)

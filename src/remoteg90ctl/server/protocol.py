@@ -90,7 +90,7 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "tx_release": frozenset({"lease"}),
     "ft8_transmit": frozenset({"lease", "mode", "message", "tone_hz", "level_db", "start_ms"}),
     "js8_transmit": frozenset(
-        {"lease", "submode", "frame", "flags", "tone_hz", "level_db", "start_ms"}
+        {"lease", "submode", "frame", "flags", "tone_hz", "level_db", "start_ms", "auto"}
     ),
     "rtty_start": frozenset({"lease", "mark_hz", "reverse", "level_db", "text"}),
     "rtty_text": frozenset({"lease", "text"}),

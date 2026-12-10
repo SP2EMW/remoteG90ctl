@@ -10,17 +10,20 @@ real JS8 stations.
 import json
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
+from remoteg90ctl.config import Js8Config
 from remoteg90ctl.server.js8_tx import (
     SUBMODES,
     Js8Error,
     check_timing,
     crc12,
+    frame_kind,
     make_signal,
     message_bits,
     tones,
@@ -212,3 +215,68 @@ async def test_the_cli_cannot_send_js8(web: Any) -> None:  # noqa: F811
     refused = await cli.request("js8_transmit", lease=lease, **NORMAL)
     assert refused["error"] == "forbidden"
     assert sink.frames == []
+
+
+# ---- Automations (D68): heartbeat and its acknowledgement
+
+# As the page packs them for SP2EMW JO93 (js8-pack.ts).
+HB = "3Yfyt3q-OSPu"
+CQ = "3Yfyt3q-PSPu"
+ACK = "U3vCfBUUeTqJ"  # DL1ABC HEARTBEAT SNR -12
+SNR_Q = "U3vCfBUUeS00"  # DL1ABC SNR?
+
+
+def test_the_kind_of_a_frame() -> None:
+    assert frame_kind(HB, 3) == "heartbeat"
+    assert frame_kind(CQ, 3) == "cq"
+    assert frame_kind(ACK, 3) == "hb_ack"
+    assert frame_kind(SNR_Q, 3) == "other"
+    assert frame_kind(HB, 3 | 4) == "other"  # a data frame has no type
+
+
+async def test_automations_only_with_their_keys(web: Any) -> None:  # noqa: F811
+    system, client, sink, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    hb = {**NORMAL, "frame": HB, "tone_hz": 800, "auto": "heartbeat"}
+    ack = {**NORMAL, "frame": ACK, "tone_hz": 800, "auto": "hb_ack"}
+    # Off by default: refused, nothing played.
+    assert (await ask(ws, "js8_transmit", lease=lease, **hb))["error"] == "forbidden"
+    assert (await ask(ws, "js8_transmit", lease=lease, **ack))["error"] == "forbidden"
+    system.core._config = replace(system.core._config, js8=Js8Config(heartbeat=True))
+    assert (await ask(ws, "js8_transmit", lease=lease, **ack))["error"] == "forbidden"
+    bad = {**NORMAL, "frame": HB, "tone_hz": 800, "auto": "beacon"}
+    assert (await ask(ws, "js8_transmit", lease=lease, **bad))["error"] == "invalid_value"
+    # Marked as a heartbeat, the frame must be one (not a CQ, not a message).
+    for frame in (CQ, SNR_Q):
+        wrong = {**hb, "frame": frame}
+        assert (await ask(ws, "js8_transmit", lease=lease, **wrong))["error"] == "invalid_value"
+    assert sink.frames == []
+    answer = await ask(ws, "js8_transmit", lease=lease, **hb)
+    assert answer["ok"], answer
+    while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
+        pass
+    # The next automatic heartbeat no sooner than 30 minutes after.
+    soon = {**hb, "start_ms": CYCLE + 29 * 60 * 1000 + 45000}
+    system.core.ft8_wall_clock.now = soon["start_ms"] / 1000 - 1
+    assert (await ask(ws, "js8_transmit", lease=lease, **soon))["error"] == "too_soon"
+    # A heartbeat on the operator's click is not an automation.
+    manual = {k: v for k, v in soon.items() if k != "auto"}
+    assert (await ask(ws, "js8_transmit", lease=lease, **manual))["ok"]
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await ws.close()
+
+
+async def test_status_shows_the_js8_keys(web: Any) -> None:  # noqa: F811
+    _, client, _, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    status = await ask(ws, "status")
+    assert status["js8"] == {
+        "heartbeat": False,
+        "hb_ack": False,
+        "auto_reply": False,
+        "mailbox": False,
+        "relay": "ask",
+    }
+    await ws.close()

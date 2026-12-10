@@ -496,3 +496,28 @@ def test_the_transmit_jitter_margin_is_bounded() -> None:
     assert parse_config(data).audio.tx_jitter_ms == 200.0  # type: ignore[union-attr]
     data["audio"]["tx_jitter_ms"] = 600
     assert any("audio.tx_jitter_ms" in p for p in problems_of(data))
+
+
+def test_js8_automations_are_off_by_default() -> None:
+    js8 = parse_config(VALID).js8
+    assert (js8.heartbeat, js8.hb_ack, js8.auto_reply, js8.mailbox, js8.relay) == (
+        False,
+        False,
+        False,
+        False,
+        "ask",
+    )
+    on = parse_config(config_with(js8={"heartbeat": True, "hb_ack": True, "relay": "auto"})).js8
+    assert (on.heartbeat, on.hb_ack, on.relay) == (True, True, "auto")
+
+
+@pytest.mark.parametrize(
+    ("values", "problem"),
+    [
+        ({"heartbeat": "yes"}, "js8.heartbeat"),
+        ({"relay": "always"}, "js8.relay"),
+        ({"beacon": True}, "js8.beacon"),
+    ],
+)
+def test_js8_keys_are_checked(values: dict[str, Any], problem: str) -> None:
+    assert any(p.startswith(problem) for p in problems_of(config_with(js8=values)))

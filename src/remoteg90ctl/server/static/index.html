@@ -153,6 +153,8 @@
       <button id="js8-hb" type="button" title="Send a heartbeat with your grid">HB</button>
       <button id="js8-cq" type="button" title="Call CQ with your grid">CQ</button>
       <button id="js8-stop" type="button" title="Stop transmitting at once; frames not yet sent are dropped">Stop</button>
+      <label id="js8-hb-auto-label"><input id="js8-hb-auto" type="checkbox" disabled> HB</label>
+      <span id="js8-keys"></span>
       <label title="The submode to transmit in">TX <select id="js8-tx-mode"><option>Normal</option><option>Fast</option><option>Turbo</option><option>Slow</option></select></label>
       <label title="Audio frequency of the lowest tone; the whole signal must stay within 200-2800 Hz">tone <input id="js8-tone" class="num" type="number" min="200" max="2700" step="1" value="1500" enterkeyhint="done"> Hz</label>
       <label title="Audio level of the signal sent to the radio, dBFS (the server's limiter still applies). Set it so the radio's ALC barely moves.">level <input id="js8-level" class="num" type="number" min="-40" max="0" step="1" value="-10" enterkeyhint="done"> dB</label>

@@ -136,6 +136,17 @@ listen = ["127.0.0.1:8078"]
 # of remoteg90ctl-cluster.socket; default:
 # socket_path = "/run/remoteg90ctl-cluster.sock"
 
+# [js8]
+# JS8 automations (decisions.md D68, AGENTS.md section 10), each off by
+# default; the page shows them and cannot go beyond them. Heartbeats (at most
+# every 30 minutes) and heartbeat acknowledgements go out only while the HB
+# checkbox in the JS8 window is ticked and JS8 reception is on.
+# heartbeat = false
+# hb_ack = false
+# auto_reply = false   # not built yet
+# mailbox = false      # not built yet
+# relay = "ask"        # "ask" or "auto" (not built yet)
+
 [logging]
 level = "INFO"
 
