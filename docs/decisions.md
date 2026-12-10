@@ -523,7 +523,15 @@ QUERY MSGS), the mailbox (MSG, MSG TO:, "MSG ID n" after the addressee's
 heartbeat, handing out by QUERY MSG ID) and relay. Each needs its own key in
 the configuration's `[js8]` section (`heartbeat`, `hb_ack`, `auto_reply`,
 `mailbox`: `false` by default; `relay = "ask"` by default, `"auto"`
-possible); the page shows their state and cannot change it. The operator
+possible); the page shows their state, and a key set to `false` cannot be
+overridden from the page. Heartbeats and heartbeat acknowledgements also
+need the HB checkbox in the JS8 window (one for both) ticked and JS8
+reception on (Start); the window may be hidden. The checkbox is off after
+every page load (owner's decisions 2026-12-10). Relay may be set in the
+JS8 window by the administrator only, for the whole station (not per
+account), never above the key: with `relay = "ask"` in the configuration
+the window cannot choose `"auto"`; choosing `"auto"` shows a warning about
+ITU RR No. 25.3 (owner's decisions 2026-12-10). The operator
 watchdog (6 minutes without a click or key press) stops all of them, as it
 stops everything else (owner's choice 2026-12-09); other rules for
 emergency communication belong to the planned EmComm window.

@@ -17,6 +17,12 @@ section 11:
 
 ### Safety
 
+- JS8 automations (decisions.md D68, AGENTS.md section 10): heartbeats and
+  heartbeat acknowledgements also need the HB checkbox in the JS8 window and
+  JS8 reception on; the checkbox is off after every page load, and a
+  `[js8]` key set to `false` cannot be overridden from the page. Relay may
+  be set in the window by the administrator only, for the station, never
+  above `[js8] relay`.
 - JS8 transmission, on the server (decisions.md D68; the page follows): a
   frame goes out only within the page's lease for its period, from the
   submode's start delay, through the limiter; refused without a synchronised
