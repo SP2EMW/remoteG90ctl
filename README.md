@@ -91,7 +91,7 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
 - **CW skimmer** in U-D/L-D: up to 8 CW signals read at once in the browser,
   their calls over the waterfall; a click on one narrows the receive filter
   around it (200, 300 or 500 Hz).
-- **JS8:** its own window tunes to the band's JS8 frequency and decodes
+- **JS8:** its own window (Start/Stop, as FT8) tunes to the band's JS8 frequency and decodes
   Normal, Fast, Turbo and Slow in the browser; messages joined frame by frame
   and the stations heard. Messages go out on your click (to a station or a
   group, a command, free text, a heartbeat, CQ), packed as JS8Call packs
