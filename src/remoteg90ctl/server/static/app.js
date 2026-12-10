@@ -4563,13 +4563,14 @@ class Js8Window {
         const groups = [...new Set([...JS8_FIXED_GROUPS, ...this.stored.groups, ...KNOWN_GROUPS])];
         el("js8-groups").replaceChildren(...groups.map((g) => new Option(g, g)));
     }
-    // The button shows only for a group of one's own: "+@" keeps it, "−@" drops it.
+    // The button shows only for a group of one's own: "add @" keeps it, "del @" drops it
+    // (labels: owner's choice 2026-12-10).
     showGroupKeep() {
         const group = this.toInput.value.trim().toUpperCase();
         const kept = this.stored.groups.includes(group);
         const show = kept || (isOwnGroup(group) && !JS8_FIXED_GROUPS.includes(group));
         this.groupKeep.hidden = !show;
-        this.groupKeep.textContent = kept ? "−@" : "+@";
+        this.groupKeep.textContent = kept ? "del @" : "add @";
         this.groupKeep.title = kept ? `Remove ${group} from your groups` : `Keep ${group} in your groups (on your account)`;
     }
     // Macros (owner's decision 2026-12-10): each sent at once, on a click, to
