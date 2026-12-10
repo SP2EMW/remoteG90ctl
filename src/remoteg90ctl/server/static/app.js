@@ -23,8 +23,8 @@ import { CwSkimmer, splitCalls } from "./cw.js";
 import { makeFloating } from "./floating.js";
 import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
 import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
-import { buildFrames, JscEncoder } from "./js8-pack.js";
-import { Jsc, unpackFrame } from "./js8-message.js";
+import { buildFrames, isOwnGroup, JscEncoder, KNOWN_GROUPS } from "./js8-pack.js";
+import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { numberField } from "./number-field.js";
@@ -4160,6 +4160,8 @@ function openingModeWindow(name) {
 const JS8_KEY = "remoteg90ctl.js8";
 const JS8_SUBMODE_LETTER = { Normal: "A", Fast: "B", Turbo: "C", Slow: "E" };
 const JS8_QUEUE_MAX = 6; // periods waiting for the decoder; older ones are dropped
+// In the "to" list besides JS8Call's own groups (owner's decision 2026-12-10).
+const JS8_FIXED_GROUPS = ["@R1EMCOR"];
 const JS8_WATCHDOG_MS = 6 * 60 * 1000; // AGENTS.md section 10 (D68): everything stops
 const JS8_LEASE_AHEAD_MS = 300; // the lease is asked for this long before the period
 const JS8_SENT_GRACE_MS = 2500; // the server's confirmation may come this late
@@ -4182,7 +4184,7 @@ class Js8Window {
         this.run = el("js8-run");
         this.starting = false; // listening starting, before the radio is tuned
         this.bands = []; // lines where reception started or changed band
-        this.stored = { band: "20m", off: [], txMode: "Normal", tone: 1500, level: -10 };
+        this.stored = { band: "20m", off: [], txMode: "Normal", tone: 1500, level: -10, groups: [] };
         // Transmission (D68): each message on a click, one frame a period, a lease each.
         this.toInput = el("js8-to");
         this.textInput = el("js8-text");
@@ -4209,6 +4211,9 @@ class Js8Window {
         this.heard = new Map();
         // Set by the page: called before reception starts (it ends a pause).
         this.beforeStart = async () => { };
+        // The "to" list: JS8Call's groups, ours, and the operator's own, which the
+        // button next to "to" keeps on the account or drops (owner's decision 2026-12-10).
+        this.groupKeep = el("js8-group-keep");
         try {
             this.stored = { ...this.stored, ...JSON.parse(loadSetting(JS8_KEY) ?? "{}") };
         }
@@ -4217,6 +4222,9 @@ class Js8Window {
         }
         if (!(this.stored.band in JS8_DIAL_HZ))
             this.stored.band = "20m";
+        if (!Array.isArray(this.stored.groups))
+            this.stored.groups = [];
+        this.stored.groups = this.stored.groups.filter((g) => typeof g === "string" && isOwnGroup(g));
         this.bandSelect.replaceChildren(...Object.entries(JS8_DIAL_HZ).map(([name, hz]) => new Option(`${name} ${(hz / 1e6).toFixed(4)}`, name)));
         this.bandSelect.value = this.stored.band;
         this.submodeBox.replaceChildren(...SUBMODES.map((mode) => {
@@ -4438,8 +4446,32 @@ class Js8Window {
         ]
             .filter((t) => t !== "")
             .join("; ");
-        tr.append(cell(new Date(line.startMs).toISOString().slice(11, 19)), cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"), cell(signedDb(line.snr)), cell(String(line.freq)), cell(line.text.trim() + (line.incomplete ? " …" : "")));
+        tr.append(cell(new Date(line.startMs).toISOString().slice(11, 19)), cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"), cell(signedDb(line.snr)), cell(String(line.freq)), this.messageCell(line.text.trim() + (line.incomplete ? " …" : "")));
         return tr;
+    }
+    // The sender green, the addressee blue, groups violet, this station bold on
+    // yellow; a click on any of them puts it in "to" (owner's decision 2026-12-10).
+    messageCell(text) {
+        const td = document.createElement("td");
+        for (const part of messageParts(text, this.mycall)) {
+            if (part.kind === null || part.call === null) {
+                td.append(part.text);
+                continue;
+            }
+            const span = document.createElement("span");
+            span.className = `js8-${part.kind}`;
+            span.textContent = part.text;
+            const call = part.call;
+            span.title = `Click: send to ${call}`;
+            span.addEventListener("click", () => this.setTo(call));
+            td.append(span);
+        }
+        return td;
+    }
+    setTo(call) {
+        this.toInput.value = call;
+        this.showGroupKeep();
+        this.preview();
     }
     showHeard(cell) {
         const heard = [...this.heard.values()].sort((a, b) => b.at - a.at);
@@ -4452,10 +4484,7 @@ class Js8Window {
                 grid.title = `Approximately, from the callsign: ${guess.area}`;
             tr.append(cell(h.call), countryCell(h.call), grid, cell(`${signedDb(h.snr)} dB`), cell(new Date(h.at).toISOString().slice(11, 16)));
             tr.title = `Click: send to ${h.call}`;
-            tr.addEventListener("click", () => {
-                this.toInput.value = h.call;
-                this.preview();
-            });
+            tr.addEventListener("click", () => this.setTo(h.call));
             return tr;
         }));
     }
@@ -4480,6 +4509,8 @@ class Js8Window {
         });
         for (const input of [this.toInput, this.textInput])
             input.addEventListener("input", () => this.preview());
+        this.installGroups();
+        this.installMacros();
         this.textInput.addEventListener("keydown", (e) => {
             if (e.key === "Enter")
                 void this.send(this.toInput.value, this.textInput.value);
@@ -4513,6 +4544,64 @@ class Js8Window {
                 this.state.textContent = "no receive audio (paused?): not decoding";
             }
         }, 1000);
+    }
+    installGroups() {
+        this.fillGroups();
+        this.toInput.addEventListener("input", () => this.showGroupKeep());
+        this.groupKeep.addEventListener("click", () => {
+            const group = this.toInput.value.trim().toUpperCase();
+            if (this.stored.groups.includes(group))
+                this.stored.groups = this.stored.groups.filter((g) => g !== group);
+            else if (isOwnGroup(group))
+                this.stored.groups = [...this.stored.groups, group].sort();
+            this.keep();
+            this.fillGroups();
+            this.showGroupKeep();
+        });
+    }
+    fillGroups() {
+        const groups = [...new Set([...JS8_FIXED_GROUPS, ...this.stored.groups, ...KNOWN_GROUPS])];
+        el("js8-groups").replaceChildren(...groups.map((g) => new Option(g, g)));
+    }
+    // The button shows only for a group of one's own: "+@" keeps it, "−@" drops it.
+    showGroupKeep() {
+        const group = this.toInput.value.trim().toUpperCase();
+        const kept = this.stored.groups.includes(group);
+        const show = kept || (isOwnGroup(group) && !JS8_FIXED_GROUPS.includes(group));
+        this.groupKeep.hidden = !show;
+        this.groupKeep.textContent = kept ? "−@" : "+@";
+        this.groupKeep.title = kept ? `Remove ${group} from your groups` : `Keep ${group} in your groups (on your account)`;
+    }
+    // Macros (owner's decision 2026-12-10): each sent at once, on a click, to
+    // the station or group in "to"; nothing is sent by itself.
+    installMacros() {
+        for (const button of Array.from(el("js8-macros").querySelectorAll("button"))) {
+            button.addEventListener("click", () => {
+                const to = this.toInput.value.trim().toUpperCase();
+                if (to === "") {
+                    this.txState.textContent = "put a station or group in \"to\" first";
+                    return;
+                }
+                let text = button.dataset.text ?? "";
+                if (button.dataset.reply === "snr") {
+                    const heard = this.heard.get(to);
+                    if (heard === undefined) {
+                        this.txState.textContent = `${to} has not been heard: no SNR to send`;
+                        return;
+                    }
+                    text = `SNR ${signedDb(heard.snr)}`;
+                }
+                else if (button.dataset.reply === "grid") {
+                    const grid = this.locator.trim().toUpperCase();
+                    if (!/^[A-R]{2}\d{2}(?:[A-X]{2})?$/.test(grid)) {
+                        this.txState.textContent = "no locator on your account";
+                        return;
+                    }
+                    text = `GRID ${grid}`;
+                }
+                void this.send(to, text);
+            });
+        }
     }
     wordList() {
         this.words ?? (this.words = fetch("/static/js8-words.json")

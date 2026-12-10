@@ -333,3 +333,70 @@ export function unpackFrame(frame, flags, jsc) {
     }
     return raw;
 }
+const CALLSIGN = /^(?:[A-Z0-9]{1,4}\/)?[A-Z0-9]{0,3}[0-9][A-Z0-9]{0,4}(?:\/[A-Z0-9]{1,4})?$/;
+function isCall(word) {
+    return CALLSIGN.test(word) && /[A-Z]/.test(word) && /[0-9]/.test(word);
+}
+function bare(call) {
+    return call.toUpperCase().replace(/\/P$/, "");
+}
+// A message as JS8Call writes it ("SENDER: TO TEXT") cut into parts: the
+// sender, the station or group addressed, any other group, and this station's
+// own callsign wherever it is; everything else is plain text.
+export function messageParts(text, mycall) {
+    const parts = [];
+    const me = bare(mycall);
+    const colon = text.indexOf(":");
+    const head = colon > 0 && isCall(text.slice(0, colon).trim()) ? colon : -1;
+    let addressee = head >= 0; // the first word after "SENDER:" is the addressee
+    for (const match of text.matchAll(/[^\s:]+|[\s:]+/g)) {
+        const word = match[0];
+        const start = match.index;
+        if (/^[\s:]+$/.test(word)) {
+            parts.push({ text: word, kind: null, call: null });
+            continue;
+        }
+        const upper = word.toUpperCase();
+        // A trailing "?" or "," is not part of the call ("SP2EMW?").
+        const core = upper.replace(/[?,.!]+$/, "");
+        const rest = word.slice(core.length);
+        let kind = null;
+        let call = null;
+        if (head >= 0 && start < head) {
+            kind = "from";
+            call = core;
+        }
+        else if (core.startsWith("@") && core.length > 1) {
+            kind = "group";
+            call = core;
+        }
+        else if (addressee && isCall(core)) {
+            kind = "to";
+            call = core;
+        }
+        if (call !== null && bare(call) === me)
+            kind = "me";
+        else if (kind === null && isCall(core) && bare(core) === me) {
+            kind = "me";
+            call = core;
+        }
+        if (head >= 0 && start > head)
+            addressee = false;
+        if (kind === null)
+            parts.push({ text: word, kind: null, call: null });
+        else {
+            parts.push({ text: word.slice(0, core.length), kind, call });
+            if (rest !== "")
+                parts.push({ text: rest, kind: null, call: null });
+        }
+    }
+    // Neighbouring plain parts joined, for fewer elements.
+    return parts.reduce((out, part) => {
+        const last = out[out.length - 1];
+        if (last !== undefined && last.kind === null && part.kind === null)
+            last.text += part.text;
+        else
+            out.push({ ...part });
+        return out;
+    }, []);
+}

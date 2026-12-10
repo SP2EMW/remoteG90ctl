@@ -13,6 +13,7 @@ import {
   FLAG_FIRST,
   FLAG_LAST,
   Jsc,
+  messageParts,
   unpackFrame,
 } from "../../src/remoteg90ctl/server/static/js8-message.js";
 
@@ -188,4 +189,19 @@ test("anything else is shown as it came", () => {
   assert.deepEqual(unpackFrame("ABC", 0, jsc), { type: "unknown", text: "ABC", from: null, to: null, grid: null });
   assert.equal(unpackFrame("ABCDEF GHIJK", 0, jsc).type, "unknown");
   assert.equal(unpackFrame("!!!!!!!!!!!!", 0, jsc).type, "unknown");
+});
+
+test("callsigns and groups in a message: sender, addressee, groups, own call", () => {
+  const kinds = (text, me = "SP2EMW") => messageParts(text, me).filter((p) => p.kind !== null).map((p) => [p.text, p.kind, p.call]);
+  assert.deepEqual(kinds("DL1ABC: SP2EMW SNR? "), [["DL1ABC", "from", "DL1ABC"], ["SP2EMW", "me", "SP2EMW"]]);
+  assert.deepEqual(kinds("DL1ABC: OK1XYZ HEARING? "), [["DL1ABC", "from", "DL1ABC"], ["OK1XYZ", "to", "OK1XYZ"]]);
+  assert.deepEqual(kinds("DL1ABC: @HB HEARTBEAT JO62 "), [["DL1ABC", "from", "DL1ABC"], ["@HB", "group", "@HB"]]);
+  assert.deepEqual(kinds("VE3/DL1ABC: @R1EMCOR QRV "), [["VE3/DL1ABC", "from", "VE3/DL1ABC"], ["@R1EMCOR", "group", "@R1EMCOR"]]);
+  // Own call in the text, with "/P" and a trailing "?"; not other words.
+  assert.deepEqual(kinds("DL1ABC: OK1XYZ HEARING SP2EMW/P? AND 73 "), [["DL1ABC", "from", "DL1ABC"], ["OK1XYZ", "to", "OK1XYZ"], ["SP2EMW/P", "me", "SP2EMW/P"]]);
+  // Plain text (a data frame without a sender) is left alone.
+  assert.deepEqual(kinds("HELLO WORLD"), []);
+  // The parts give the text back whole.
+  const text = "DL1ABC: SP2EMW SNR -12 ";
+  assert.equal(messageParts(text, "SP2EMW").map((p) => p.text).join(""), text);
 });

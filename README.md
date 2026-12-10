@@ -94,8 +94,9 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
 - **JS8:** its own window (Start/Stop, as FT8) tunes to the band's JS8 frequency and decodes
   Normal, Fast, Turbo and Slow in the browser; messages joined frame by frame
   and the stations heard. Messages go out on your click (to a station or a
-  group, a command, free text, a heartbeat, CQ), packed as JS8Call packs
-  them and sent by the server one frame a period, each within its own lease.
+  group, a command, free text, a heartbeat, CQ, macros), packed as JS8Call
+  packs them and sent by the server one frame a period, each within its own
+  lease; senders, addressees, groups and your own call are coloured.
 - **RTTY** (45.45 baud, 170 Hz): reception in the browser, with a right click on
   the waterfall setting the tones (a left click tunes); transmitting what you type and macros for
   ordinary contacts and contests, keyed by the server within the page's lease.

@@ -152,8 +152,22 @@ export function packCallsign(value: string): { packed: number; portable: boolean
 // sent in compound frames.
 export function isCompound(call: string): boolean {
   const c = call.toUpperCase();
-  return c.includes("/") && !c.startsWith("@") && packCallsign(c) === null && /[0-9][A-Z]|[A-Z][0-9]/.test(c) && c.replace(/\//g, "").length <= 9;
+  // A group of one's own (not one of GROUPS): sent as a compound callsign, as
+  // JS8Call's isValidCompoundCallsign allows any "@" name of up to 9 characters.
+  if (c.startsWith("@")) return isOwnGroup(c);
+  return c.includes("/") && packCallsign(c) === null && /[0-9][A-Z]|[A-Z][0-9]/.test(c) && c.replace(/\//g, "").length <= 9;
 }
+
+// JS8Call's compound_callsign_pattern for a group: "@" and up to 8 of A-Z, 0-9
+// and "/"; not a built-in group, and not @APRSIS or @JS8NET (isGroupAllowed).
+export function isOwnGroup(group: string): boolean {
+  const g = group.toUpperCase();
+  return /^@[A-Z0-9/][A-Z0-9/]{0,2}\/?[A-Z0-9/]{0,3}\/?[A-Z0-9/]{0,3}$/.test(g) && g.replace(/\//g, "").length <= 9 && !GROUP_NUMBER.has(g);
+}
+
+// The groups JS8Call knows by number, for a list to choose from; the reserved
+// ones and those it refuses to join left out.
+export const KNOWN_GROUPS: readonly string[] = GROUPS.filter((g) => g.startsWith("@") && !/^@(RESERVE|GROUP)\/|^@(APRSIS|JS8NET)$/.test(g));
 
 function compoundFrame(call: string, type: number, num: number, bits3: number): string {
   return pack72([...bitsOf(type, 3), ...bitsOf(packAlphaNumeric50(call), 50), ...bitsOf((num >> 5) & 2047, 11), ...bitsOf(((num & 31) << 3) | bits3, 8)]);
