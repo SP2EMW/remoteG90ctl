@@ -100,10 +100,10 @@ section 11:
 - JS8 window: in the messages the sender is green, the station addressed
   blue, groups violet and your own callsign bold on yellow; a click on any of
   them puts it in "to". The "to" list offers JS8Call's groups, @R1EMCOR and
-  your own groups (kept on your account with "add @" and dropped with
-  "del @" next to "to"; a
-  group JS8Call does not number is sent as a compound callsign, as JS8Call
-  does). Macros: SNR?, GRID?, INFO?, STATUS?, HEARING?, Answer (the SNR the
+  your own groups (kept on your account with "add @NAME" and dropped with
+  "del @NAME" next to "to", which is wider and turns what you type into
+  capitals; a group JS8Call does not number is sent as a compound callsign,
+  as JS8Call does). Macros: SNR?, GRID?, INFO?, STATUS?, HEARING?, Answer (the SNR the
   station in "to" was last heard at, "SNR -05" as JS8Call writes it), GRID,
   ACK, RR and 73; a macro, and CQ ("CQ CQ CQ" with your grid, "to"
   cleared), only fill the text field, and Send transmits; HB sends at once
