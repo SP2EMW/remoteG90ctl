@@ -526,7 +526,8 @@ the configuration's `[js8]` section (`heartbeat`, `hb_ack`, `auto_reply`,
 possible); the page shows their state, and a key set to `false` cannot be
 overridden from the page. Heartbeats and heartbeat acknowledgements also
 need the HB checkbox in the JS8 window (one for both) ticked and JS8
-reception on (Start); the window may be hidden. The checkbox is off after
+reception on (Start); the window may be hidden. Stop of JS8 reception
+(also by another decoding window) clears the checkbox, and it is off after
 every page load (owner's decisions 2026-12-10). Relay may be set in the
 JS8 window by the administrator only, for the whole station (not per
 account), never above the key: with `relay = "ask"` in the configuration
