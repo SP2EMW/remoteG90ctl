@@ -345,3 +345,76 @@ export function unpackFrame(frame: string, flags: number, jsc: Jsc): Js8Frame {
   }
   return raw;
 }
+
+// ---- Callsigns and groups in a message, for the list (owner's decision 2026-12-10)
+
+export type Js8PartKind = "from" | "to" | "group" | "me" | null;
+
+export interface Js8Part {
+  text: string;
+  kind: Js8PartKind;
+  call: string | null; // what a click puts in "to"
+}
+
+const CALLSIGN = /^(?:[A-Z0-9]{1,4}\/)?[A-Z0-9]{0,3}[0-9][A-Z0-9]{0,4}(?:\/[A-Z0-9]{1,4})?$/;
+
+function isCall(word: string): boolean {
+  return CALLSIGN.test(word) && /[A-Z]/.test(word) && /[0-9]/.test(word);
+}
+
+function bare(call: string): string {
+  return call.toUpperCase().replace(/\/P$/, "");
+}
+
+// A message as JS8Call writes it ("SENDER: TO TEXT") cut into parts: the
+// sender, the station or group addressed, any other group, and this station's
+// own callsign wherever it is; everything else is plain text.
+export function messageParts(text: string, mycall: string): Js8Part[] {
+  const parts: Js8Part[] = [];
+  const me = bare(mycall);
+  const colon = text.indexOf(":");
+  const head = colon > 0 && isCall(text.slice(0, colon).trim()) ? colon : -1;
+  let addressee = head >= 0; // the first word after "SENDER:" is the addressee
+  for (const match of text.matchAll(/[^\s:]+|[\s:]+/g)) {
+    const word = match[0];
+    const start = match.index;
+    if (/^[\s:]+$/.test(word)) {
+      parts.push({ text: word, kind: null, call: null });
+      continue;
+    }
+    const upper = word.toUpperCase();
+    // A trailing "?" or "," is not part of the call ("SP2EMW?").
+    const core = upper.replace(/[?,.!]+$/, "");
+    const rest = word.slice(core.length);
+    let kind: Js8PartKind = null;
+    let call: string | null = null;
+    if (head >= 0 && start < head) {
+      kind = "from";
+      call = core;
+    } else if (core.startsWith("@") && core.length > 1) {
+      kind = "group";
+      call = core;
+    } else if (addressee && isCall(core)) {
+      kind = "to";
+      call = core;
+    }
+    if (call !== null && bare(call) === me) kind = "me";
+    else if (kind === null && isCall(core) && bare(core) === me) {
+      kind = "me";
+      call = core;
+    }
+    if (head >= 0 && start > head) addressee = false;
+    if (kind === null) parts.push({ text: word, kind: null, call: null });
+    else {
+      parts.push({ text: word.slice(0, core.length), kind, call });
+      if (rest !== "") parts.push({ text: rest, kind: null, call: null });
+    }
+  }
+  // Neighbouring plain parts joined, for fewer elements.
+  return parts.reduce<Js8Part[]>((out, part) => {
+    const last = out[out.length - 1] as Js8Part | undefined;
+    if (last !== undefined && last.kind === null && part.kind === null) last.text += part.text;
+    else out.push({ ...part });
+    return out;
+  }, []);
+}

@@ -96,8 +96,9 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **JS8:** własne okno (Start/Stop, jak FT8) stroi na częstotliwość JS8 pasma i dekoduje w
   przeglądarce Normal, Fast, Turbo i Slow; wiadomości składane z ramek i lista
   usłyszanych stacji. Wiadomości idą na Twoje kliknięcie (do stacji albo
-  grupy, polecenie, tekst, heartbeat, CQ), pakowane jak w JS8Call i nadawane
-  przez serwer po jednej ramce na okres, każda we własnej dzierżawie.
+  grupy, polecenie, tekst, heartbeat, CQ, makra), pakowane jak w JS8Call i
+  nadawane przez serwer po jednej ramce na okres, każda we własnej
+  dzierżawie; nadawcy, adresaci, grupy i Twój znak są wyróżnione kolorem.
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
   przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.

@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildFrames, checksum16, isCompound, JscEncoder, packCallsign } from "../../src/remoteg90ctl/server/static/js8-pack.js";
+import { buildFrames, checksum16, isCompound, isOwnGroup, JscEncoder, KNOWN_GROUPS, packCallsign } from "../../src/remoteg90ctl/server/static/js8-pack.js";
 import { FLAG_DATA, FLAG_FIRST, FLAG_LAST, Jsc, unpackFrame } from "../../src/remoteg90ctl/server/static/js8-message.js";
 
 const WORDS = JSON.parse(readFileSync(new URL("../../src/remoteg90ctl/server/static/js8-words.json", import.meta.url), "utf8"));
@@ -75,4 +75,21 @@ test("what cannot be sent is refused", () => {
   assert.equal(packCallsign("HELLO"), null);
   assert.equal(buildFrames({ ...me, to: "HELLO", text: "73" }, encoder), null);
   assert.equal(buildFrames({ ...me, to: "", text: "" }, encoder), null);
+});
+
+test("a group of one's own goes as a compound callsign (JS8Call's isValidCompoundCallsign)", () => {
+  assert.ok(isCompound("@R1EMCOR"));
+  assert.ok(isOwnGroup("@R1EMCOR"));
+  assert.ok(!isOwnGroup("@ALLCALL")); // built in: sent by its number
+  assert.ok(!isOwnGroup("@TOOLONGNAME"));
+  assert.ok(!isOwnGroup("@BAD-NAME"));
+  assert.ok(KNOWN_GROUPS.includes("@HB") && KNOWN_GROUPS.includes("@POTA"));
+  assert.ok(!KNOWN_GROUPS.includes("@APRSIS") && !KNOWN_GROUPS.includes("@RESERVE/0") && !KNOWN_GROUPS.includes("<....>"));
+  const frames = buildFrames({ ...me, to: "@R1EMCOR", text: "SNR?" }, encoder);
+  assert.deepEqual(read(frames).map((f) => [f.type, f.text]), [
+    ["compound", "SP2EMW: "],
+    ["compound-directed", "@R1EMCOR SNR? "],
+  ]);
+  const text = buildFrames({ ...me, to: "@R1EMCOR", text: "QRV" }, encoder);
+  assert.match(joined(text), /^SP2EMW: @R1EMCOR\s*QRV/);
 });

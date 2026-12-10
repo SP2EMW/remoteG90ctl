@@ -81,6 +81,14 @@ section 11:
 
 ### Added
 
+- JS8 window: in the messages the sender is green, the station addressed
+  blue, groups violet and your own callsign bold on yellow; a click on any of
+  them puts it in "to". The "to" list offers JS8Call's groups, @R1EMCOR and
+  your own groups (kept on your account with the button next to "to"; a
+  group JS8Call does not number is sent as a compound callsign, as JS8Call
+  does). Macros: SNR?, GRID?, INFO?, STATUS?, HEARING?, the SNR and GRID
+  replies, ACK, RR and 73, each sent on its click to the station or group in
+  "to" (decisions.md D68).
 - **JS8 transmission** in the JS8 window (decisions.md D68): a message to a
   station or a group ("to"; a click on a station heard fills it in), a
   command (SNR?, SNR -12, ACK, 73, HEARING?, MSG … with JS8Call's checksum)

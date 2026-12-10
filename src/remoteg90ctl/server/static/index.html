@@ -145,7 +145,9 @@
       </table>
     </div>
     <div id="js8-tx" title="Transmitting JS8 (decisions.md D68): each message on your click, one frame a period, each period a lease of its own">
-      <label title="The station or group the message is for (a click on a station below puts it here); empty: a heartbeat, a CQ or a message to all">to <input id="js8-to" size="10" autocapitalize="characters" spellcheck="false" placeholder="DL1ABC, @ALLCALL"></label>
+      <label title="The station or group the message is for (a click on a station or group puts it here; the list has JS8Call's groups and yours); empty: a heartbeat, a CQ or a message to all">to <input id="js8-to" size="10" list="js8-groups" autocapitalize="characters" spellcheck="false" placeholder="DL1ABC, @ALLCALL"></label>
+      <datalist id="js8-groups"></datalist>
+      <button id="js8-group-keep" type="button" hidden>+@</button>
       <input id="js8-text" size="28" autocapitalize="characters" spellcheck="false" placeholder="SNR?  ·  73  ·  HELLO …" title="What to send: a command (SNR?, SNR -12, ACK, 73, HEARING?, GRID?, INFO?, MSG …) or free text">
       <button id="js8-send" type="button" title="Send the message on the next periods (one frame each)">Send</button>
       <button id="js8-hb" type="button" title="Send a heartbeat with your grid">HB</button>
@@ -155,6 +157,18 @@
       <label title="Audio frequency of the lowest tone; the whole signal must stay within 200-2800 Hz">tone <input id="js8-tone" class="num" type="number" min="200" max="2700" step="1" value="1500" enterkeyhint="done"> Hz</label>
       <label title="Audio level of the signal sent to the radio, dBFS (the server's limiter still applies). Set it so the radio's ALC barely moves.">level <input id="js8-level" class="num" type="number" min="-40" max="0" step="1" value="-10" enterkeyhint="done"> dB</label>
       <span id="js8-txstate" role="status"></span>
+      <div id="js8-macros" title="Sent at once to the station or group in &quot;to&quot;, on your click only">
+        <button type="button" data-text="SNR?">SNR?</button>
+        <button type="button" data-text="GRID?">GRID?</button>
+        <button type="button" data-text="INFO?">INFO?</button>
+        <button type="button" data-text="STATUS?">STATUS?</button>
+        <button type="button" data-text="HEARING?">HEARING?</button>
+        <button type="button" data-reply="snr" title="Report the signal heard from the station in &quot;to&quot; (its strongest)">SNR</button>
+        <button type="button" data-reply="grid" title="Send your locator">GRID</button>
+        <button type="button" data-text="ACK">ACK</button>
+        <button type="button" data-text="RR">RR</button>
+        <button type="button" data-text="73">73</button>
+      </div>
     </div>
     <div id="js8-heard-title">Stations heard</div>
     <div id="js8-heard-wrap"><table id="js8-heard"><tbody id="js8-heard-rows"></tbody></table></div>

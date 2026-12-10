@@ -369,6 +369,11 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #js8-send.transmitting { background: #a02828; color: #fff; }
 #js8-txstate { color: #ffb070; }
 #js8-table tr.js8-sent td:last-child { color: #ffb070; }
+#js8-table .js8-from { color: #7dff9a; cursor: pointer; }
+#js8-table .js8-to { color: #6cb6ff; cursor: pointer; }
+#js8-table .js8-group { color: #c79bff; cursor: pointer; }
+#js8-table .js8-me { font-weight: bold; background: #ffd166; color: #000; cursor: pointer; }
+#js8-macros { display: flex; flex-wrap: wrap; gap: 0.3em; width: 100%; }
 #js8-table tr.js8-band td, #ft8-table tr.ft8-band td { color: #8fa3bb; border-top: 1px solid #3a4a60; font-size: 11px; text-align: center; }
 #js8-heard-rows tr { cursor: pointer; }
 #js8-heard-title { color: #8fa3bb; font-size: 0.85em; margin-top: 0.4em; }

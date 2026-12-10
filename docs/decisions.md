@@ -503,6 +503,15 @@ must be JS8Call's for other stations to decode us: they are data of the
 protocol, taken from JS8Call-improved (GPL-3.0-or-later) and listed in
 `third-party.md`.
 
+**In the window** (owner's decisions 2026-12-10): the sender of a message
+is shown green, the station addressed blue, groups violet and the
+operator's own callsign bold on yellow; a click on any of them puts it in
+"to". The "to" list has JS8Call's groups, @R1EMCOR and the groups the
+operator keeps on their account; a group JS8Call has no number for goes out
+as a compound callsign, as in JS8Call. Macros (SNR?, GRID?, INFO?, STATUS?,
+HEARING?, the SNR and GRID replies, ACK, RR, 73) are sent at once to the
+station or group in "to", each on its click only.
+
 **Leases:** each period is a separate lease, so a message of several frames
 is several leases; before sending, the page shows how long it lasts and how
 much of the duty cycle (D31) it takes. The guard's limits stay as they are.
