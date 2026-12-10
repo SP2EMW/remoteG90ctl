@@ -52,8 +52,11 @@ from remoteg90ctl.server.ft8_tx import (
 )
 from remoteg90ctl.server.guard_client import GuardClient, GuardUnavailableError
 from remoteg90ctl.server.iq_service import IqService, IqUnavailableError, SourceFactory
+from remoteg90ctl.server.js8_tx import AUTO_KINDS as JS8_AUTO_KINDS
+from remoteg90ctl.server.js8_tx import HEARTBEAT_INTERVAL_S as JS8_HEARTBEAT_INTERVAL_S
 from remoteg90ctl.server.js8_tx import Js8Error, Js8Signal
 from remoteg90ctl.server.js8_tx import check_timing as js8_check_timing
+from remoteg90ctl.server.js8_tx import frame_kind as js8_frame_kind
 from remoteg90ctl.server.js8_tx import make_signal as js8_make_signal
 from remoteg90ctl.server.logbook import Logbook, LogbookError
 from remoteg90ctl.server.mixer import OUTPUT_MAX_DB, OUTPUT_MIN_DB
@@ -271,6 +274,8 @@ class ServerCore:
     # FT8/FT4 transmission being played (stage 7, D53), and the clock it is
     # timed by (replaced in tests).
     _ft8_task: "asyncio.Task[None] | None" = None
+    # UTC start (s) of the last automatic JS8 heartbeat (D68: at most every 30 min).
+    _js8_last_auto_heartbeat: float | None = None
     ft8_wall_clock: Callable[[], float] = staticmethod(time.time)
     ft8_monotonic: Callable[[], float] = staticmethod(time.monotonic)
     ft8_sleep: Callable[[float], Awaitable[None]] = staticmethod(asyncio.sleep)
@@ -897,8 +902,20 @@ class ServerCore:
             audio=self.audio.status() if self.audio is not None else None,
             power={**self._power_fields(), "transmitting": self.rf_active},
             max_rf_power_w=self._config.safety.max_rf_power_w,
+            js8=self._js8_keys(),
             hardware_checklist=self.hardware_checklist(),
         )
+
+    def _js8_keys(self) -> dict[str, object]:
+        """``status.js8``: the automation keys (D68), shown on the page."""
+        js8 = self._config.js8
+        return {
+            "heartbeat": js8.heartbeat,
+            "hb_ack": js8.hb_ack,
+            "auto_reply": js8.auto_reply,
+            "mailbox": js8.mailbox,
+            "relay": js8.relay,
+        }
 
     def _iq_status(self) -> dict[str, object] | None:
         """``status.iq``: the I/Q input, the switched-off one, or None without [iq]."""
@@ -1231,6 +1248,13 @@ class ServerCore:
             js8_check_timing(signal, self.ft8_wall_clock())
         except Js8Error as exc:
             return error(request.id, exc.code, str(exc))
+        auto = fields.get("auto")
+        if auto is not None:
+            refusal = self._js8_auto_refusal(auto, signal)
+            if refusal is not None:
+                return error(request.id, refusal[0], refusal[1])
+            if auto == "heartbeat":
+                self._js8_last_auto_heartbeat = signal.start_utc
         self._ft8_task = asyncio.create_task(self._js8_play(tx, signal))
         logger.info(
             "js8_transmit",
@@ -1239,6 +1263,26 @@ class ServerCore:
             ),
         )
         return ok(request.id, duration_s=round(signal.duration_s, 2))
+
+    def _js8_auto_refusal(self, auto: object, signal: Js8Signal) -> tuple[str, str] | None:
+        """An automation's frame (D68, AGENTS.md section 10): only its kind,
+        only with its [js8] key, a heartbeat at most every 30 minutes."""
+        if not isinstance(auto, str) or auto not in JS8_AUTO_KINDS:
+            return INVALID_VALUE, f"'auto' must be one of {', '.join(JS8_AUTO_KINDS)}"
+        js8 = self._config.js8
+        if not (js8.heartbeat if auto == "heartbeat" else js8.hb_ack):
+            key = "heartbeat" if auto == "heartbeat" else "hb_ack"
+            return FORBIDDEN, f"[js8] {key} is off in the server configuration"
+        if js8_frame_kind(signal.frame, signal.flags) != auto:
+            return INVALID_VALUE, f"the frame is not a {auto.replace('_', ' ')}"
+        last = self._js8_last_auto_heartbeat
+        if (
+            auto == "heartbeat"
+            and last is not None
+            and signal.start_utc - last < JS8_HEARTBEAT_INTERVAL_S
+        ):
+            return TOO_SOON, "an automatic heartbeat goes at most every 30 minutes"
+        return None
 
     async def _js8_play(self, tx: _Transmission, signal: Js8Signal) -> None:
         audio = self.tx_audio

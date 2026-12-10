@@ -17,6 +17,15 @@ section 11:
 
 ### Safety
 
+- JS8 heartbeats and heartbeat acknowledgements (decisions.md D68): the HB
+  checkbox in the JS8 window sends a heartbeat every 30 minutes and answers
+  heartbeats heard (one acknowledgement a station in 30 minutes), below
+  1000 Hz, each in its own lease. Only with `[js8] heartbeat` / `hb_ack` on
+  in the server configuration (off by default), JS8 reception on and the
+  operator active in the last 6 minutes; an automatic send does not count as
+  activity. The server refuses an automatic frame whose key is off or which
+  is not of its kind, and an automatic heartbeat sooner than 30 minutes
+  after the last. `status` gives the `[js8]` keys; the page shows them.
 - JS8 automations (decisions.md D68, AGENTS.md section 10): heartbeats and
   heartbeat acknowledgements also need the HB checkbox in the JS8 window and
   JS8 reception on; Stop of JS8 reception clears the checkbox, it is off

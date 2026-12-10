@@ -140,6 +140,21 @@ class ClusterConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class Js8Config:
+    """JS8 automations (decisions.md D68, AGENTS.md section 10): each off by
+    default; the page cannot go beyond these keys."""
+
+    heartbeat: bool = False
+    hb_ack: bool = False
+    auto_reply: bool = False
+    mailbox: bool = False
+    relay: str = "ask"  # "ask" or "auto"
+
+
+JS8_RELAY_VALUES = ("ask", "auto")
+
+
+@dataclass(frozen=True, slots=True)
 class LoggingConfig:
     level: str
 
@@ -225,6 +240,7 @@ class Config:
     audio: AudioConfig | None = None
     # The DX cluster process (D63); the cluster itself is set in the page.
     cluster: ClusterConfig = ClusterConfig()
+    js8: Js8Config = Js8Config()
 
 
 _MISSING = object()
@@ -340,7 +356,7 @@ class _Section:
 def parse_config(data: Mapping[str, Any], source: str | None = None) -> Config:
     """Validate an already parsed TOML document."""
     problems: list[str] = []
-    sections = {"radio", "safety", "guard", "server", "logging", "iq", "audio", "cluster"}
+    sections = {"radio", "safety", "guard", "server", "logging", "iq", "audio", "cluster", "js8"}
     for name in sorted(set(data) - sections):
         problems.append(f"[{name}]: unknown section")
     for name in ("radio", "safety", "guard", "server"):
@@ -355,6 +371,7 @@ def parse_config(data: Mapping[str, Any], source: str | None = None) -> Config:
     iq = _parse_iq(_Section("iq", data["iq"], problems)) if "iq" in data else None
     audio = _parse_audio(_Section("audio", data["audio"], problems)) if "audio" in data else None
     cluster = _parse_cluster(_Section("cluster", data.get("cluster", {}), problems))
+    js8 = _parse_js8(_Section("js8", data.get("js8", {}), problems))
 
     if guard is not None and server is not None and guard.socket_path == server.socket_path:
         problems.append("server.socket_path: must differ from guard.socket_path")
@@ -362,7 +379,7 @@ def parse_config(data: Mapping[str, Any], source: str | None = None) -> Config:
     # message guards against a parser that forgets to.
     if problems or radio is None or safety is None or guard is None or server is None:
         raise ConfigError(problems or ["configuration rejected"], source)
-    return Config(radio, safety, guard, server, log, iq, audio, cluster)
+    return Config(radio, safety, guard, server, log, iq, audio, cluster, js8)
 
 
 def load_config(path: Path) -> Config:
@@ -791,6 +808,22 @@ def _parse_cluster(s: _Section) -> ClusterConfig:
     socket_path = s.path("socket_path") if s.has("socket_path") else None
     s.check_unknown()
     return ClusterConfig() if socket_path is None else ClusterConfig(socket_path)
+
+
+def _parse_js8(s: _Section) -> Js8Config:
+    relay = s.string("relay", required=False, default="ask")
+    if relay not in JS8_RELAY_VALUES:
+        s.error("relay", f"must be one of {', '.join(JS8_RELAY_VALUES)}")
+        relay = "ask"
+    config = Js8Config(
+        heartbeat=s.boolean("heartbeat", default=False),
+        hb_ack=s.boolean("hb_ack", default=False),
+        auto_reply=s.boolean("auto_reply", default=False),
+        mailbox=s.boolean("mailbox", default=False),
+        relay=relay or "ask",
+    )
+    s.check_unknown()
+    return config
 
 
 def _parse_server(s: _Section) -> ServerConfig | None:

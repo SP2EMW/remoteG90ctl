@@ -4461,6 +4461,18 @@ const JS8_LEASE_AHEAD_MS = 300; // the lease is asked for this long before the p
 const JS8_SENT_GRACE_MS = 2500; // the server's confirmation may come this late
 const JS8_DUTY_S = 300; // D31: in any 600 s
 const JS8_NO_AUDIO_MS = 3000;
+const JS8_HB_INTERVAL_MS = 30 * 60 * 1000; // D68: an automatic heartbeat at most this often
+const JS8_ACK_AGAIN_MS = 30 * 60 * 1000; // one acknowledgement a station in this time
+const JS8_ACK_WAIT_MS = 30 * 1000; // a heartbeat not answered by then is left
+
+// The [js8] keys of the server's configuration (status.js8, D68).
+interface Js8Keys {
+  heartbeat: boolean;
+  hb_ack: boolean;
+  auto_reply: boolean;
+  mailbox: boolean;
+  relay: string;
+}
 
 interface Js8Heard {
   call: string;
@@ -4629,6 +4641,7 @@ class Js8Window {
     }
     this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode };
     void this.wordList().then(() => this.preview()); // for transmitting
+    void this.loadKeys();
     this.listening.audio.setDigital(true);
     this.connection.slowWaterfall("js8", true);
     this.tune();
@@ -4710,6 +4723,9 @@ class Js8Window {
       addFrame(this.lines, { submode: d.submode, freq: d.freq, snr: d.snr, text: d.text, flags: d.flags }, answer.startMs);
       // Where the band is busy, for a heartbeat's free tone.
       this.activity.set(Math.round(d.freq), answer.startMs);
+      if (d.type === "heartbeat" && d.from !== null && d.text.includes("@HB HEARTBEAT") && d.from.replace(/\/P$/, "") !== this.mycall.replace(/\/P$/, "")) {
+        this.heardHeartbeat(d.from, d.snr, answer.startMs);
+      }
       // Stations heard: the senders only (not whom they call), never this station
       // itself (owner's report 2026-12-10).
       const call = d.from;
@@ -4820,6 +4836,11 @@ class Js8Window {
     for (const input of [this.toInput, this.textInput]) input.addEventListener("input", () => this.preview());
     this.installGroups();
     this.installMacros();
+    this.hbBox.checked = false;
+    this.hbBox.addEventListener("change", () => {
+      this.acks.clear();
+      if (this.hbBox.checked && !this.running) this.txState.textContent = "HB: press Start; heartbeats go while JS8 receives";
+    });
     this.textInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") void this.send(this.toInput.value, this.textInput.value);
     });
@@ -4849,12 +4870,86 @@ class Js8Window {
       if (this.running && !this.sending && performance.now() - this.lastAudio > JS8_NO_AUDIO_MS) {
         this.state.textContent = "no receive audio (paused?): not decoding";
       }
+      this.automate();
     }, 1000);
   }
 
   // The "to" list: JS8Call's groups, ours, and the operator's own, which the
   // button next to "to" keeps on the account or drops (owner's decision 2026-12-10).
   private readonly groupKeep = el<HTMLButtonElement>("js8-group-keep");
+  // Heartbeats and their acknowledgements (D68, AGENTS.md section 10): only
+  // with their [js8] key, the HB checkbox ticked and reception on; Stop
+  // clears the checkbox, and a page load starts with it clear.
+  private readonly hbBox = el<HTMLInputElement>("js8-hb-auto");
+  private keys: Js8Keys | null = null;
+  private lastAutoHb: number | null = null; // server UTC ms
+  private acks = new Map<string, { snr: number; at: number }>(); // heartbeats to answer
+  private acked = new Map<string, number>(); // call -> server UTC ms of our acknowledgement
+
+  private async loadKeys(): Promise<void> {
+    const status = await this.connection.request("status");
+    const js8 = status.js8 as Partial<Js8Keys> | undefined;
+    this.keys =
+      js8 === undefined || js8 === null
+        ? null
+        : {
+            heartbeat: js8.heartbeat === true,
+            hb_ack: js8.hb_ack === true,
+            auto_reply: js8.auto_reply === true,
+            mailbox: js8.mailbox === true,
+            relay: js8.relay === "auto" ? "auto" : "ask",
+          };
+    this.showKeys();
+  }
+
+  private showKeys(): void {
+    const keys = this.keys;
+    const allowed = keys !== null && (keys.heartbeat || keys.hb_ack);
+    this.hbBox.disabled = !allowed;
+    if (!allowed) this.hbBox.checked = false;
+    const label = el<HTMLElement>("js8-hb-auto-label");
+    label.title = allowed
+      ? `Automatic heartbeats every 30 min (${keys.heartbeat ? "on" : "off"} in the server's [js8] heartbeat) and acknowledgements of heartbeats heard (${keys.hb_ack ? "on" : "off"} in [js8] hb_ack), below 1000 Hz, while JS8 receives and you are at the page; Stop clears it`
+      : "Automatic heartbeats and their acknowledgements: off in the server configuration ([js8] heartbeat, hb_ack)";
+    const onOff = (on: boolean): string => (on ? "on" : "off");
+    el<HTMLElement>("js8-keys").textContent =
+      keys === null
+        ? ""
+        : `server [js8]: heartbeat ${onOff(keys.heartbeat)} · hb_ack ${onOff(keys.hb_ack)} · auto_reply ${onOff(keys.auto_reply)} · mailbox ${onOff(keys.mailbox)} · relay ${keys.relay}`;
+  }
+
+  // A heartbeat heard: answered once if the automation is on (not a CQ).
+  private heardHeartbeat(call: string, snr: number, at: number): void {
+    if (!this.hbBox.checked || this.keys?.hb_ack !== true) return;
+    const last = this.acked.get(call);
+    if (last !== undefined && at - last < JS8_ACK_AGAIN_MS) return;
+    this.acks.set(call, { snr, at });
+  }
+
+  // Once a second: the next automatic heartbeat or acknowledgement, if any.
+  private automate(): void {
+    if (!this.hbBox.checked || !this.running || this.sending || this.keys === null) return;
+    const now = this.serverNow();
+    if (now === null) return;
+    for (const [call, ack] of this.acks) if (now - ack.at > JS8_ACK_WAIT_MS) this.acks.delete(call);
+    // The operator watchdog stops the automations too (AGENTS.md section 10).
+    if (performance.now() - this.lastActivity > JS8_WATCHDOG_MS) {
+      this.txState.textContent = "HB waits: 6 minutes without a click or key on the page";
+      return;
+    }
+    const [first] = this.acks;
+    if (this.keys.hb_ack && first !== undefined) {
+      const [call, ack] = first;
+      this.acks.delete(call);
+      this.acked.set(call, now);
+      void this.send(call, `HEARTBEAT SNR ${signedDb(ack.snr)}`, "hb_ack");
+      return;
+    }
+    if (this.keys.heartbeat && (this.lastAutoHb === null || now - this.lastAutoHb >= JS8_HB_INTERVAL_MS)) {
+      this.lastAutoHb = now;
+      void this.send("", "HB", "heartbeat");
+    }
+  }
 
   private installGroups(): void {
     this.fillGroups();
@@ -4971,7 +5066,7 @@ class Js8Window {
     return findFreeTone(this.activity, this.serverNow() ?? Date.now(), Math.random);
   }
 
-  private async send(to: string, text: string): Promise<void> {
+  private async send(to: string, text: string, auto?: "heartbeat" | "hb_ack"): Promise<void> {
     if (this.sending) return;
     if (!this.running) {
       this.txState.textContent = "press Start and let it receive first";
@@ -4984,13 +5079,16 @@ class Js8Window {
       return;
     }
     const mode = this.txSubmode();
-    // A heartbeat (and later its acknowledgement) goes below 1000 Hz, as in
+    // A heartbeat and its acknowledgement go below 1000 Hz, as in
     // JS8Call-improved (owner's decision 2026-12-10): the operator's tone when
     // it is there, else a free place in 500-1000 Hz.
-    const tone = to.trim() === "" && /^\s*(HB|HEARTBEAT)\s*$/i.test(text) ? this.heartbeatTone() : this.stored.tone;
+    const heartbeat = auto !== undefined || (to.trim() === "" && /^\s*(HB|HEARTBEAT)\s*$/i.test(text));
+    const tone = heartbeat ? this.heartbeatTone() : this.stored.tone;
     this.sending = true;
     this.stopRequested = false;
-    this.lastActivity = performance.now();
+    // Only the operator's own send counts as activity: an automation never
+    // keeps the operator watchdog away (AGENTS.md section 10).
+    if (auto === undefined) this.lastActivity = performance.now();
     this.sendButton.classList.add("transmitting");
     const period = mode.seconds * 1000;
     let lineKey: string | null = null;
@@ -5028,6 +5126,7 @@ class Js8Window {
         tone_hz: tone,
         level_db: this.stored.level,
         start_ms: start,
+        ...(auto === undefined ? {} : { auto }),
       });
       if (answer.ok !== true) {
         this.halt(`JS8 transmission refused: ${String(answer.message ?? answer.error)}`);
@@ -5080,6 +5179,9 @@ class Js8Window {
   // Stop: reception and any transmission end; the radio goes back as it was.
   private stop(): void {
     this.halt("");
+    // Stop clears the HB checkbox (owner's decision 2026-12-10).
+    this.hbBox.checked = false;
+    this.acks.clear();
     this.run.textContent = "Start";
     this.run.classList.remove("active");
     if (this.starting) {
