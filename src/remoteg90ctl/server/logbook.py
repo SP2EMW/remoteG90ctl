@@ -62,6 +62,9 @@ MODES: dict[str, tuple[str, str]] = {
     "FT4": ("MFSK", "FT4"),
     "RTTY": ("RTTY", ""),
     "SSTV": ("SSTV", ""),  # owner's request 2026-12-06
+    # As JS8Call-improved logs it (LogQSO.cpp): MFSK with the submode JS8
+    # (owner's request 2026-12-10, D67).
+    "JS8": ("MFSK", "JS8"),
 }
 # Special event calls are longer than ordinary ones (PH40EUDXF, owner's
 # report 2026-11-26); the whole field stays within 20 characters.

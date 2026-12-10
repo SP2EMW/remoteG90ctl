@@ -582,7 +582,13 @@ the text.
 **Why:** watching JS8 activity from the same page, without another program.
 
 **Consequences:** the decoder has no path to transmitting; transmission is
-D68's. JS8 messages do not go to the station log.
+D68's. JS8 messages themselves do not go to the station log; a QSO does,
+on the operator's click on Log in the JS8 window (owner's request
+2026-12-10), as JS8Call-improved logs it: mode JS8 (ADIF `MODE` MFSK,
+`SUBMODE` JS8), the station in "to" (not a group), the locator it sent,
+the report sent (the SNR it was last heard at) and the report it gave this
+station, all editable before saving; the time is the moment of saving
+(D30).
 
 ## D66. SSTV transmission from the server
 
