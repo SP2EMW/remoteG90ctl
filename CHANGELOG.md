@@ -56,6 +56,8 @@ section 11:
 
 ### Changed
 
+- JS8: the HB button is red while a heartbeat or a heartbeat acknowledgement
+  (also an automatic one) waits for its period and while it goes out.
 - The JS8 window works as the FT8/FT4 window (decisions.md D64 point 11,
   D67): opening or closing it changes nothing in the radio; its Start tunes
   to the band's JS8 frequency in U-D and Stop brings back the frequency and

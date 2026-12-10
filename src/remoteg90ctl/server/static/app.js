@@ -4249,6 +4249,7 @@ class Js8Window {
         this.txState = el("js8-txstate");
         this.words = null;
         this.sending = false;
+        this.txButton = el("js8-send"); // red while sending
         this.stopRequested = false;
         this.lease = null;
         this.sentWaiter = null;
@@ -5000,7 +5001,11 @@ class Js8Window {
         // keeps the operator watchdog away (AGENTS.md section 10).
         if (auto === undefined)
             this.lastActivity = performance.now();
-        this.sendButton.classList.add("transmitting");
+        // A heartbeat or its acknowledgement (also an automatic one) marks the HB
+        // button red while it waits for its period and while it goes out (owner's
+        // request 2026-12-10); any other message the Send button.
+        this.txButton = heartbeat ? el("js8-hb") : this.sendButton;
+        this.txButton.classList.add("transmitting");
         this.toneInput.disabled = true; // as JS8Call: the tone stays while a message is sent
         const period = mode.seconds * 1000;
         let lineKey = null;
@@ -5075,7 +5080,7 @@ class Js8Window {
         this.sending = false;
         this.toneInput.disabled = false;
         this.sentWaiter = null;
-        this.sendButton.classList.remove("transmitting");
+        this.txButton.classList.remove("transmitting");
         this.txState.textContent = state;
     }
     // Stop at once: the frame on the air is cut, the rest dropped.

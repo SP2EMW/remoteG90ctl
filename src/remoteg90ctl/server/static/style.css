@@ -367,7 +367,7 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #js8-tx { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-top: 0.4em; }
 #js8-tx input.num { width: 4.5em; }
 #js8-keys { color: #8fa3bb; font-size: 11px; }
-#js8-send.transmitting { background: #a02828; color: #fff; }
+#js8-send.transmitting, #js8-hb.transmitting { background: #a02828; color: #fff; }
 #js8-txstate { color: #ffb070; }
 #js8-table tr.js8-sent td:last-child { color: #ffb070; }
 #js8-table .js8-from { color: #7dff9a; cursor: pointer; }
