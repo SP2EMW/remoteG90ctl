@@ -97,6 +97,11 @@ section 11:
 
 ### Added
 
+- JS8 window: **Log** opens the station log for the station in "to", with
+  its locator, the report sent (the SNR it was last heard at, "-05") and the
+  report it gave you, and the mode JS8; the log has JS8 as a mode (ADIF
+  `MODE` MFSK, `SUBMODE` JS8, as JS8Call-improved writes it) (decisions.md
+  D67).
 - JS8 window: in the messages the sender is green, the station addressed
   blue, groups violet and your own callsign bold on yellow; a click on any of
   them puts it in "to". The "to" list offers JS8Call's groups, @R1EMCOR and

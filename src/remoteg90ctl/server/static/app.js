@@ -3878,7 +3878,7 @@ class AccountUi {
 // Station log (stage 9, D30, D50): this account's own log. The form takes the
 // frequency and mode from the radio; the time is the moment of saving (owner's
 // decision 2026-11-09). Saving never touches the radio.
-const LOG_MODES = ["SSB", "USB", "LSB", "CW", "AM", "FM", "FT8", "FT4", "RTTY", "SSTV"];
+const LOG_MODES = ["SSB", "USB", "LSB", "CW", "AM", "FM", "FT8", "FT4", "RTTY", "SSTV", "JS8"];
 const RADIO_TO_LOG = {
     USB: "USB",
     "U-D": "USB",
@@ -3894,7 +3894,7 @@ function defaultRst(mode) {
         return "599";
     if (mode === "SSTV")
         return "595"; // readability, strength, vision (RSV)
-    if (mode === "FT8" || mode === "FT4")
+    if (mode === "FT8" || mode === "FT4" || mode === "JS8")
         return "";
     return "59";
 }
@@ -3963,7 +3963,7 @@ class StationLog {
         }
     }
     // A QSO from another window (RTTY): the log opens with the call and the mode.
-    startQso(call, mode) {
+    startQso(call, mode, more = {}) {
         this.box.hidden = false;
         this.clear();
         if (LOG_MODES.includes(mode)) {
@@ -3971,6 +3971,12 @@ class StationLog {
             this.sent.value = this.rcvd.value = defaultRst(mode);
         }
         this.call.value = call;
+        if (more.grid !== undefined)
+            el("qso-grid").value = more.grid;
+        if (more.sent !== undefined)
+            this.sent.value = more.sent;
+        if (more.rcvd !== undefined)
+            this.rcvd.value = more.rcvd;
         void this.refresh();
         this.call.focus();
     }
@@ -4212,11 +4218,12 @@ const JS8_HB_INTERVAL_MS = 30 * 60 * 1000; // D68: an automatic heartbeat at mos
 const JS8_ACK_AGAIN_MS = 30 * 60 * 1000; // one acknowledgement a station in this time
 const JS8_ACK_WAIT_MS = 30 * 1000; // a heartbeat not answered by then is left
 class Js8Window {
-    constructor(connection, radio, view, listening, mycall, locator) {
+    constructor(connection, radio, view, listening, log, mycall, locator) {
         this.connection = connection;
         this.radio = radio;
         this.view = view;
         this.listening = listening;
+        this.log = log;
         this.mycall = mycall;
         this.locator = locator;
         this.box = el("js8");
@@ -4267,6 +4274,7 @@ class Js8Window {
         this.lastAutoHb = null; // server UTC ms
         this.acks = new Map(); // heartbeats to answer
         this.acked = new Map(); // call -> server UTC ms of our acknowledgement
+        el("js8-log").addEventListener("click", () => this.logQso());
         try {
             this.stored = { ...this.stored, ...JSON.parse(loadSetting(JS8_KEY) ?? "{}") };
         }
@@ -4496,7 +4504,10 @@ class Js8Window {
             const old = this.heard.get(call);
             // The strongest SNR heard from the station (owner's choice 2026-12-09); a
             // locator once sent is kept.
-            this.heard.set(call, { call, grid: d.grid ?? old?.grid ?? null, snr: Math.max(d.snr, old?.snr ?? -99), lastSnr: d.snr, at: answer.startMs, submode: d.submode });
+            // The report it gave this station: "CALL: MYCALL SNR -12" or "… HEARTBEAT SNR -12".
+            const report = /^\S+: (\S+) (?:HEARTBEAT )?SNR ([+-]\d{2})\b/.exec(d.text);
+            const rcvd = report !== null && report[1].replace(/\/P$/, "") === this.mycall.replace(/\/P$/, "") ? report[2] : null;
+            this.heard.set(call, { call, grid: d.grid ?? old?.grid ?? null, snr: Math.max(d.snr, old?.snr ?? -99), lastSnr: d.snr, rcvd: rcvd ?? old?.rcvd ?? null, at: answer.startMs, submode: d.submode });
         }
         this.show();
     }
@@ -4791,6 +4802,21 @@ class Js8Window {
         const before = normalizeText(value.slice(0, caret)).length;
         input.value = normalized;
         input.setSelectionRange(before, before);
+    }
+    // The QSO into the station log, as JS8Call-improved fills its log window
+    // (mainwindow.cpp handleLogQSOButton_clicked): the station in "to" (a group
+    // is not a call), the locator it sent, our report = the SNR it was last heard
+    // at (when above -50), its report to us when it gave one; the mode JS8. The
+    // time is the moment of saving, as for every QSO in the log (D30).
+    logQso() {
+        const to = this.toInput.value.trim().toUpperCase();
+        const call = to.startsWith("@") ? "" : to;
+        const heard = call === "" ? undefined : this.heard.get(call);
+        this.log.startQso(call, "JS8", {
+            grid: heard?.grid ?? "",
+            sent: heard !== undefined && heard.lastSnr > -50 ? formatJs8Snr(heard.lastSnr) : "",
+            rcvd: heard?.rcvd ?? "",
+        });
     }
     // The operator's tone; the server still refuses a signal outside 200-2800 Hz.
     setTone(hz) {
@@ -5836,7 +5862,7 @@ async function main() {
     const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const cw = new CwWindow(radio, view, listening, digital, rtty);
     const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
-    const js8 = new Js8Window(connection, radio, view, listening, account.callsign.toUpperCase(), account.locator);
+    const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator);
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
     const scan = new Ft8BandScan(radio, listening);
     // Every change of a radio setting from the page passes the band scan first:
