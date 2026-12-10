@@ -307,7 +307,9 @@ test("a heartbeat's tone: a free place in 500-1000 Hz, as JS8Call-improved", asy
   const busy = new Map();
   for (let t = 500; t < 1000; t += 50) if (t !== 800) busy.set(t, now - 5000);
   busy.set(800, now - 60_000);
-  assert.equal(findFreeTone(busy, now, random), 800);
+  // The slots are tried at random, as in JS8Call: 750 (busy) first, then 800 (free).
+  const sequence = [0.5, 0.6];
+  assert.equal(findFreeTone(busy, now, () => sequence.shift() ?? 0), 800);
   // Everything busy: 500.
   const full = new Map();
   for (let t = 490; t <= 1010; t += 20) full.set(t, now - 1000);
