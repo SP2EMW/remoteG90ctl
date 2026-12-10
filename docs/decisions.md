@@ -533,7 +533,17 @@ overridden from the page. Heartbeats and heartbeat acknowledgements also
 need the HB checkbox in the JS8 window (one for both) ticked and JS8
 reception on (Start); the window may be hidden. Stop of JS8 reception
 (also by another decoding window) clears the checkbox, and it is off after
-every page load (owner's decisions 2026-12-10). Relay may be set in the
+every page load (owner's decisions 2026-12-10). Automatic replies answer
+SNR?, GRID?, INFO?, STATUS?, HEARING? and QUERY CALL as JS8Call-improved
+does: only to this station or its groups (@R1EMCOR and the groups the
+operator added), never to @ALLCALL; INFO and STATUS from the operator's own
+texts on the account, nothing when empty; at the operator's tone. They go
+out only while the AUTO checkbox in the JS8 window is ticked and JS8
+reception is on, cleared by Stop and off after every page load as the HB
+checkbox; without it the reply only fills an empty text field with the
+asker in "to", and Send transmits it (owner's decisions 2026-12-10). The
+server accepts the frames of a reply after its first one only while that
+reply is under way. Relay may be set in the
 JS8 window by the administrator only, for the whole station (not per
 account), never above the key: with `relay = "ask"` in the configuration
 the window cannot choose `"auto"`; choosing `"auto"` shows a warning about

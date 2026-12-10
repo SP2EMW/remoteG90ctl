@@ -289,3 +289,45 @@ def test_a_cq_goes_at_the_operators_tone_a_heartbeat_below_1000_hz() -> None:
         with pytest.raises(Js8Error):
             make_signal("Normal", frame, 3, 1321, -10, CYCLE)
     assert make_signal("Normal", HB, 3, 1000, -10, CYCLE).tone_hz == 1000
+
+
+# SP2EMW: F4NMM INFO, then its text "QTH GDANSK" in a data frame (js8-pack.ts).
+INFO = ("U3vCfUnPM740", 1)
+SNR_REPLY = "U3vCfBUUeTaQ"  # DL1ABC SNR -05, one frame (first and last)
+
+
+def test_a_reply_frame() -> None:
+    assert frame_kind(INFO[0], INFO[1]) == "reply"
+    assert frame_kind(SNR_REPLY, 3) == "reply"
+    assert frame_kind(SNR_Q, 3) == "other"  # a question is not a reply
+
+
+async def test_automatic_replies_only_with_their_key(web: Any) -> None:  # noqa: F811
+    system, client, sink, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    reply = {**NORMAL, "frame": SNR_REPLY, "flags": 3, "auto": "reply"}
+    assert (await ask(ws, "js8_transmit", lease=lease, **reply))["error"] == "forbidden"
+    system.core._config = replace(system.core._config, js8=Js8Config(auto_reply=True))
+    # Not a reply (a question, a heartbeat), or a further frame with no reply begun.
+    for frame, flags in ((SNR_Q, 3), (HB, 3), ("ABCDEFGHIJKL", 2)):
+        wrong = {**reply, "frame": frame, "flags": flags}
+        assert (await ask(ws, "js8_transmit", lease=lease, **wrong))["error"] == "invalid_value"
+    assert sink.frames == []
+    first = {**reply, "frame": INFO[0], "flags": INFO[1]}
+    assert (await ask(ws, "js8_transmit", lease=lease, **first))["ok"]
+    while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
+        pass
+    # Its next frame (data, last) belongs to it.
+    system.core.ft8_wall_clock.now = (CYCLE + 15000) / 1000 - 1
+    rest = {**reply, "frame": "ABCDEFGHIJKL", "flags": 2 | 4, "start_ms": CYCLE + 15000}
+    assert (await ask(ws, "js8_transmit", lease=lease, **rest))["ok"]
+    while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
+        pass
+    # After its last frame nothing more follows it.
+    system.core.ft8_wall_clock.now = (CYCLE + 30000) / 1000 - 1
+    more = {**rest, "start_ms": CYCLE + 30000}
+    assert (await ask(ws, "js8_transmit", lease=lease, **more))["error"] == "invalid_value"
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await ws.close()

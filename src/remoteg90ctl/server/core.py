@@ -53,6 +53,8 @@ from remoteg90ctl.server.ft8_tx import (
 from remoteg90ctl.server.guard_client import GuardClient, GuardUnavailableError
 from remoteg90ctl.server.iq_service import IqService, IqUnavailableError, SourceFactory
 from remoteg90ctl.server.js8_tx import AUTO_KINDS as JS8_AUTO_KINDS
+from remoteg90ctl.server.js8_tx import FLAG_FIRST as JS8_FLAG_FIRST
+from remoteg90ctl.server.js8_tx import FLAG_LAST as JS8_FLAG_LAST
 from remoteg90ctl.server.js8_tx import HEARTBEAT_INTERVAL_S as JS8_HEARTBEAT_INTERVAL_S
 from remoteg90ctl.server.js8_tx import Js8Error, Js8Signal
 from remoteg90ctl.server.js8_tx import check_timing as js8_check_timing
@@ -276,6 +278,9 @@ class ServerCore:
     _ft8_task: "asyncio.Task[None] | None" = None
     # UTC start (s) of the last automatic JS8 heartbeat (D68: at most every 30 min).
     _js8_last_auto_heartbeat: float | None = None
+    # An automatic reply under way: its next frames (no first-frame flag) are
+    # accepted as part of it until its last frame.
+    _js8_reply_open: bool = False
     ft8_wall_clock: Callable[[], float] = staticmethod(time.time)
     ft8_monotonic: Callable[[], float] = staticmethod(time.monotonic)
     ft8_sleep: Callable[[float], Awaitable[None]] = staticmethod(asyncio.sleep)
@@ -1248,13 +1253,9 @@ class ServerCore:
             js8_check_timing(signal, self.ft8_wall_clock())
         except Js8Error as exc:
             return error(request.id, exc.code, str(exc))
-        auto = fields.get("auto")
-        if auto is not None:
-            refusal = self._js8_auto_refusal(auto, signal)
-            if refusal is not None:
-                return error(request.id, refusal[0], refusal[1])
-            if auto == "heartbeat":
-                self._js8_last_auto_heartbeat = signal.start_utc
+        refusal = self._js8_automation(fields.get("auto"), signal)
+        if refusal is not None:
+            return error(request.id, refusal[0], refusal[1])
         self._ft8_task = asyncio.create_task(self._js8_play(tx, signal))
         logger.info(
             "js8_transmit",
@@ -1264,15 +1265,34 @@ class ServerCore:
         )
         return ok(request.id, duration_s=round(signal.duration_s, 2))
 
+    def _js8_automation(self, auto: object, signal: Js8Signal) -> tuple[str, str] | None:
+        """Checks a frame an automation sends and keeps its state; None: go on."""
+        if auto is not None:
+            refusal = self._js8_auto_refusal(auto, signal)
+            if refusal is not None:
+                return refusal
+            if auto == "heartbeat":
+                self._js8_last_auto_heartbeat = signal.start_utc
+            if auto == "reply":
+                self._js8_reply_open = not signal.flags & JS8_FLAG_LAST
+        if auto != "reply" and signal.flags & JS8_FLAG_FIRST:
+            self._js8_reply_open = False  # another message began
+        return None
+
     def _js8_auto_refusal(self, auto: object, signal: Js8Signal) -> tuple[str, str] | None:
         """An automation's frame (D68, AGENTS.md section 10): only its kind,
-        only with its [js8] key, a heartbeat at most every 30 minutes."""
+        only with its [js8] key, a heartbeat at most every 30 minutes; a reply
+        begins with a reply command, its further frames follow it."""
         if not isinstance(auto, str) or auto not in JS8_AUTO_KINDS:
             return INVALID_VALUE, f"'auto' must be one of {', '.join(JS8_AUTO_KINDS)}"
         js8 = self._config.js8
-        if not (js8.heartbeat if auto == "heartbeat" else js8.hb_ack):
-            key = "heartbeat" if auto == "heartbeat" else "hb_ack"
+        key = {"heartbeat": "heartbeat", "hb_ack": "hb_ack", "reply": "auto_reply"}[auto]
+        if not getattr(js8, key):
             return FORBIDDEN, f"[js8] {key} is off in the server configuration"
+        if auto == "reply" and not signal.flags & JS8_FLAG_FIRST:
+            if not self._js8_reply_open:
+                return INVALID_VALUE, "no automatic reply under way for this frame"
+            return None
         if js8_frame_kind(signal.frame, signal.flags) != auto:
             return INVALID_VALUE, f"the frame is not a {auto.replace('_', ' ')}"
         last = self._js8_last_auto_heartbeat

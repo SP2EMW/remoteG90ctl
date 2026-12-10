@@ -167,10 +167,13 @@
       <button id="js8-stop" type="button" title="Stop transmitting at once; frames not yet sent are dropped">Stop</button>
       <button id="js8-log" type="button" title="Log this QSO: the station log opens with the station in &quot;to&quot;, its locator, the reports and JS8">Log</button>
       <label id="js8-hb-auto-label"><input id="js8-hb-auto" type="checkbox" disabled> HB</label>
+      <label id="js8-auto-label"><input id="js8-auto" type="checkbox" disabled> AUTO</label>
       <span id="js8-keys"></span>
       <label title="The submode to transmit in">TX <select id="js8-tx-mode"><option>Normal</option><option>Fast</option><option>Turbo</option><option>Slow</option></select></label>
       <label title="Audio frequency of the lowest tone; while JS8 receives, a click on the waterfall sets it (as in JS8Call). The whole signal must stay within 200-2800 Hz; the tone stays while a message is sent">tone <input id="js8-tone" class="num" type="number" min="200" max="2700" step="1" value="1500" enterkeyhint="done"> Hz</label>
       <label title="Audio level of the signal sent to the radio, dBFS (the server's limiter still applies). Set it so the radio's ALC barely moves.">level <input id="js8-level" class="num" type="number" min="-40" max="0" step="1" value="-10" enterkeyhint="done"> dB</label>
+      <label title="Your answer to INFO? (empty: no answer, as in JS8Call); kept on your account">INFO <input id="js8-info" size="24" autocapitalize="characters" spellcheck="false"></label>
+      <label title="Your answer to STATUS? (empty: no answer, as in JS8Call); kept on your account">STATUS <input id="js8-status" size="24" autocapitalize="characters" spellcheck="false"></label>
       <span id="js8-txstate" role="status"></span>
       <div id="js8-preview" title="What goes on the air, as the other stations will read it"></div>
     </div>
