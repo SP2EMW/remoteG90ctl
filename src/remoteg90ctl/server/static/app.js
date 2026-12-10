@@ -4703,7 +4703,18 @@ class Js8Window {
     }
     installGroups() {
         this.fillGroups();
-        this.toInput.addEventListener("input", () => this.showGroupKeep());
+        // Callsigns and groups in capitals while typing (owner's request 2026-12-10).
+        this.toInput.addEventListener("input", () => {
+            const input = this.toInput;
+            const upper = input.value.toUpperCase();
+            if (upper !== input.value) {
+                const caret = input.selectionStart;
+                input.value = upper;
+                if (caret !== null)
+                    input.setSelectionRange(caret, caret);
+            }
+            this.showGroupKeep();
+        });
         this.groupKeep.addEventListener("click", () => {
             const group = this.toInput.value.trim().toUpperCase();
             if (this.stored.groups.includes(group))
@@ -4719,18 +4730,19 @@ class Js8Window {
         const groups = [...new Set([...JS8_FIXED_GROUPS, ...this.stored.groups, ...KNOWN_GROUPS])];
         el("js8-groups").replaceChildren(...groups.map((g) => new Option(g, g)));
     }
-    // The button shows only for a group of one's own: "add @" keeps it, "del @" drops it
-    // (labels: owner's choice 2026-12-10).
+    // The button shows only for a group of one's own: "add @NAME" keeps it,
+    // "del @NAME" drops it (labels: owner's choice 2026-12-10).
     showGroupKeep() {
         const group = this.toInput.value.trim().toUpperCase();
         const kept = this.stored.groups.includes(group);
         const show = kept || (isOwnGroup(group) && !JS8_FIXED_GROUPS.includes(group));
         this.groupKeep.hidden = !show;
-        this.groupKeep.textContent = kept ? "del @" : "add @";
+        // "add @NAME" / "del @NAME" (owner's choice 2026-12-10).
+        this.groupKeep.textContent = `${kept ? "del" : "add"} ${group}`;
         this.groupKeep.title = kept ? `Remove ${group} from your groups` : `Keep ${group} in your groups (on your account)`;
     }
-    // Macros (owner's decision 2026-12-10): each sent at once, on a click, to
-    // the station or group in "to"; nothing is sent by itself.
+    // Macros (owner's decision 2026-12-10): a click puts the text in the text
+    // field for the station or group in "to"; Send transmits it.
     installMacros() {
         for (const button of Array.from(el("js8-macros").querySelectorAll("button"))) {
             button.addEventListener("click", () => {
