@@ -294,3 +294,24 @@ test("the same frame decoded on another tone too is shown once, the strongest", 
   assert.equal(found.length, 1, JSON.stringify(found));
   assert.ok(Math.abs(found[0].freq - 682) <= 2);
 });
+
+test("a heartbeat's tone: a free place in 500-1000 Hz, as JS8Call-improved", async () => {
+  const { findFreeTone } = await import("../../src/remoteg90ctl/server/static/js8.js");
+  let seed = 5;
+  const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const now = 1_000_000;
+  // Nothing heard: a slot of 50 Hz in 500-950.
+  const f = findFreeTone(new Map(), now, random);
+  assert.ok(f >= 500 && f < 1000 && f % 50 === 0, `${f}`);
+  // All slots but 800 busy in the last 30 s: 800; busy long ago counts as free.
+  const busy = new Map();
+  for (let t = 500; t < 1000; t += 50) if (t !== 800) busy.set(t, now - 5000);
+  busy.set(800, now - 60_000);
+  // The slots are tried at random, as in JS8Call: 750 (busy) first, then 800 (free).
+  const sequence = [0.5, 0.6];
+  assert.equal(findFreeTone(busy, now, () => sequence.shift() ?? 0), 800);
+  // Everything busy: 500.
+  const full = new Map();
+  for (let t = 490; t <= 1010; t += 20) full.set(t, now - 1000);
+  assert.equal(findFreeTone(full, now, random), 500);
+});

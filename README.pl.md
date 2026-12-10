@@ -93,9 +93,11 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **CW skimmer** w U-D/L-D: do 8 sygnałów CW odczytywanych naraz w
   przeglądarce, ich znaki na wodospadzie; kliknięcie sygnału zawęża filtr
   odbioru wokół niego (200, 300 albo 500 Hz).
-- **JS8 (tylko odbiór):** własne okno stroi na częstotliwość JS8 pasma i
-  dekoduje w przeglądarce Normal, Fast, Turbo i Slow; wiadomości składane z
-  ramek i lista usłyszanych stacji. Nic nie jest nadawane.
+- **JS8:** własne okno stroi na częstotliwość JS8 pasma i dekoduje w
+  przeglądarce Normal, Fast, Turbo i Slow; wiadomości składane z ramek i lista
+  usłyszanych stacji. Wiadomości idą na Twoje kliknięcie (do stacji albo
+  grupy, polecenie, tekst, heartbeat, CQ), pakowane jak w JS8Call i nadawane
+  przez serwer po jednej ramce na okres, każda we własnej dzierżawie.
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
   przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.

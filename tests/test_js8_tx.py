@@ -106,6 +106,16 @@ def test_the_widest_submode_needs_room_for_its_tones() -> None:
     make_signal("Slow", "ABCDEFGHIJKL", 0, 2770, -10, CYCLE)
 
 
+def test_heartbeats_go_below_1000_hz() -> None:
+    # Frame type 0 (a heartbeat or CQ): its first character below 8.
+    with pytest.raises(Js8Error, match="at most 1000 Hz"):
+        make_signal("Normal", "0ABCDEFGHIJK", 3, 1500, -10, CYCLE)
+    make_signal("Normal", "0ABCDEFGHIJK", 3, 1000, -10, CYCLE)
+    make_signal("Normal", "0ABCDEFGHIJK", 3, 300, -10, CYCLE)
+    # A data frame of the faster submodes has no type: anywhere.
+    make_signal("Fast", "0ABCDEFGHIJK", 4, 1500, -10, CYCLE)
+
+
 def test_timing_late_and_ahead() -> None:
     signal = make_signal("Normal", "ABCDEFGHIJKL", 0, 1000, -10, CYCLE)
     start = CYCLE / 1000

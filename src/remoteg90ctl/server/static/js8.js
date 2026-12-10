@@ -96,6 +96,29 @@ export function addFrame(lines, frame, startMs, kept = 200) {
         line.open = false;
     return line;
 }
+// A free place for a heartbeat, as JS8Call-improved finds it (owner's
+// decision 2026-12-10): a tone in fmin..fmax (steps of `step` first, then any)
+// with nothing heard within `step` Hz in the last 30 s; fmin when none is.
+export function findFreeTone(activity, nowMs, random, fmin = 500, fmax = 1000, step = 50) {
+    const free = (f) => {
+        for (const [offset, at] of activity)
+            if (nowMs - at < 30000 && Math.abs(offset - f) < step)
+                return false;
+        return true;
+    };
+    const slots = Math.floor((fmax - fmin) / step);
+    for (let i = 0; i < slots; i++) {
+        const f = fmin + step * Math.floor(random() * slots);
+        if (free(f))
+            return f;
+    }
+    for (let i = 0; i < slots; i++) {
+        const f = fmin + Math.floor(random() * (fmax - fmin));
+        if (free(f))
+            return f;
+    }
+    return fmin;
+}
 export const RATE = 12000;
 const N = 174;
 const K = 87;
