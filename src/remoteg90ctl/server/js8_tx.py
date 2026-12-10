@@ -197,18 +197,6 @@ def message_bits(frame: str, flags: int) -> list[int]:
     return bits + [(crc >> b) & 1 for b in range(11, -1, -1)]
 
 
-def is_heartbeat(frame: str, flags: int) -> bool:
-    """A heartbeat or CQ (frame type 0) or a heartbeat's acknowledgement (a
-    directed frame with the HEARTBEAT SNR command, 29); data frames of the
-    faster submodes carry no type."""
-    if flags & FLAG_DATA:
-        return False
-    bits = message_bits(frame, flags)
-    kind = bits[0] << 2 | bits[1] << 1 | bits[2]
-    command = int("".join(str(b) for b in bits[59:64]), 2)
-    return kind == 0 or (kind == 3 and command == 29)
-
-
 # Automations the page may mark a frame as (D68): each needs its [js8] key.
 AUTO_KINDS = ("heartbeat", "hb_ack")
 # At most one automatic heartbeat in this time (D68).
@@ -288,7 +276,10 @@ def make_signal(  # noqa: PLR0913, PLR0917  (each field of the request, checked 
             "invalid_value",
             f"'tone_hz' must be {TONE_MIN_HZ:.0f}-{highest:.0f} Hz for JS8 {submode}",
         )
-    if is_heartbeat(frame, flags) and tone > HEARTBEAT_MAX_HZ:
+    # A heartbeat and its acknowledgement below 1000 Hz, as in JS8Call-improved;
+    # a CQ (the same frame type) goes at the operator's tone, as there
+    # (owner's approval 2026-12-10).
+    if frame_kind(frame, flags) in ("heartbeat", "hb_ack") and tone > HEARTBEAT_MAX_HZ:
         raise Js8Error(
             "invalid_value",
             f"a heartbeat or its acknowledgement goes at most {HEARTBEAT_MAX_HZ:.0f} Hz",
