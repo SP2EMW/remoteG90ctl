@@ -125,7 +125,7 @@ import {
   SlotCollector,
   weakestWatts,
 } from "./beacons.js";
-import { addFrame, closeStale, JS8_DIAL_HZ, type Js8Line, RATE, SUBMODES } from "./js8.js";
+import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, type Js8Line, RATE, SUBMODES } from "./js8.js";
 import { buildFrames, JscEncoder, type Js8Out } from "./js8-pack.js";
 import { Jsc, unpackFrame } from "./js8-message.js";
 import type { Js8Answer, Js8Request } from "./js8-worker.js";
@@ -4443,6 +4443,7 @@ const JS8_WATCHDOG_MS = 6 * 60 * 1000; // AGENTS.md section 10 (D68): everything
 const JS8_LEASE_AHEAD_MS = 300; // the lease is asked for this long before the period
 const JS8_SENT_GRACE_MS = 2500; // the server's confirmation may come this late
 const JS8_DUTY_S = 300; // D31: in any 600 s
+const JS8_NO_AUDIO_MS = 3000;
 
 interface Js8Heard {
   call: string;
@@ -4476,6 +4477,8 @@ class Js8Window {
   private sentWaiter: ((ok: boolean) => void) | null = null;
   private lastActivity = performance.now();
   private serverOffsets: number[] = [];
+  private activity = new Map<number, number>(); // tone (Hz) -> UTC ms it was last heard
+  private lastAudio = 0; // performance.now() of the last audio frame
   private collectors: SlotCollector[] = [];
   private worker: Worker | null = null;
   private queue: Js8Request[] = [];
@@ -4599,6 +4602,7 @@ class Js8Window {
       if (this.serverOffsets.length > 10) this.serverOffsets.shift();
     };
     audio.onPcm = (seq, samples) => {
+      this.lastAudio = performance.now();
       for (const c of collectors) c.push(seq, samples);
     };
     const previous = this.radio.onRetune;
@@ -4651,19 +4655,16 @@ class Js8Window {
     this.state.textContent = `${when} ${answer.submode}: ${decodes.length} decoded in ${(answer.ms / 1000).toFixed(1)} s`;
     for (const d of decodes) {
       addFrame(this.lines, { submode: d.submode, freq: d.freq, snr: d.snr, text: d.text, flags: d.flags }, answer.startMs);
-      for (const call of [d.from, d.to]) {
-        if (call === null || call === "" || call.startsWith("@") || call === "<....>") continue;
-        const old = this.heard.get(call);
-        // The strongest SNR heard from the station (owner's choice 2026-12-09).
-        const snr = call === d.from ? Math.max(d.snr, old?.snr ?? -99) : (old?.snr ?? d.snr);
-        this.heard.set(call, {
-          call,
-          grid: call === d.from ? (d.grid ?? old?.grid ?? null) : (old?.grid ?? null),
-          snr,
-          at: answer.startMs,
-          submode: d.submode,
-        });
-      }
+      // Where the band is busy, for a heartbeat's free tone.
+      this.activity.set(Math.round(d.freq), answer.startMs);
+      // Stations heard: the senders only (not whom they call), never this station
+      // itself (owner's report 2026-12-10).
+      const call = d.from;
+      if (call === null || call === "" || call.startsWith("@") || call === "<....>" || call.replace(/\/P$/, "") === this.mycall.replace(/\/P$/, "")) continue;
+      const old = this.heard.get(call);
+      // The strongest SNR heard from the station (owner's choice 2026-12-09); a
+      // locator once sent is kept.
+      this.heard.set(call, { call, grid: d.grid ?? old?.grid ?? null, snr: Math.max(d.snr, old?.snr ?? -99), at: answer.startMs, submode: d.submode });
     }
     this.show();
   }
@@ -4758,6 +4759,11 @@ class Js8Window {
       if (this.sending && performance.now() - this.lastActivity > JS8_WATCHDOG_MS) {
         this.halt("JS8 transmission stopped: 6 minutes without a click or key on the page");
       }
+      // No receive audio (the page paused, the connection down): say so
+      // rather than "0 decoded" (owner's report 2026-12-10).
+      if (this.running && !this.sending && performance.now() - this.lastAudio > JS8_NO_AUDIO_MS) {
+        this.state.textContent = "no receive audio (paused?): not decoding";
+      }
     }, 1000);
   }
 
@@ -4811,6 +4817,11 @@ class Js8Window {
     return Date.now() + Math.max(...this.serverOffsets);
   }
 
+  private heartbeatTone(): number {
+    if (this.stored.tone <= 1000) return this.stored.tone;
+    return findFreeTone(this.activity, this.serverNow() ?? Date.now(), Math.random);
+  }
+
   private async send(to: string, text: string): Promise<void> {
     if (this.sending) return;
     if (!this.running) {
@@ -4824,7 +4835,10 @@ class Js8Window {
       return;
     }
     const mode = this.txSubmode();
-    const tone = this.stored.tone;
+    // A heartbeat (and later its acknowledgement) goes below 1000 Hz, as in
+    // JS8Call-improved (owner's decision 2026-12-10): the operator's tone when
+    // it is there, else a free place in 500-1000 Hz.
+    const tone = to.trim() === "" && /^\s*(HB|HEARTBEAT)\s*$/i.test(text) ? this.heartbeatTone() : this.stored.tone;
     this.sending = true;
     this.stopRequested = false;
     this.lastActivity = performance.now();

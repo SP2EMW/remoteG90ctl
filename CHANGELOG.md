@@ -83,7 +83,12 @@ section 11:
   lease of its own. Before sending, the window shows the frames, the time on
   the air and the share of the duty cycle; Stop ends it at once; after 6
   minutes without a click or key nothing more is sent. Your frames show in
-  orange in the list.
+  orange in the list. A heartbeat goes below 1000 Hz, as in JS8Call-improved: on
+  your tone when it is at most 1000 Hz, else on a free place in 500–1000 Hz
+  (nothing heard there in the last 30 s); the server refuses a heartbeat or
+  its acknowledgement above 1000 Hz. The list of stations heard holds the
+  senders only, never your own call; with no receive audio (the page
+  paused) the window says it is not decoding.
 - Propagation window: the map zooms (up to 8 times) and drags (owner's
   request 2026-12-09): the mouse wheel or two fingers zoom about where they
   are, the mouse or one finger drags, a double click or the ⤢ button shows

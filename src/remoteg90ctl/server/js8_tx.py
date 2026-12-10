@@ -29,6 +29,10 @@ from remoteg90ctl.audio.source import AUDIO_SAMPLE_RATE
 
 TONE_MIN_HZ = 200.0
 TONE_MAX_HZ = 2800.0
+# Heartbeats and their acknowledgements go below 1000 Hz, as JS8Call-improved
+# sends them (owner's decision 2026-12-10): their lowest tone at most this.
+HEARTBEAT_MAX_HZ = 1000.0
+FLAG_DATA = 4
 LEVEL_MIN_DB = -40.0
 RAMP_S = 0.005  # level up at the start and down at the end: no click
 FRAME = re.compile(r"[0-9A-Za-z+-]{12}")
@@ -193,6 +197,18 @@ def message_bits(frame: str, flags: int) -> list[int]:
     return bits + [(crc >> b) & 1 for b in range(11, -1, -1)]
 
 
+def is_heartbeat(frame: str, flags: int) -> bool:
+    """A heartbeat or CQ (frame type 0) or a heartbeat's acknowledgement (a
+    directed frame with the HEARTBEAT SNR command, 29); data frames of the
+    faster submodes carry no type."""
+    if flags & FLAG_DATA:
+        return False
+    bits = message_bits(frame, flags)
+    kind = bits[0] << 2 | bits[1] << 1 | bits[2]
+    command = int("".join(str(b) for b in bits[59:64]), 2)
+    return kind == 0 or (kind == 3 and command == 29)
+
+
 def tones(frame: str, flags: int, submode: Js8Submode) -> list[int]:
     """The 79 tones: Costas, 29 of parity, Costas, 29 of the message, Costas."""
     message = np.array(message_bits(frame, flags), dtype=np.uint8)
@@ -250,6 +266,11 @@ def make_signal(  # noqa: PLR0913, PLR0917  (each field of the request, checked 
         raise Js8Error(
             "invalid_value",
             f"'tone_hz' must be {TONE_MIN_HZ:.0f}-{highest:.0f} Hz for JS8 {submode}",
+        )
+    if is_heartbeat(frame, flags) and tone > HEARTBEAT_MAX_HZ:
+        raise Js8Error(
+            "invalid_value",
+            f"a heartbeat or its acknowledgement goes at most {HEARTBEAT_MAX_HZ:.0f} Hz",
         )
     level = _number(level_db)
     if level is None or not LEVEL_MIN_DB <= level <= 0:
