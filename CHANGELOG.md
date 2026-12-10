@@ -17,6 +17,10 @@ section 11:
 
 ### Safety
 
+- JS8: only a heartbeat and its acknowledgement must lie below 1000 Hz; a
+  CQ (the same frame type) goes at the operator's tone, as in
+  JS8Call-improved (owner's approval 2026-12-10). The server refused a CQ
+  above 1000 Hz as a heartbeat. The 200-2800 Hz limit is unchanged.
 - JS8 heartbeats and heartbeat acknowledgements (decisions.md D68): the HB
   checkbox in the JS8 window sends a heartbeat every 30 minutes and answers
   heartbeats heard (one acknowledgement a station in 30 minutes), below

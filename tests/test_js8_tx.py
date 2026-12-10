@@ -110,13 +110,13 @@ def test_the_widest_submode_needs_room_for_its_tones() -> None:
 
 
 def test_heartbeats_go_below_1000_hz() -> None:
-    # Frame type 0 (a heartbeat or CQ): its first character below 8.
+    hb = "3Yfyt3q-OSPu"  # SP2EMW: @HB HEARTBEAT JO93, as the page packs it
     with pytest.raises(Js8Error, match="at most 1000 Hz"):
-        make_signal("Normal", "0ABCDEFGHIJK", 3, 1500, -10, CYCLE)
-    make_signal("Normal", "0ABCDEFGHIJK", 3, 1000, -10, CYCLE)
-    make_signal("Normal", "0ABCDEFGHIJK", 3, 300, -10, CYCLE)
+        make_signal("Normal", hb, 3, 1500, -10, CYCLE)
+    make_signal("Normal", hb, 3, 1000, -10, CYCLE)
+    make_signal("Normal", hb, 3, 300, -10, CYCLE)
     # A data frame of the faster submodes has no type: anywhere.
-    make_signal("Fast", "0ABCDEFGHIJK", 4, 1500, -10, CYCLE)
+    make_signal("Fast", hb, 4, 1500, -10, CYCLE)
 
 
 def test_timing_late_and_ahead() -> None:
@@ -280,3 +280,12 @@ async def test_status_shows_the_js8_keys(web: Any) -> None:  # noqa: F811
         "relay": "ask",
     }
     await ws.close()
+
+
+def test_a_cq_goes_at_the_operators_tone_a_heartbeat_below_1000_hz() -> None:
+    # The owner's CQ at 1321 Hz was refused as a heartbeat (2026-12-10).
+    assert make_signal("Normal", CQ, 3, 1321, -10, CYCLE).tone_hz == 1321
+    for frame in (HB, ACK):
+        with pytest.raises(Js8Error):
+            make_signal("Normal", frame, 3, 1321, -10, CYCLE)
+    assert make_signal("Normal", HB, 3, 1000, -10, CYCLE).tone_hz == 1000
