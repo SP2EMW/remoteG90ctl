@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildFrames, checksum16, isCompound, isOwnGroup, JscEncoder, KNOWN_GROUPS, packCallsign } from "../../src/remoteg90ctl/server/static/js8-pack.js";
+import { buildFrames, checksum16, isCompound, isOwnGroup, JscEncoder, KNOWN_GROUPS, normalizeText, packCallsign } from "../../src/remoteg90ctl/server/static/js8-pack.js";
 import { FLAG_DATA, FLAG_FIRST, FLAG_LAST, Jsc, unpackFrame } from "../../src/remoteg90ctl/server/static/js8-message.js";
 
 const WORDS = JSON.parse(readFileSync(new URL("../../src/remoteg90ctl/server/static/js8-words.json", import.meta.url), "utf8"));
@@ -92,4 +92,10 @@ test("a group of one's own goes as a compound callsign (JS8Call's isValidCompoun
   ]);
   const text = buildFrames({ ...me, to: "@R1EMCOR", text: "QRV" }, encoder);
   assert.match(joined(text), /^SP2EMW: @R1EMCOR\s*QRV/);
+});
+
+test("the text as JS8Call's text box keeps it: capitals, NFKD, ASCII 32-127", () => {
+  assert.equal(normalizeText("zażółć gęślą jaźń"), "ZAZOC GESLA JAZN"); // Ł has no decomposition: dropped
+  assert.equal(normalizeText("Łódź snr?"), "ODZ SNR?");
+  assert.equal(normalizeText("73 tnx\tqso ½"), "73 TNXQSO 12"); // tab dropped; ½ decomposes to 1⁄2, ⁄ dropped
 });

@@ -103,9 +103,19 @@ section 11:
   your own groups (kept on your account with "add @" and dropped with
   "del @" next to "to"; a
   group JS8Call does not number is sent as a compound callsign, as JS8Call
-  does). Macros: SNR?, GRID?, INFO?, STATUS?, HEARING?, the SNR and GRID
-  replies, ACK, RR and 73, each sent on its click to the station or group in
-  "to" (decisions.md D68).
+  does). Macros: SNR?, GRID?, INFO?, STATUS?, HEARING?, Answer (the SNR the
+  station in "to" was last heard at, "SNR -05" as JS8Call writes it), GRID,
+  ACK, RR and 73; a macro, and CQ ("CQ CQ CQ" with your grid, "to"
+  cleared), only fill the text field, and Send transmits; HB sends at once
+  (decisions.md D68).
+- JS8 window, as in JS8Call-improved: the text field is as wide as the
+  message list, turns what you type into capitals and keeps only what JS8
+  carries (Ą becomes A, Ł is dropped); under it, the text as the other
+  stations will read it. While JS8 receives, a click on the waterfall or
+  the scale sets the TX tone (marked "TX"), which cannot change while a
+  message is being sent, and the scale shows JS8Call's sub-bands (grey
+  0-4000 Hz, yellow 500-3000 Hz, green 1000-2500 Hz above the dial; the WSPR
+  range on 30 m in orange). The 200-2800 Hz limit of the server stays.
 - **JS8 transmission** in the JS8 window (decisions.md D68): a message to a
   station or a group ("to"; a click on a station heard fills it in), a
   command (SNR?, SNR -12, ACK, 73, HEARING?, MSG … with JS8Call's checksum)

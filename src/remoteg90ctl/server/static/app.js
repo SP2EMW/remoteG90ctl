@@ -23,7 +23,7 @@ import { CwSkimmer, splitCalls } from "./cw.js";
 import { makeFloating } from "./floating.js";
 import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
 import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
-import { buildFrames, isOwnGroup, JscEncoder, KNOWN_GROUPS } from "./js8-pack.js";
+import { buildFrames, isOwnGroup, JscEncoder, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
@@ -128,6 +128,14 @@ const MARK_COLOURS = {
 // Marks drawn as lines through the spectrum and the waterfall.
 const LINE_KINDS = new Set(["rtty", "sstvSync", "sstvTone"]);
 class Waterfall {
+    setJs8Bands(on) {
+        this.js8Bands = on;
+        this.scaleDrawn = "";
+        if (this.scaleOnlySpan !== null)
+            this.drawScaleOnly();
+        else if (this.history.length)
+            this.drawScale(this.history[0]);
+    }
     get radioHz() {
         return this.dialHz;
     }
@@ -218,6 +226,8 @@ class Waterfall {
         this.highDb = -40;
         this.autoLevels = true;
         this.dialHz = null;
+        // While JS8 receives: its sub-bands on the scale, as JS8Call-improved draws them.
+        this.js8Bands = false;
         // Receive passband of the current mode around the dial, from the server's
         // [iq.passband_hz] (the G90 does not report its filter over CAT).
         this.band_ = null;
@@ -328,7 +338,7 @@ class Waterfall {
     }
     scaleKey(line) {
         const { width, height } = this.scale;
-        return [line.centerHz, line.spanHz, this.zoom, this.pan, width, height, this.bandplanVersion].join("|");
+        return [line.centerHz, line.spanHz, this.zoom, this.pan, width, height, this.bandplanVersion, this.js8Bands, this.js8Bands ? this.dialHz : null].join("|");
     }
     autoLevel(line) {
         const counts = this.levelCounts;
@@ -696,6 +706,7 @@ class Waterfall {
         ctx.fillStyle = "#0b1018";
         ctx.fillRect(0, 0, width, height);
         this.drawPlan(ctx, line, width);
+        this.drawJs8Bands(ctx, line, width);
         if (this.scaleOnlySpan !== null)
             this.drawDialOnScale(ctx, line, width, height);
         const viewHz = line.spanHz / this.zoom;
@@ -714,6 +725,36 @@ class Waterfall {
                 ? `${(hz / 1000).toFixed(1)}k`
                 : (hz / 1e6).toFixed(step >= 1000 ? 3 : 4);
             ctx.fillText(label, x + 2, height - 4);
+        }
+    }
+    // JS8Call-improved's sub-bands (CPlotter.cpp, a455f08), above the dial:
+    // grey 0-4000 Hz, yellow 500-3000 Hz, green 1000-2500 Hz; on 30 m the WSPR
+    // range (10.1401 MHz, 200 Hz) in orange, not to be stepped on.
+    drawJs8Bands(ctx, line, width) {
+        const dial = this.dialHz;
+        if (!this.js8Bands || dial === null || line.centerHz === null)
+            return;
+        const y = (PLAN_STRIP_PX + 3) * devicePixelRatio;
+        const thick = 3 * devicePixelRatio;
+        const bar = (low, high, colour) => {
+            const left = Math.max(0, this.hzPixel(line, low, width));
+            const right = Math.min(width, this.hzPixel(line, high, width));
+            if (right <= left)
+                return;
+            ctx.fillStyle = colour;
+            ctx.fillRect(left, y, right - left, thick);
+        };
+        bar(dial, dial + 4000, "rgb(149, 165, 166)");
+        bar(dial + 500, dial + 3000, "rgb(241, 196, 15)");
+        bar(dial + 1000, dial + 2500, "rgb(46, 204, 113)");
+        if (dial >= 10100000 && dial <= 10150000) {
+            bar(10140100, 10140300, "rgb(230, 126, 34)");
+            const x = this.hzPixel(line, 10140200, width);
+            if (x >= 0 && x <= width) {
+                ctx.fillStyle = "rgb(230, 126, 34)";
+                ctx.font = `bold ${10 * devicePixelRatio}px sans-serif`;
+                ctx.fillText("WSPR", x - 14 * devicePixelRatio, y + thick + 11 * devicePixelRatio);
+            }
         }
     }
     // Without the spectrum: the passband and the dial marked on the scale itself.
@@ -4191,6 +4232,7 @@ class Js8Window {
         // Transmission (D68): each message on a click, one frame a period, a lease each.
         this.toInput = el("js8-to");
         this.textInput = el("js8-text");
+        this.previewBox = el("js8-preview");
         this.sendButton = el("js8-send");
         this.txModeSelect = el("js8-tx-mode");
         this.toneInput = el("js8-tone");
@@ -4292,6 +4334,22 @@ class Js8Window {
         // No mode is remembered for a band while it runs (as FT8/FT4).
         const before = radio.digitalActive;
         radio.digitalActive = () => before() || this.running;
+        // While JS8 receives, a click on the waterfall or scale sets the TX tone
+        // there instead of tuning (as the FT8/FT4 window; owner's decision
+        // 2026-12-10); not while a message is being sent (as JS8Call).
+        const click = radio.onClickHz;
+        radio.onClickHz = (hz) => {
+            const dial = radio.frequencyHz;
+            if (!this.running || dial === null)
+                return click?.(hz) ?? false;
+            if (this.sending) {
+                this.txState.textContent = "the tone stays while a message is being sent";
+                return true;
+            }
+            this.setTone(Math.max(0, Math.round(hz - dial)));
+            return true;
+        };
+        radio.retuneListeners.push(() => this.showTxMark());
     }
     get running() {
         return this.collectors.length > 0;
@@ -4343,6 +4401,8 @@ class Js8Window {
         this.connection.slowWaterfall("js8", true);
         this.tune();
         this.collect();
+        this.view.setJs8Bands(true);
+        this.showTxMark();
     }
     // One collector a submode switched on, all fed from the same audio.
     collect() {
@@ -4436,7 +4496,7 @@ class Js8Window {
             const old = this.heard.get(call);
             // The strongest SNR heard from the station (owner's choice 2026-12-09); a
             // locator once sent is kept.
-            this.heard.set(call, { call, grid: d.grid ?? old?.grid ?? null, snr: Math.max(d.snr, old?.snr ?? -99), at: answer.startMs, submode: d.submode });
+            this.heard.set(call, { call, grid: d.grid ?? old?.grid ?? null, snr: Math.max(d.snr, old?.snr ?? -99), lastSnr: d.snr, at: answer.startMs, submode: d.submode });
         }
         this.show();
     }
@@ -4511,13 +4571,10 @@ class Js8Window {
         this.txModeSelect.addEventListener("change", () => {
             this.stored.txMode = this.txModeSelect.value;
             this.keep();
+            this.showTxMark();
             this.preview();
         });
-        numberField(this.toneInput, (hz) => {
-            this.stored.tone = hz;
-            this.keep();
-            this.preview();
-        });
+        numberField(this.toneInput, (hz) => this.setTone(hz));
         numberField(this.levelInput, (db) => {
             this.stored.level = db;
             this.keep();
@@ -4532,13 +4589,22 @@ class Js8Window {
             if (this.hbBox.checked && !this.running)
                 this.txState.textContent = "HB: press Start; heartbeats go while JS8 receives";
         });
+        // As JS8Call's text box: capitals and only what JS8 carries, while typing.
+        this.textInput.addEventListener("input", () => this.normalizeInput());
         this.textInput.addEventListener("keydown", (e) => {
-            if (e.key === "Enter")
-                void this.send(this.toInput.value, this.textInput.value);
+            if (e.key !== "Enter")
+                return;
+            e.preventDefault(); // one line: Enter sends
+            void this.send(this.toInput.value, this.textInput.value);
         });
         this.sendButton.addEventListener("click", () => void this.send(this.toInput.value, this.textInput.value));
         el("js8-hb").addEventListener("click", () => void this.send("", "HB"));
-        el("js8-cq").addEventListener("click", () => void this.send("", "CQ CQ CQ"));
+        // CQ as JS8Call's CQ button: into the text field, "to" cleared; Send transmits.
+        el("js8-cq").addEventListener("click", () => {
+            this.toInput.value = "";
+            this.showGroupKeep();
+            this.fillText(`CQ CQ CQ ${this.locator.slice(0, 4).toUpperCase()}`.trim());
+        });
         el("js8-stop").addEventListener("click", () => this.halt(""));
         for (const kind of ["pointerdown", "keydown"]) {
             document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
@@ -4675,12 +4741,13 @@ class Js8Window {
                 }
                 let text = button.dataset.text ?? "";
                 if (button.dataset.reply === "snr") {
+                    // As JS8Call's SNR button: the SNR it was last heard at, "-05".
                     const heard = this.heard.get(to);
                     if (heard === undefined) {
                         this.txState.textContent = `${to} has not been heard: no SNR to send`;
                         return;
                     }
-                    text = `SNR ${signedDb(heard.snr)}`;
+                    text = `SNR ${formatJs8Snr(heard.lastSnr)}`;
                 }
                 else if (button.dataset.reply === "grid") {
                     const grid = this.locator.trim().toUpperCase();
@@ -4690,9 +4757,47 @@ class Js8Window {
                     }
                     text = `GRID ${grid}`;
                 }
-                void this.send(to, text);
+                // Only into the text field (owner's decision 2026-12-10): Send transmits.
+                this.fillText(text);
             });
         }
+    }
+    fillText(text) {
+        this.textInput.value = normalizeText(text);
+        this.textInput.focus();
+        this.textInput.setSelectionRange(this.textInput.value.length, this.textInput.value.length);
+        this.preview();
+    }
+    // Capitals and only the characters JS8 carries, the caret kept in place.
+    normalizeInput() {
+        const input = this.textInput;
+        const value = input.value.replace(/[\r\n]+/g, " ");
+        const caret = input.selectionStart;
+        const normalized = normalizeText(value);
+        if (normalized === input.value)
+            return;
+        const before = normalizeText(value.slice(0, caret)).length;
+        input.value = normalized;
+        input.setSelectionRange(before, before);
+    }
+    // The operator's tone; the server still refuses a signal outside 200-2800 Hz.
+    setTone(hz) {
+        this.stored.tone = hz;
+        this.toneInput.value = String(hz);
+        this.keep();
+        this.showTxMark();
+        this.preview();
+        const highest = 2800 - 8 * (RATE / this.txSubmode().nsps);
+        if (hz < 200 || hz > highest)
+            this.txState.textContent = `tone ${hz} Hz: the signal must stay within 200-2800 Hz (at most ${Math.floor(highest)} Hz here); nothing would be sent`;
+    }
+    // The TX tone over the waterfall while JS8 receives.
+    showTxMark() {
+        const dial = this.radio.frequencyHz;
+        if (!this.running || dial === null)
+            return;
+        const widthHz = 8 * (RATE / this.txSubmode().nsps);
+        this.view.setMarks([{ hz: dial + this.stored.tone, text: "TX", kind: "tx", widthHz }]);
     }
     wordList() {
         this.words ?? (this.words = fetch("/static/js8-words.json")
@@ -4720,10 +4825,11 @@ class Js8Window {
             this.txState.textContent = "";
             return;
         }
-        void words.then(({ encoder }) => {
+        void words.then(({ encoder, reader }) => {
             if (this.sending)
                 return;
-            const text = this.textInput.value.trim();
+            const text = normalizeText(this.textInput.value).trim();
+            this.previewBox.textContent = "";
             if (text === "") {
                 this.txState.textContent = "";
                 return;
@@ -4734,6 +4840,8 @@ class Js8Window {
                 this.txState.textContent = "cannot be sent: a callsign or text JS8 does not carry";
                 return;
             }
+            // What the other stations will read, frame by frame joined.
+            this.previewBox.textContent = `→ ${frames.map((f) => unpackFrame(f.frame, f.flags, reader).text).join("").trim()}`;
             const onAir = frames.length * 79 * (mode.nsps / RATE);
             this.txState.textContent = `${frames.length} frame${frames.length === 1 ? "" : "s"}, ${Math.round(onAir)} s on the air in ${Math.ceil((frames.length * mode.seconds) / 60)} min (${Math.round((100 * onAir) / JS8_DUTY_S)} % of the ${JS8_DUTY_S} s allowed in 10 min)`;
         });
@@ -4756,6 +4864,7 @@ class Js8Window {
             return;
         }
         const { encoder, reader } = await this.wordList();
+        text = normalizeText(text);
         const frames = this.framesOf(to, text, encoder);
         if (frames === null) {
             this.txState.textContent = "cannot be sent: a callsign or text JS8 does not carry";
@@ -4774,6 +4883,7 @@ class Js8Window {
         if (auto === undefined)
             this.lastActivity = performance.now();
         this.sendButton.classList.add("transmitting");
+        this.toneInput.disabled = true; // as JS8Call: the tone stays while a message is sent
         const period = mode.seconds * 1000;
         let lineKey = null;
         for (let i = 0; i < frames.length && !this.stopRequested; i++) {
@@ -4845,6 +4955,7 @@ class Js8Window {
     }
     finishTx(state) {
         this.sending = false;
+        this.toneInput.disabled = false;
         this.sentWaiter = null;
         this.sendButton.classList.remove("transmitting");
         this.txState.textContent = state;
@@ -4885,6 +4996,8 @@ class Js8Window {
             audio.setDigital(false);
         }
         this.connection.slowWaterfall("js8", false);
+        this.view.setJs8Bands(false);
+        this.view.setMarks([]);
         this.listening?.setBitrateOverride(null);
         this.radio.onRetune = () => this.listening?.audio.flush();
         this.collectors = [];
@@ -5659,6 +5772,11 @@ class DigitalReceiver {
     }
 }
 // A signal-to-noise ratio in whole dB with its sign: +13, -7, 0.
+// JS8Call's Varicode::formatSNR: a sign and two digits ("+05", "-12").
+function formatJs8Snr(snr) {
+    const db = Math.max(-60, Math.min(60, Math.round(snr)));
+    return `${db >= 0 ? "+" : "-"}${String(Math.abs(db)).padStart(2, "0")}`;
+}
 function signedDb(snr) {
     const db = Math.round(snr);
     return db > 0 ? `+${db}` : String(db);

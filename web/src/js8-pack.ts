@@ -367,3 +367,16 @@ export function buildFrames(message: Js8Message, jsc: JscEncoder): Js8Out[] | nu
   out[out.length - 1].flags |= FLAG_LAST;
   return out;
 }
+
+// The text as JS8Call-improved's outgoing text box keeps it
+// (TransmitTextEdit.cpp, normalizeText(text.toUpper())): capitals, compatibility
+// decomposition (NFKD), then only ASCII 32-127, so Ą becomes A and Ł, which
+// does not decompose, is dropped.
+export function normalizeText(text: string): string {
+  return Array.from(text.toUpperCase().normalize("NFKD"))
+    .filter((c) => {
+      const code = c.charCodeAt(0);
+      return code >= 32 && code <= 127;
+    })
+    .join("");
+}

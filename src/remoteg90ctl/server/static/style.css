@@ -375,6 +375,9 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #js8-table .js8-group { color: #c79bff; cursor: pointer; }
 #js8-table .js8-me { font-weight: bold; background: #ffd166; color: #000; cursor: pointer; }
 #js8-macros { display: flex; flex-wrap: wrap; gap: 0.3em; width: 100%; }
+/* As wide as the message list, as JS8Call's outgoing text box. */
+#js8-text { flex: 1 1 100%; box-sizing: border-box; width: 100%; resize: vertical; font-family: monospace; font-size: 14px; text-transform: none; }
+#js8-preview { flex: 1 1 100%; color: #8fa3bb; font-family: monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 #js8-table tr.js8-band td, #ft8-table tr.ft8-band td { color: #8fa3bb; border-top: 1px solid #3a4a60; font-size: 11px; text-align: center; }
 #js8-heard-rows tr { cursor: pointer; }
 #js8-heard-title { color: #8fa3bb; font-size: 0.85em; margin-top: 0.4em; }
