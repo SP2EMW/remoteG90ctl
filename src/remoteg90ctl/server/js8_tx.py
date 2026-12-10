@@ -32,6 +32,8 @@ TONE_MAX_HZ = 2800.0
 # Heartbeats and their acknowledgements go below 1000 Hz, as JS8Call-improved
 # sends them (owner's decision 2026-12-10): their lowest tone at most this.
 HEARTBEAT_MAX_HZ = 1000.0
+FLAG_FIRST = 1
+FLAG_LAST = 2
 FLAG_DATA = 4
 LEVEL_MIN_DB = -40.0
 RAMP_S = 0.005  # level up at the start and down at the end: no click
@@ -198,7 +200,11 @@ def message_bits(frame: str, flags: int) -> list[int]:
 
 
 # Automations the page may mark a frame as (D68): each needs its [js8] key.
-AUTO_KINDS = ("heartbeat", "hb_ack")
+AUTO_KINDS = ("heartbeat", "hb_ack", "reply")
+# The commands an automatic reply begins with (JS8Call-improved's replies to
+# SNR?, GRID?, INFO?, STATUS?, HEARING? and QUERY CALL): SNR, GRID, INFO,
+# STATUS, HEARING, YES.
+REPLY_COMMANDS = frozenset({25, 15, 17, 7, 8, 27})
 # At most one automatic heartbeat in this time (D68).
 HEARTBEAT_INTERVAL_S = 30 * 60
 
@@ -206,7 +212,8 @@ HEARTBEAT_INTERVAL_S = 30 * 60
 def frame_kind(frame: str, flags: int) -> str:
     """ "heartbeat", "cq" (both frame type 0, told apart by the grid field's
     top bit, as JS8Call's packHeartbeatMessage sets it), "hb_ack" (a directed
-    frame with the HEARTBEAT SNR command, 29) or "other"."""
+    frame with the HEARTBEAT SNR command, 29), "reply" (a directed frame with
+    one of REPLY_COMMANDS) or "other"."""
     if flags & FLAG_DATA:
         return "other"
     bits = message_bits(frame, flags)
@@ -215,7 +222,9 @@ def frame_kind(frame: str, flags: int) -> str:
         # type (3), callsign (50), then the 16-bit number: its top bit is CQ.
         return "cq" if bits[53] else "heartbeat"
     command = int("".join(str(b) for b in bits[59:64]), 2)
-    return "hb_ack" if kind == 3 and command == 29 else "other"
+    if kind == 3 and command == 29:
+        return "hb_ack"
+    return "reply" if kind == 3 and command in REPLY_COMMANDS else "other"
 
 
 def tones(frame: str, flags: int, submode: Js8Submode) -> list[int]:

@@ -17,6 +17,16 @@ section 11:
 
 ### Safety
 
+- JS8 automatic replies (decisions.md D68): queries to this station or its
+  groups (@R1EMCOR and those added; never @ALLCALL) are answered as in
+  JS8Call-improved — SNR?, GRID?, INFO?, STATUS?, HEARING?, QUERY CALL —
+  at the operator's tone. The reply is sent only with `[js8] auto_reply` on
+  (off by default), the new AUTO checkbox in the JS8 window ticked, JS8
+  reception on and the operator active in the last 6 minutes; Stop clears
+  the checkbox and it is off after every page load. Without AUTO the reply
+  only fills an empty text field. The server refuses a reply frame while the
+  key is off, a first frame that is not a reply, and a further frame when no
+  reply is under way.
 - JS8: only a heartbeat and its acknowledgement must lie below 1000 Hz; a
   CQ (the same frame type) goes at the operator's tone, as in
   JS8Call-improved (owner's approval 2026-12-10). The server refused a CQ

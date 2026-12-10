@@ -127,6 +127,7 @@ import {
 } from "./beacons.js";
 import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, type Js8Line, RATE, SUBMODES } from "./js8.js";
 import { buildFrames, isOwnGroup, JscEncoder, type Js8Out, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
+import { formatJs8Snr, parseQuery, replyText } from "./js8-reply.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import type { Js8Answer, Js8Request } from "./js8-worker.js";
 import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
@@ -4493,6 +4494,8 @@ interface Js8Stored {
   tone: number; // Hz of the lowest tone
   level: number; // dBFS
   groups: string[]; // the operator's own groups, for the "to" list
+  info: string; // the answer to INFO?
+  status: string; // the answer to STATUS?
 }
 
 // In the "to" list besides JS8Call's own groups (owner's decision 2026-12-10).
@@ -4506,6 +4509,7 @@ const JS8_NO_AUDIO_MS = 3000;
 const JS8_HB_INTERVAL_MS = 30 * 60 * 1000; // D68: an automatic heartbeat at most this often
 const JS8_ACK_AGAIN_MS = 30 * 60 * 1000; // one acknowledgement a station in this time
 const JS8_ACK_WAIT_MS = 30 * 1000; // a heartbeat not answered by then is left
+const JS8_REPLY_WAIT_MS = 60 * 1000; // an automatic reply not sent by then is left
 
 // The [js8] keys of the server's configuration (status.js8, D68).
 interface Js8Keys {
@@ -4536,7 +4540,7 @@ class Js8Window {
   private readonly run = el<HTMLButtonElement>("js8-run");
   private starting = false; // listening starting, before the radio is tuned
   private bands: { at: number; row: HTMLTableRowElement }[] = []; // lines where reception started or changed band
-  private stored: Js8Stored = { band: "20m", off: [], txMode: "Normal", tone: 1500, level: -10, groups: [] };
+  private stored: Js8Stored = { band: "20m", off: [], txMode: "Normal", tone: 1500, level: -10, groups: [], info: "", status: "" };
   // Transmission (D68): each message on a click, one frame a period, a lease each.
   private readonly toInput = el<HTMLInputElement>("js8-to");
   private readonly textInput = el<HTMLTextAreaElement>("js8-text");
@@ -4802,7 +4806,38 @@ class Js8Window {
       const rcvd = report !== null && report[1].replace(/\/P$/, "") === this.mycall.replace(/\/P$/, "") ? report[2] : null;
       this.heard.set(call, { call, grid: d.grid ?? old?.grid ?? null, snr: Math.max(d.snr, old?.snr ?? -99), lastSnr: d.snr, rcvd: rcvd ?? old?.rcvd ?? null, at: answer.startMs, submode: d.submode });
     }
+    this.answerQueries();
     this.show();
+  }
+
+  // Queries to this station or its groups (D68), each complete message once:
+  // without AUTO the answer goes into an empty text field with the asker in
+  // "to" (Send transmits it), as JS8Call without AUTO; with AUTO ticked and
+  // the server's [js8] auto_reply on it waits for its turn in automate().
+  private answerQueries(): void {
+    const groups = [...JS8_FIXED_GROUPS, ...this.stored.groups];
+    for (const line of this.lines) {
+      if (line.open || line.incomplete || line.fragment || line.key.startsWith("tx:") || this.answered.has(line.key)) continue;
+      this.answered.add(line.key);
+      const query = parseQuery(line.text, this.mycall, groups);
+      if (query === null) continue;
+      const text = replyText(query, {
+        snr: line.snr,
+        grid: this.locator,
+        info: this.stored.info,
+        status: this.stored.status,
+        heard: [...this.heard.values()],
+        now: this.serverNow() ?? Date.now(),
+      });
+      if (text === null) continue;
+      if (this.autoBox.checked && this.keys?.auto_reply === true) {
+        if (!this.replies.some((r) => r.to === query.from && r.text === text)) this.replies.push({ to: query.from, text, at: line.lastMs });
+      } else if (!this.sending && this.textInput.value.trim() === "") {
+        this.setTo(query.from);
+        this.fillText(text);
+      }
+    }
+    if (this.answered.size > 1000) this.answered = new Set([...this.answered].slice(-500));
   }
 
   private show(): void {
@@ -4905,6 +4940,20 @@ class Js8Window {
       this.acks.clear();
       if (this.hbBox.checked && !this.running) this.txState.textContent = "HB: press Start; heartbeats go while JS8 receives";
     });
+    this.autoBox.checked = false;
+    this.autoBox.addEventListener("change", () => {
+      this.replies = [];
+      if (this.autoBox.checked && !this.running) this.txState.textContent = "AUTO: press Start; replies go while JS8 receives";
+    });
+    for (const [input, key] of [[this.infoInput, "info"], [this.statusInput, "status"]] as const) {
+      input.value = this.stored[key];
+      input.addEventListener("input", () => {
+        const value = normalizeText(input.value);
+        if (value !== input.value) input.value = value;
+        this.stored[key] = value;
+        this.keep();
+      });
+    }
     // As JS8Call's text box: capitals and only what JS8 carries, while typing.
     this.textInput.addEventListener("input", () => this.normalizeInput());
     this.textInput.addEventListener("keydown", (e) => {
@@ -4955,6 +5004,14 @@ class Js8Window {
   // clears the checkbox, and a page load starts with it clear.
   private readonly hbBox = el<HTMLInputElement>("js8-hb-auto");
   private keys: Js8Keys | null = null;
+  // Automatic replies (D68, AGENTS.md section 10): only with [js8] auto_reply,
+  // the AUTO checkbox ticked and reception on; Stop clears it, and a page
+  // load starts with it clear.
+  private readonly autoBox = el<HTMLInputElement>("js8-auto");
+  private readonly infoInput = el<HTMLInputElement>("js8-info");
+  private readonly statusInput = el<HTMLInputElement>("js8-status");
+  private answered = new Set<string>(); // keys of the lines looked at for a query
+  private replies: { to: string; text: string; at: number }[] = []; // automatic replies waiting
   private lastAutoHb: number | null = null; // server UTC ms
   private acks = new Map<string, { snr: number; at: number }>(); // heartbeats to answer
   private acked = new Map<string, number>(); // call -> server UTC ms of our acknowledgement
@@ -4980,6 +5037,12 @@ class Js8Window {
     const allowed = keys !== null && (keys.heartbeat || keys.hb_ack);
     this.hbBox.disabled = !allowed;
     if (!allowed) this.hbBox.checked = false;
+    this.autoBox.disabled = keys?.auto_reply !== true;
+    if (keys?.auto_reply !== true) this.autoBox.checked = false;
+    el<HTMLElement>("js8-auto-label").title =
+      keys?.auto_reply === true
+        ? "Automatic replies to SNR?, GRID?, INFO?, STATUS?, HEARING? and QUERY CALL for you or your groups (@R1EMCOR and those added), at your tone, while JS8 receives and you are at the page; without it the reply only fills the text field. Stop clears it"
+        : "Automatic replies: off in the server configuration ([js8] auto_reply); a reply only fills the text field";
     const label = el<HTMLElement>("js8-hb-auto-label");
     label.title = allowed
       ? `Automatic heartbeats every 30 min (${keys.heartbeat ? "on" : "off"} in the server's [js8] heartbeat) and acknowledgements of heartbeats heard (${keys.hb_ack ? "on" : "off"} in [js8] hb_ack), below 1000 Hz, while JS8 receives and you are at the page; Stop clears it`
@@ -5001,15 +5064,24 @@ class Js8Window {
 
   // Once a second: the next automatic heartbeat or acknowledgement, if any.
   private automate(): void {
-    if (!this.hbBox.checked || !this.running || this.sending || this.keys === null) return;
+    if (!this.running || this.sending || this.keys === null) return;
     const now = this.serverNow();
     if (now === null) return;
     for (const [call, ack] of this.acks) if (now - ack.at > JS8_ACK_WAIT_MS) this.acks.delete(call);
+    this.replies = this.replies.filter((r) => now - r.at <= JS8_REPLY_WAIT_MS);
+    const replying = this.autoBox.checked && this.keys.auto_reply;
+    if (!this.hbBox.checked && !replying) return;
     // The operator watchdog stops the automations too (AGENTS.md section 10).
     if (performance.now() - this.lastActivity > JS8_WATCHDOG_MS) {
-      this.txState.textContent = "HB waits: 6 minutes without a click or key on the page";
+      this.txState.textContent = "HB and AUTO wait: 6 minutes without a click or key on the page";
       return;
     }
+    const reply = replying ? this.replies.shift() : undefined;
+    if (reply !== undefined) {
+      void this.send(reply.to, reply.text, "reply");
+      return;
+    }
+    if (!this.hbBox.checked) return;
     const [first] = this.acks;
     if (this.keys.hb_ack && first !== undefined) {
       const [call, ack] = first;
@@ -5209,7 +5281,7 @@ class Js8Window {
     return findFreeTone(this.activity, this.serverNow() ?? Date.now(), Math.random);
   }
 
-  private async send(to: string, text: string, auto?: "heartbeat" | "hb_ack"): Promise<void> {
+  private async send(to: string, text: string, auto?: "heartbeat" | "hb_ack" | "reply"): Promise<void> {
     if (this.sending) return;
     if (!this.running) {
       this.txState.textContent = "press Start and let it receive first";
@@ -5226,7 +5298,7 @@ class Js8Window {
     // A heartbeat and its acknowledgement go below 1000 Hz, as in
     // JS8Call-improved (owner's decision 2026-12-10): the operator's tone when
     // it is there, else a free place in 500-1000 Hz.
-    const heartbeat = auto !== undefined || (to.trim() === "" && /^\s*(HB|HEARTBEAT)\s*$/i.test(text));
+    const heartbeat = auto === "heartbeat" || auto === "hb_ack" || (to.trim() === "" && /^\s*(HB|HEARTBEAT)\s*$/i.test(text));
     const tone = heartbeat ? this.heartbeatTone() : this.stored.tone;
     this.sending = true;
     this.stopRequested = false;
@@ -5325,9 +5397,11 @@ class Js8Window {
   // Stop: reception and any transmission end; the radio goes back as it was.
   private stop(): void {
     this.halt("");
-    // Stop clears the HB checkbox (owner's decision 2026-12-10).
+    // Stop clears the HB and AUTO checkboxes (owner's decisions 2026-12-10).
     this.hbBox.checked = false;
     this.acks.clear();
+    this.autoBox.checked = false;
+    this.replies = [];
     this.run.textContent = "Start";
     this.run.classList.remove("active");
     if (this.starting) {
@@ -6108,11 +6182,6 @@ class DigitalReceiver {
 
 // A signal-to-noise ratio in whole dB with its sign: +13, -7, 0.
 // JS8Call's Varicode::formatSNR: a sign and two digits ("+05", "-12").
-function formatJs8Snr(snr: number): string {
-  const db = Math.max(-60, Math.min(60, Math.round(snr)));
-  return `${db >= 0 ? "+" : "-"}${String(Math.abs(db)).padStart(2, "0")}`;
-}
-
 function signedDb(snr: number): string {
   const db = Math.round(snr);
   return db > 0 ? `+${db}` : String(db);
