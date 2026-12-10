@@ -52,6 +52,9 @@ from remoteg90ctl.server.ft8_tx import (
 )
 from remoteg90ctl.server.guard_client import GuardClient, GuardUnavailableError
 from remoteg90ctl.server.iq_service import IqService, IqUnavailableError, SourceFactory
+from remoteg90ctl.server.js8_tx import Js8Error, Js8Signal
+from remoteg90ctl.server.js8_tx import check_timing as js8_check_timing
+from remoteg90ctl.server.js8_tx import make_signal as js8_make_signal
 from remoteg90ctl.server.logbook import Logbook, LogbookError
 from remoteg90ctl.server.mixer import OUTPUT_MAX_DB, OUTPUT_MIN_DB
 from remoteg90ctl.server.power import (
@@ -855,6 +858,8 @@ class ServerCore:
                 return await self._tx_release(session, request)
             case "ft8_transmit":
                 return self._ft8_transmit(session, request)
+            case "js8_transmit":
+                return self._js8_transmit(session, request)
             case "rtty_start":
                 return self._rtty_start(session, request)
             case "rtty_text" | "rtty_end":
@@ -1188,6 +1193,83 @@ class ServerCore:
             # without sound until the hard limit (code review 2026-11-10, 1).
             logger.error("ft8_playback_failed", extra=kv(source=tx.session.context.source))
             await self._end_tx(tx, notify_reason="ft8_playback_failed")
+
+    # JS8 transmission (D68): the page packs the message into frames and holds
+    # a lease for each period; the server encodes the frame and plays it, only
+    # within that lease, in the slot FT8/FT4 playback uses (one at a time).
+
+    def _js8_transmit(self, session: Session, request: Request) -> Message:
+        if session.context.kind != "web":
+            # Only a browser's lease opens the audio path to the radio.
+            return error(request.id, FORBIDDEN, "JS8 transmission is for the web page")
+        tx = self._owned(session, request)
+        if tx is None:
+            return error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
+        if self.tx_audio is None or self.audio is None:
+            return error(request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration")
+        if self.audio.clock.synchronized is not True:
+            # AGENTS.md section 10 (D68): no JS8 transmission without a synchronised clock.
+            return error(
+                request.id, CLOCK_NOT_SYNCHRONIZED, "the server's clock is not synchronised (NTP)"
+            )
+        if self._ft8_task is not None and not self._ft8_task.done():
+            return error(request.id, TX_BUSY, "an FT8/FT4 or JS8 signal is already playing")
+        if self._rtty_busy():
+            return error(request.id, TX_BUSY, "an RTTY transmission is being keyed")
+        if self._sstv_busy():
+            return error(request.id, TX_BUSY, "an SSTV picture is being sent")
+        fields = request.fields
+        try:
+            signal = js8_make_signal(
+                fields.get("submode"),
+                fields.get("frame"),
+                fields.get("flags"),
+                fields.get("tone_hz"),
+                fields.get("level_db", -10),
+                fields.get("start_ms"),
+            )
+            js8_check_timing(signal, self.ft8_wall_clock())
+        except Js8Error as exc:
+            return error(request.id, exc.code, str(exc))
+        self._ft8_task = asyncio.create_task(self._js8_play(tx, signal))
+        logger.info(
+            "js8_transmit",
+            extra=kv(
+                submode=signal.mode, frame=signal.frame, flags=signal.flags, tone_hz=signal.tone_hz
+            ),
+        )
+        return ok(request.id, duration_s=round(signal.duration_s, 2))
+
+    async def _js8_play(self, tx: _Transmission, signal: Js8Signal) -> None:
+        audio = self.tx_audio
+        if audio is None:
+            return
+
+        def feed(pcm: Pcm) -> bool:
+            return self._tx is tx and audio.feed_pcm(tx.session, pcm)
+
+        def alive() -> bool:
+            return self._tx is tx and audio.active
+
+        done = await play(
+            signal,
+            feed,
+            delay_s=signal.delay_s,
+            alive=alive,
+            wall_clock=self.ft8_wall_clock,
+            monotonic=self.ft8_monotonic,
+            sleep=self.ft8_sleep,
+        )
+        if self._tx is not tx:
+            return  # the lease ended meanwhile; whoever ended it told the page
+        if done:
+            if not tx.session.closed:
+                tx.session.send(
+                    event("js8_sent", lease=tx.token, start_ms=round(signal.start_utc * 1000))
+                )
+        else:
+            logger.error("js8_playback_failed", extra=kv(source=tx.session.context.source))
+            await self._end_tx(tx, notify_reason="js8_playback_failed")
 
     # RTTY transmission (D61): the page holds the lease and sends the text as
     # it is typed; the server keys it out, only within that lease.

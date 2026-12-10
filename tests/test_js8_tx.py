@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""JS8 transmission (decisions.md D68): the signal, and the server around it.
+
+The signal is checked by the page's own decoder (src/remoteg90ctl/server/
+static/js8.js) through ``node``, when it is there (it is on the CI's
+runners): a frame encoded here must come back from the decoder that reads
+real JS8 stations.
+"""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from remoteg90ctl.server.js8_tx import (
+    SUBMODES,
+    Js8Error,
+    check_timing,
+    crc12,
+    make_signal,
+    message_bits,
+    tones,
+)
+from test_ft8_tx import CYCLE, web  # noqa: F401  (web is a fixture)
+from test_web import OURS, ask
+
+STATIC = Path(__file__).parent.parent / "src" / "remoteg90ctl" / "server" / "static"
+NORMAL = {
+    "submode": "Normal",
+    "frame": "SP2EMWjo93ab",
+    "flags": 3,
+    "tone_hz": 1000,
+    "level_db": -10,
+    "start_ms": CYCLE,
+}
+
+
+# ---- The signal
+
+
+def test_the_frame_bits_and_the_crc() -> None:
+    bits = message_bits("000000000000", 0)
+    assert len(bits) == 87
+    assert bits[:75] == [0] * 75
+    data = bytes(11)
+    assert bits[75:] == [(crc12(data) >> b) & 1 for b in range(11, -1, -1)]
+    # Every character and flag changes the CRC.
+    assert message_bits("000000000001", 0)[75:] != bits[75:]
+    assert message_bits("000000000000", 4)[75:] != bits[75:]
+
+
+def test_the_tones_costas_parity_message() -> None:
+    normal = tones("HELLOWORLD12", 1, SUBMODES["Normal"])
+    fast = tones("HELLOWORLD12", 1, SUBMODES["Fast"])
+    assert len(normal) == 79
+    assert all(0 <= t <= 7 for t in normal)
+    assert normal[0:7] == normal[36:43] == normal[72:79] == [4, 2, 5, 6, 1, 3, 0]
+    assert fast[0:7] == [0, 6, 2, 3, 5, 4, 1]
+    assert fast[72:79] == [2, 5, 0, 6, 4, 1, 3]
+    bits = message_bits("HELLOWORLD12", 1)
+    assert normal[43:72] == [
+        bits[3 * s] << 2 | bits[3 * s + 1] << 1 | bits[3 * s + 2] for s in range(29)
+    ]
+    assert normal[7:36] == fast[7:36]  # the same codeword, other sync
+
+
+def test_each_submode_lasts_79_symbols() -> None:
+    for name, seconds in (("Normal", 12.64), ("Fast", 7.9), ("Turbo", 3.95), ("Slow", 25.28)):
+        signal = make_signal(name, "ABCDEFGHIJKL", 0, 1000, -10, CYCLE)
+        assert signal.duration_s == pytest.approx(seconds)
+        assert signal.duration_s < SUBMODES[name].period_s
+    pcm = make_signal("Turbo", "ABCDEFGHIJKL", 0, 1000, -6, CYCLE).pcm
+    assert np.max(np.abs(pcm)) <= 32767 * 10 ** (-6 / 20) + 1
+    assert abs(int(pcm[0])) < 300  # soft start, no click
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "words"),
+    [
+        ("submode", "Ultra", "'submode'"),
+        ("frame", "SHORT", "'frame'"),
+        ("frame", "with space 1", "'frame'"),
+        ("flags", 8, "'flags'"),
+        ("flags", True, "'flags'"),
+        ("tone_hz", 150, "200-2750 Hz"),
+        ("tone_hz", 2760, "200-2750 Hz"),
+        ("level_db", 3, "'level_db'"),
+        ("start_ms", CYCLE + 1000, "period start"),
+    ],
+)
+def test_bad_requests_are_refused(field: str, value: Any, words: str) -> None:
+    fields = {**NORMAL, field: value}
+    with pytest.raises(Js8Error, match=words):
+        make_signal(
+            *(fields[k] for k in ("submode", "frame", "flags", "tone_hz", "level_db", "start_ms"))
+        )
+
+
+def test_the_widest_submode_needs_room_for_its_tones() -> None:
+    with pytest.raises(Js8Error, match="200-2640 Hz"):
+        make_signal("Turbo", "ABCDEFGHIJKL", 0, 2700, -10, CYCLE)
+    make_signal("Slow", "ABCDEFGHIJKL", 0, 2770, -10, CYCLE)
+
+
+def test_timing_late_and_ahead() -> None:
+    signal = make_signal("Normal", "ABCDEFGHIJKL", 0, 1000, -10, CYCLE)
+    start = CYCLE / 1000
+    check_timing(signal, start)  # in time
+    check_timing(signal, start + 0.5 + 1.5)  # as late as still decoded
+    with pytest.raises(Js8Error, match="already started"):
+        check_timing(signal, start + 0.5 + 1.6)
+    with pytest.raises(Js8Error, match="too far ahead"):
+        check_timing(signal, start - 20)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node for the page's decoder")
+@pytest.mark.parametrize("name", ["Normal", "Fast", "Turbo", "Slow"])
+def test_the_pages_decoder_reads_the_frame(name: str, tmp_path: Path) -> None:
+    mode = SUBMODES[name]
+    signal = make_signal(name, "SP2EMWjo93+-", 5, 1234, -10, CYCLE)
+    # The period as the page receives it: 48 kHz, the signal from its start delay, a little noise.
+    period = np.random.default_rng(1).normal(0, 300, int(mode.period_s * 48000))
+    at = round(mode.start_delay_s * 48000)
+    period[at : at + len(signal.pcm)] += signal.pcm
+    raw = tmp_path / "period.raw"
+    np.clip(period, -32768, 32767).astype("<i2").tofile(raw)
+    script = tmp_path / "decode.mjs"
+    script.write_text(
+        f"""
+import {{ readFileSync }} from "node:fs";
+import {{ decodePeriod, SUBMODES, to12k }} from "{(STATIC / "js8.js").as_posix()}";
+const b = readFileSync("{raw.as_posix()}");
+const pcm = new Int16Array(b.buffer, b.byteOffset, b.length / 2);
+const x = Float32Array.from(pcm, (v) => v / 32768);
+const mode = SUBMODES.find((m) => m.name === "{name}");
+console.log(JSON.stringify(decodePeriod(to12k(x, 48000), mode)));
+"""
+    )
+    node = shutil.which("node")
+    assert node is not None
+    # Our own script and file, written above: no untrusted input.
+    result = subprocess.run(  # noqa: S603
+        [node, str(script)], capture_output=True, text=True, timeout=120, check=True
+    )
+    found = json.loads(result.stdout)
+    assert [(d["frame"], d["flags"]) for d in found] == [("SP2EMWjo93+-", 5)]
+    assert abs(found[0]["freq"] - 1234) <= 2
+
+
+# ---- The server around it
+
+
+async def test_the_page_sends_a_js8_frame_within_its_lease(web: Any) -> None:  # noqa: F811
+    system, client, sink, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    assert (await ask(ws, "js8_transmit", lease="nope", **NORMAL))["error"] == "unknown_lease"
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    answer = await ask(ws, "js8_transmit", lease=lease, **NORMAL)
+    assert answer["ok"], answer
+    assert answer["duration_s"] == pytest.approx(12.64)
+    # One signal at a time, FT8/FT4 or JS8.
+    assert (await ask(ws, "js8_transmit", lease=lease, **NORMAL))["error"] == "tx_busy"
+    while True:  # the event comes when the whole signal has been played
+        message = await ws.receive_json(timeout=10)
+        if message.get("event") == "js8_sent":
+            break
+    assert message["lease"] == lease
+    assert message["start_ms"] == CYCLE
+    assert len(sink.frames) == int(np.ceil(12.64 * 50))
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    assert not system.ptt_active
+    await ws.close()
+
+
+async def test_no_js8_without_a_synchronised_clock_or_too_late(web: Any) -> None:  # noqa: F811
+    _, client, sink, set_clock = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    set_clock(False)
+    assert (await ask(ws, "js8_transmit", lease=lease, **NORMAL))[
+        "error"
+    ] == "clock_not_synchronized"
+    set_clock(True)
+    late = {**NORMAL, "start_ms": CYCLE - 15000}  # the page's clock is 1 s before CYCLE
+    assert (await ask(ws, "js8_transmit", lease=lease, **late))["error"] == "too_late"
+    bad = {**NORMAL, "frame": "bad frame!!!"}
+    assert (await ask(ws, "js8_transmit", lease=lease, **bad))["error"] == "invalid_value"
+    assert sink.frames == []
+    await ws.close()
+
+
+async def test_the_cli_cannot_send_js8(web: Any) -> None:  # noqa: F811
+    system, _, sink, _ = web
+    cli = await system.client()
+    lease = (await cli.request("tx_request", dummy_load_confirmed=True))["lease"]
+    refused = await cli.request("js8_transmit", lease=lease, **NORMAL)
+    assert refused["error"] == "forbidden"
+    assert sink.frames == []
