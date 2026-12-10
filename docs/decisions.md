@@ -543,9 +543,10 @@ server decodes nothing. The window shows the messages received (time, SNR,
 tone, text, the callsigns in them) and a list of the stations heard. The
 submodes Normal (15 s), Fast (10 s), Turbo (6 s) and Slow (30 s) are decoded
 together; each can be switched off in the window, for a slower device. The
-window tunes the radio as the FT8/FT4 window does (D64 point 11), to the JS8
-frequencies of JS8Call-improved (1.8435, 3.578, 5.353, 7.078, 10.130,
-14.078, 18.104, 21.078, 24.922 and 28.078 MHz).
+window's Start tunes the radio as the FT8/FT4 window's does (D64 point 11),
+to the JS8 frequencies of JS8Call-improved (1.8435, 3.578, 5.353, 7.078,
+10.130, 14.078, 18.104, 21.078, 24.922 and 28.078 MHz); reception goes on
+with the window closed.
 
 **The decoder** is our own TypeScript port of the receive part of
 JS8Call-improved (https://github.com/JS8Call-improved/JS8Call-improved,
@@ -694,11 +695,12 @@ automatic change made so far is allowed):
     a call or a tuning (before anything is transmitted), by another decoding
     window, by a change of a radio setting after a question, by receive
     audio lost for 10 s or a closed page; the two scans never run together.
-11. The JS8 window (D67, 09.12.2026), as the FT8/FT4 window (point 3):
-    opening it sets U-D and the JS8 frequency of the band chosen in it; a
-    band change in the window moves to that band's JS8 frequency; closing
-    the window (also when another decoding window opens) brings back the
-    frequency and mode from before.
+11. The JS8 window (D67, 09.12.2026; changed 10.12.2026), as the FT8/FT4
+    window (point 3): opening or closing the window changes nothing in the
+    radio; its Start sets U-D and the JS8 frequency of the band chosen in it;
+    a band change while it receives moves to that band's JS8 frequency; its
+    Stop (also when another decoding window opens) brings back the frequency
+    and mode from before.
 
 Seek, tuning by a click on the waterfall and the SSB dialog's "This computer"
 are the operator's own actions.

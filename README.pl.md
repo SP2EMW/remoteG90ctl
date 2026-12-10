@@ -93,7 +93,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **CW skimmer** w U-D/L-D: do 8 sygnałów CW odczytywanych naraz w
   przeglądarce, ich znaki na wodospadzie; kliknięcie sygnału zawęża filtr
   odbioru wokół niego (200, 300 albo 500 Hz).
-- **JS8:** własne okno stroi na częstotliwość JS8 pasma i dekoduje w
+- **JS8:** własne okno (Start/Stop, jak FT8) stroi na częstotliwość JS8 pasma i dekoduje w
   przeglądarce Normal, Fast, Turbo i Slow; wiadomości składane z ramek i lista
   usłyszanych stacji. Wiadomości idą na Twoje kliknięcie (do stacji albo
   grupy, polecenie, tekst, heartbeat, CQ), pakowane jak w JS8Call i nadawane

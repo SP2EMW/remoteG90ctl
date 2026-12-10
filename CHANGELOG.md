@@ -26,6 +26,13 @@ section 11:
 
 ### Changed
 
+- The JS8 window works as the FT8/FT4 window (decisions.md D64 point 11,
+  D67): opening or closing it changes nothing in the radio; its Start tunes
+  to the band's JS8 frequency in U-D and Stop brings back the frequency and
+  mode from before; reception goes on with the window closed, and Pause waits
+  for its Stop.
+- The FT8/FT4 and JS8 lists show a line with the band, the dial frequency and
+  the time where reception starts or moves to another band.
 - While FT8/FT4 or JS8 decodes, the waterfall runs at 1 line/s (owner's
   request 2026-12-09): less data and less work for the browser. The speed
   list is locked meanwhile, and your own choice comes back when decoding

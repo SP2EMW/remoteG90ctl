@@ -4408,6 +4408,18 @@ interface DecodeAnswer {
   error?: string;
 }
 
+// A line across a decode list where reception starts or moves to another band
+// (owner's decision 2026-12-10), e.g. "— 80m 3.5780 MHz · 21:15 UTC —".
+function bandSeparator(className: string, columns: number, label: string, hz: number): HTMLTableRowElement {
+  const tr = document.createElement("tr");
+  tr.className = className;
+  const td = document.createElement("td");
+  td.colSpan = columns;
+  td.textContent = `— ${label} ${(hz / 1e6).toFixed(4)} MHz · ${new Date().toISOString().slice(11, 16)} UTC —`;
+  tr.append(td);
+  return tr;
+}
+
 // One of the FT8/FT4, RTTY and CW windows at a time (owner's request
 // 2026-11-24): opening one closes the others, with their reception and any
 // transmission of theirs.
@@ -4420,13 +4432,14 @@ function openingModeWindow(name: string): boolean {
   return true;
 }
 
-// JS8 reception (decisions.md D67; D64 point 11): its own window. Opening it
-// tunes the radio to the band's JS8 frequency in U-D, as the FT8/FT4 window;
-// every whole period of each submode chosen is decoded in a Web Worker
-// (js8-worker.ts), on the audio before any processing (as FT8, D52); closing
-// it puts the radio back as it was. Messages are joined frame by frame; the
-// stations heard are listed. Reception only: nothing here transmits, and
-// nothing goes to the station log.
+// JS8 reception (decisions.md D67; D64 point 11): its own window, as the
+// FT8/FT4 window: opening or closing it changes nothing in the radio; its
+// Start tunes the radio to the band's JS8 frequency in U-D, and every whole
+// period of each submode chosen is decoded in a Web Worker (js8-worker.ts), on
+// the audio before any processing (as FT8, D52); its Stop puts the radio back
+// as it was. Messages are joined frame by frame; the stations heard are
+// listed. Transmission (D68) is in the same window; nothing goes to the
+// station log.
 const JS8_KEY = "remoteg90ctl.js8";
 const JS8_SUBMODE_LETTER: Record<string, string> = { Normal: "A", Fast: "B", Turbo: "C", Slow: "E" };
 const JS8_QUEUE_MAX = 6; // periods waiting for the decoder; older ones are dropped
@@ -4460,6 +4473,9 @@ class Js8Window {
   private readonly state = el<HTMLElement>("js8-state");
   private readonly rows = el<HTMLElement>("js8-rows");
   private readonly heardRows = el<HTMLElement>("js8-heard-rows");
+  private readonly run = el<HTMLButtonElement>("js8-run");
+  private starting = false; // listening starting, before the radio is tuned
+  private bands: { at: number; row: HTMLTableRowElement }[] = []; // lines where reception started or changed band
   private stored: Js8Stored = { band: "20m", off: [], txMode: "Normal", tone: 1500, level: -10 };
   // Transmission (D68): each message on a click, one frame a period, a lease each.
   private readonly toInput = el<HTMLInputElement>("js8-to");
@@ -4525,23 +4541,33 @@ class Js8Window {
       this.stored.band = this.bandSelect.value;
       this.keep();
       if (this.running) {
+        this.halt(""); // a message under way belongs to the band it began on
         this.collect(); // a period with two frequencies decodes neither well
         this.tune();
       }
     });
     this.installTx();
-    modeWindows.set("js8", () => this.close());
+    // As the FT8/FT4 window: another decoding window stops reception here;
+    // opening and closing the window only shows and hides it.
+    modeWindows.set("js8", () => {
+      if (this.receiving) this.stop();
+      this.hide();
+    });
     el<HTMLButtonElement>("js8-open").addEventListener("click", () => {
       if (!this.box.hidden) {
-        this.close();
+        this.hide();
         return;
       }
       if (!openingModeWindow("js8")) return;
       this.box.hidden = false;
       el<HTMLButtonElement>("js8-open").classList.add("active");
-      void this.start();
     });
-    el<HTMLButtonElement>("js8-close").addEventListener("click", () => this.close());
+    el<HTMLButtonElement>("js8-close").addEventListener("click", () => this.hide());
+    this.run.addEventListener("click", () => {
+      if (this.receiving) this.stop();
+      else void this.start();
+    });
+    if (listening === null) this.run.disabled = true;
     // No mode is remembered for a band while it runs (as FT8/FT4).
     const before = radio.digitalActive;
     radio.digitalActive = () => before() || this.running;
@@ -4549,6 +4575,11 @@ class Js8Window {
 
   get running(): boolean {
     return this.collectors.length > 0;
+  }
+
+  // Reception started (the radio tuned) or starting.
+  get receiving(): boolean {
+    return this.starting || this.before !== null;
   }
 
   private keep(): void {
@@ -4560,21 +4591,37 @@ class Js8Window {
     this.connection.send("set_mode", { mode: "U-D" });
     this.connection.send("set_frequency", { hz: dial });
     this.view.showRange(dial, dial + 3200, dial);
+    this.bands.push({ at: Date.now(), row: bandSeparator("js8-band", 5, this.stored.band, dial) });
+    if (this.bands.length > 50) this.bands.shift();
+    this.show();
   }
 
+  private hide(): void {
+    this.box.hidden = true;
+    el<HTMLButtonElement>("js8-open").classList.remove("active");
+  }
+
+  // Set by the page: called before reception starts (it ends a pause).
+  beforeStart: () => Promise<void> = async () => {};
+
   private async start(): Promise<void> {
-    if (this.listening === null) {
-      this.state.textContent = "receive audio does not work in this browser";
+    if (this.listening === null || this.starting) return;
+    this.starting = true;
+    this.run.textContent = "Stop";
+    this.run.classList.add("active");
+    await this.beforeStart();
+    this.listening.setBitrateOverride(FT8_BITRATE);
+    const listening = await this.listening.ensureListening();
+    if (!this.starting) return; // stopped meanwhile
+    this.starting = false;
+    if (!listening) {
+      this.listening.setBitrateOverride(null);
+      this.state.textContent = "listening could not start";
+      this.run.textContent = "Start";
+      this.run.classList.remove("active");
       return;
     }
     this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode };
-    this.listening.setBitrateOverride(FT8_BITRATE);
-    if (!(await this.listening.ensureListening())) {
-      this.listening.setBitrateOverride(null);
-      this.state.textContent = "listening could not start";
-      return;
-    }
-    if (this.box.hidden) return; // closed meanwhile
     void this.wordList().then(() => this.preview()); // for transmitting
     this.listening.audio.setDigital(true);
     this.connection.slowWaterfall("js8", true);
@@ -4675,26 +4722,33 @@ class Js8Window {
       td.textContent = text;
       return td;
     };
-    this.rows.replaceChildren(
-      ...[...this.lines].reverse().map((line) => {
-        const tr = document.createElement("tr");
-        tr.className = line.key.startsWith("tx:") ? "js8-sent" : line.open ? "js8-open" : line.incomplete ? "js8-incomplete" : "";
-        tr.title = [
-          line.fragment ? "Its first frame was not decoded" : "",
-          line.open ? "More frames of this message may come" : line.incomplete ? "Incomplete: its last frame was not decoded" : "",
-        ]
-          .filter((t) => t !== "")
-          .join("; ");
-        tr.append(
-          cell(new Date(line.startMs).toISOString().slice(11, 19)),
-          cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"),
-          cell(signedDb(line.snr)),
-          cell(String(line.freq)),
-          cell(line.text.trim() + (line.incomplete ? " …" : "")),
-        );
-        return tr;
-      }),
+    // Newest first, with a line where reception started or changed band.
+    const messages = [...this.lines].reverse().map((line) => ({ at: line.startMs, row: this.lineRow(line, cell) }));
+    const rows = [...messages, ...this.bands].sort((a, b) => b.at - a.at).map((r) => r.row);
+    this.rows.replaceChildren(...rows);
+    this.showHeard(cell);
+  }
+
+  private lineRow(line: Js8Line, cell: (text: string) => HTMLTableCellElement): HTMLTableRowElement {
+    const tr = document.createElement("tr");
+    tr.className = line.key.startsWith("tx:") ? "js8-sent" : line.open ? "js8-open" : line.incomplete ? "js8-incomplete" : "";
+    tr.title = [
+      line.fragment ? "Its first frame was not decoded" : "",
+      line.open ? "More frames of this message may come" : line.incomplete ? "Incomplete: its last frame was not decoded" : "",
+    ]
+      .filter((t) => t !== "")
+      .join("; ");
+    tr.append(
+      cell(new Date(line.startMs).toISOString().slice(11, 19)),
+      cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"),
+      cell(signedDb(line.snr)),
+      cell(String(line.freq)),
+      cell(line.text.trim() + (line.incomplete ? " …" : "")),
     );
+    return tr;
+  }
+
+  private showHeard(cell: (text: string) => HTMLTableCellElement): void {
     const heard = [...this.heard.values()].sort((a, b) => b.at - a.at);
     this.heardRows.replaceChildren(
       ...heard.map((h) => {
@@ -4825,7 +4879,7 @@ class Js8Window {
   private async send(to: string, text: string): Promise<void> {
     if (this.sending) return;
     if (!this.running) {
-      this.txState.textContent = "open the window and let it receive first";
+      this.txState.textContent = "press Start and let it receive first";
       return;
     }
     const { encoder, reader } = await this.wordList();
@@ -4928,11 +4982,17 @@ class Js8Window {
     if (why !== "") errorBox.show(why);
   }
 
-  private close(): void {
+  // Stop: reception and any transmission end; the radio goes back as it was.
+  private stop(): void {
     this.halt("");
-    this.box.hidden = true;
-    el<HTMLButtonElement>("js8-open").classList.remove("active");
-    if (!this.running && this.before === null) return;
+    this.run.textContent = "Start";
+    this.run.classList.remove("active");
+    if (this.starting) {
+      this.starting = false;
+      this.listening?.setBitrateOverride(null);
+      return;
+    }
+    if (this.before === null) return;
     const audio = this.listening?.audio;
     if (audio !== undefined) {
       audio.onPcm = null;
@@ -5096,6 +5156,7 @@ class DigitalReceiver {
     // The waterfall zooms to the mode's signals once the radio is on the dial.
     const [low, high] = viewRange(this.stored.mode, dial);
     this.view.showRange(low, high, dial);
+    this.rows.insertBefore(bandSeparator("ft8-band", 6, `${this.stored.band} ${this.stored.mode}`, dial), this.rows.firstChild);
   }
 
   get receiving(): boolean {
@@ -5750,7 +5811,7 @@ async function main(): Promise<void> {
   const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
   const cw = new CwWindow(radio, view, listening, digital, rtty);
   const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
-  new Js8Window(connection, radio, view, listening, account.callsign.toUpperCase(), account.locator);
+  const js8 = new Js8Window(connection, radio, view, listening, account.callsign.toUpperCase(), account.locator);
   const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
   const scan = new Ft8BandScan(radio, listening);
   // Every change of a radio setting from the page passes the band scan first:
@@ -5765,7 +5826,7 @@ async function main(): Promise<void> {
   new PropagationWindow(cluster, account.locator, scan, beacons);
   installResizeHandle();
   installColumnHandles();
-  const paused = installPause(connection, listening, digital);
+  const paused = installPause(connection, listening, digital, js8);
   installTxOutput(connection);
   installTuneWarnings(connection);
   // Seek looks at the waterfall's lines: none fresh while paused (old ones would
@@ -9250,12 +9311,13 @@ function installTxOutput(connection: Connection): void {
 
 // Pause (owner's request 2026-11-14): the header button stops listening and
 // the waterfall, so no audio or spectrum crosses the link, and starts them
-// again. Not while FT8/FT4 reception runs (it needs the audio); starting it
-// ends a pause. Transmitting and the radio are not touched.
+// again. Not while FT8/FT4 or JS8 reception runs (it needs the audio);
+// starting it ends a pause. Transmitting and the radio are not touched.
 function installPause(
   connection: Connection,
   listening: AudioControl | null,
   digital: DigitalReceiver,
+  js8: Js8Window,
 ): () => boolean {
   const button = el<HTMLButtonElement>("pause");
   let paused = false;
@@ -9280,12 +9342,17 @@ function installPause(
       errorBox.show("Pause: stop the FT8/FT4 reception first (it needs the audio)");
       return;
     }
+    if (js8.receiving) {
+      errorBox.show("Pause: stop the JS8 reception first (it needs the audio)");
+      return;
+    }
     wasListening = listening?.pause() ?? false;
     paused = true;
     show();
   });
   // The reception subscribes the audio itself, at its own bitrate.
   digital.beforeStart = () => goOn(false);
+  js8.beforeStart = () => goOn(false);
   return () => paused;
 }
 

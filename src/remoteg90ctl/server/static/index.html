@@ -131,9 +131,10 @@
     </div>
   </aside>
   <aside id="js8" hidden aria-label="JS8 reception">
-    <div id="js8-title"><span>JS8</span> <button id="js8-close" type="button" title="Close (reception stops; the radio goes back to the frequency and mode from before)" aria-label="Close">×</button></div>
+    <div id="js8-title"><span>JS8</span> <button id="js8-close" type="button" title="Close (reception goes on)" aria-label="Close">×</button></div>
     <div id="js8-controls">
-      <select id="js8-band" title="Band and dial frequency (MHz, U-D): the JS8 frequencies of JS8Call. Opening the window tunes the radio there in U-D; closing it puts the radio back as it was"></select>
+      <select id="js8-band" title="Band and dial frequency (MHz, U-D): the JS8 frequencies of JS8Call"></select>
+      <button id="js8-run" type="button" title="Tunes the radio to the band's JS8 frequency in U-D, listens at Opus 48 kbit/s and decodes every whole period in this browser; Stop brings back the frequency, mode and quality">Start</button>
       <span id="js8-submodes" title="The submodes decoded; each can be switched off, for a slower device"></span>
       <span id="js8-state" role="status"></span>
     </div>
