@@ -509,8 +509,13 @@ operator's own callsign bold on yellow; a click on any of them puts it in
 "to". The "to" list has JS8Call's groups, @R1EMCOR and the groups the
 operator keeps on their account; a group JS8Call has no number for goes out
 as a compound callsign, as in JS8Call. Macros (SNR?, GRID?, INFO?, STATUS?,
-HEARING?, the SNR and GRID replies, ACK, RR, 73) are sent at once to the
-station or group in "to", each on its click only.
+HEARING?, Answer with the SNR, the GRID reply, ACK, RR, 73) and CQ only put
+their text in the text field; Send transmits it. HB alone sends at once,
+always to @HB, below 1000 Hz. As in JS8Call-improved (owner's decisions
+2026-12-10): the text field turns the text into capitals and keeps only the
+characters JS8 carries (NFKD, ASCII 32-127), and while JS8 receives a click
+on the waterfall sets the TX tone, which stays while a message is sent; the
+scale shows JS8Call's sub-bands. The server's 200-2800 Hz limit stays.
 
 **Leases:** each period is a separate lease, so a message of several frames
 is several leases; before sending, the page shows how long it lasts and how

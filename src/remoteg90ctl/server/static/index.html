@@ -148,29 +148,30 @@
       <label title="The station or group the message is for (a click on a station or group puts it here; the list has JS8Call's groups and yours); empty: a heartbeat, a CQ or a message to all">to <input id="js8-to" size="10" list="js8-groups" autocapitalize="characters" spellcheck="false" placeholder="DL1ABC, @ALLCALL"></label>
       <datalist id="js8-groups"></datalist>
       <button id="js8-group-keep" type="button" hidden>add @</button>
-      <input id="js8-text" size="28" autocapitalize="characters" spellcheck="false" placeholder="SNR?  ·  73  ·  HELLO …" title="What to send: a command (SNR?, SNR -12, ACK, 73, HEARING?, GRID?, INFO?, MSG …) or free text">
-      <button id="js8-send" type="button" title="Send the message on the next periods (one frame each)">Send</button>
-      <button id="js8-hb" type="button" title="Send a heartbeat with your grid">HB</button>
-      <button id="js8-cq" type="button" title="Call CQ with your grid">CQ</button>
-      <button id="js8-stop" type="button" title="Stop transmitting at once; frames not yet sent are dropped">Stop</button>
-      <label id="js8-hb-auto-label"><input id="js8-hb-auto" type="checkbox" disabled> HB</label>
-      <span id="js8-keys"></span>
-      <label title="The submode to transmit in">TX <select id="js8-tx-mode"><option>Normal</option><option>Fast</option><option>Turbo</option><option>Slow</option></select></label>
-      <label title="Audio frequency of the lowest tone; the whole signal must stay within 200-2800 Hz">tone <input id="js8-tone" class="num" type="number" min="200" max="2700" step="1" value="1500" enterkeyhint="done"> Hz</label>
-      <label title="Audio level of the signal sent to the radio, dBFS (the server's limiter still applies). Set it so the radio's ALC barely moves.">level <input id="js8-level" class="num" type="number" min="-40" max="0" step="1" value="-10" enterkeyhint="done"> dB</label>
-      <span id="js8-txstate" role="status"></span>
-      <div id="js8-macros" title="Sent at once to the station or group in &quot;to&quot;, on your click only">
+      <div id="js8-macros" title="A click puts the message in the text field for the station or group in &quot;to&quot;; Send transmits it">
         <button type="button" data-text="SNR?">SNR?</button>
         <button type="button" data-text="GRID?">GRID?</button>
         <button type="button" data-text="INFO?">INFO?</button>
         <button type="button" data-text="STATUS?">STATUS?</button>
         <button type="button" data-text="HEARING?">HEARING?</button>
-        <button type="button" data-reply="snr" title="Report the signal heard from the station in &quot;to&quot; (its strongest)">SNR</button>
-        <button type="button" data-reply="grid" title="Send your locator">GRID</button>
+        <button type="button" data-reply="snr" title="A report for the station in &quot;to&quot;: the SNR it was last heard at (JS8Call's SNR button)">Answer</button>
+        <button type="button" data-reply="grid" title="Your locator">GRID</button>
         <button type="button" data-text="ACK">ACK</button>
         <button type="button" data-text="RR">RR</button>
         <button type="button" data-text="73">73</button>
       </div>
+      <textarea id="js8-text" rows="2" autocapitalize="characters" spellcheck="false" placeholder="TYPE OUTGOING MSG HERE" title="What to send: a command (SNR?, SNR -12, ACK, 73, HEARING?, GRID?, INFO?, MSG …) or free text. As in JS8Call: capitals, and only the characters JS8 carries (Ą becomes A, Ł is dropped). Enter sends."></textarea>
+      <button id="js8-send" type="button" title="Send the message on the next periods (one frame each)">Send</button>
+      <button id="js8-hb" type="button" title="Send a heartbeat with your grid to @HB at once, below 1000 Hz">HB</button>
+      <button id="js8-cq" type="button" title="Put a CQ with your grid in the text field (and clear &quot;to&quot;); Send transmits it">CQ</button>
+      <button id="js8-stop" type="button" title="Stop transmitting at once; frames not yet sent are dropped">Stop</button>
+      <label id="js8-hb-auto-label"><input id="js8-hb-auto" type="checkbox" disabled> HB</label>
+      <span id="js8-keys"></span>
+      <label title="The submode to transmit in">TX <select id="js8-tx-mode"><option>Normal</option><option>Fast</option><option>Turbo</option><option>Slow</option></select></label>
+      <label title="Audio frequency of the lowest tone; while JS8 receives, a click on the waterfall sets it (as in JS8Call). The whole signal must stay within 200-2800 Hz; the tone stays while a message is sent">tone <input id="js8-tone" class="num" type="number" min="200" max="2700" step="1" value="1500" enterkeyhint="done"> Hz</label>
+      <label title="Audio level of the signal sent to the radio, dBFS (the server's limiter still applies). Set it so the radio's ALC barely moves.">level <input id="js8-level" class="num" type="number" min="-40" max="0" step="1" value="-10" enterkeyhint="done"> dB</label>
+      <span id="js8-txstate" role="status"></span>
+      <div id="js8-preview" title="What goes on the air, as the other stations will read it"></div>
     </div>
     <div id="js8-heard-title">Stations heard</div>
     <div id="js8-heard-wrap"><table id="js8-heard"><tbody id="js8-heard-rows"></tbody></table></div>
