@@ -40,6 +40,7 @@ from remoteg90ctl.server.accounts import AccountsError, AccountStore
 from remoteg90ctl.server.alc import level_to_display
 from remoteg90ctl.server.audio_service import FRAME_TX_AUDIO, AudioService
 from remoteg90ctl.server.audio_service import HEADER as TX_HEADER
+from remoteg90ctl.server.callsign import looks_like_callsign
 from remoteg90ctl.server.cat import Cat, CatError
 from remoteg90ctl.server.cluster import CLUSTER_REQUESTS, ClusterHub, check_target
 from remoteg90ctl.server.ft8_tx import (
@@ -59,6 +60,7 @@ from remoteg90ctl.server.js8_tx import HEARTBEAT_INTERVAL_S as JS8_HEARTBEAT_INT
 from remoteg90ctl.server.js8_tx import SUBMODES as JS8_SUBMODES
 from remoteg90ctl.server.js8_tx import Js8Error, Js8Signal
 from remoteg90ctl.server.js8_tx import check_timing as js8_check_timing
+from remoteg90ctl.server.js8_tx import directed_to as js8_directed_to
 from remoteg90ctl.server.js8_tx import frame_kind as js8_frame_kind
 from remoteg90ctl.server.js8_tx import make_signal as js8_make_signal
 from remoteg90ctl.server.logbook import Logbook, LogbookError
@@ -1317,6 +1319,12 @@ class ServerCore:
             return None
         if js8_frame_kind(signal.frame, signal.flags) != auto:
             return INVALID_VALUE, f"the frame is not a {auto.replace('_', ' ')}"
+        if auto in ("hb_ack", "reply"):
+            # Automations answer only what looks like a callsign, never a
+            # decoding error (owner's decision 2026-12-11).
+            to = js8_directed_to(signal.frame, signal.flags)
+            if to is None or not looks_like_callsign(to):
+                return INVALID_VALUE, f"{to or 'the addressee'} does not look like a callsign"
         last = self._js8_last_auto_heartbeat
         if (
             auto == "heartbeat"

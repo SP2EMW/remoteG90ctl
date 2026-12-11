@@ -17,6 +17,11 @@ section 11:
 
 ### Safety
 
+- JS8 automations answer only what looks like a callsign (owner's decision
+  2026-12-11): heartbeat acknowledgements and automatic replies go to calls
+  such as SP2EMW, HF100PZK or DR2026XMAS, never to a decoding error such as
+  5MURAVO5F; the server refuses an automatic frame whose addressee does not
+  look like one. By hand anything may still be sent.
 - JS8: a heartbeat sent on the operator's click starts the 30 minutes of
   the automatic heartbeat again, on the page and on the server; no automatic
   heartbeat follows right after a manual one (owner's decision 2026-12-11).
@@ -66,6 +71,10 @@ section 11:
 
 ### Changed
 
+- One test of what a callsign looks like for CW, RTTY and JS8 (owner's
+  decision 2026-12-11): special event calls with several digits (HF100PZK,
+  DR2026XMAS) and prefixes such as 3DA0 are highlighted everywhere, and
+  decoding errors no longer are.
 - JS8 (code review 2026-12-11): the JS8 button reads "JS8 HB", "JS8 AUTO"
   or "JS8 HB AUTO" on orange while those automations are ticked, also with
   the window closed; the report given to us that Log takes is forgotten when

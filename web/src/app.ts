@@ -128,6 +128,7 @@ import {
 import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, type Js8Line, RATE, SUBMODES } from "./js8.js";
 import { buildFrames, isOwnGroup, JscEncoder, type Js8Out, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
 import { formatJs8Snr, parseQuery, replyText } from "./js8-reply.js";
+import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import type { Js8Answer, Js8Request } from "./js8-worker.js";
 import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
@@ -4866,7 +4867,9 @@ class Js8Window {
         now: this.serverNow() ?? Date.now(),
       });
       if (text === null) continue;
-      if (this.autoBox.checked && this.keys?.auto_reply === true) {
+      // Sent by itself only to what looks like a callsign (owner's decision
+      // 2026-12-11); otherwise into the text field, for the operator to judge.
+      if (this.autoBox.checked && this.keys?.auto_reply === true && isCallsign(query.from)) {
         if (!this.replies.some((r) => r.to === query.from && r.text === text)) this.replies.push({ to: query.from, text, at: line.lastMs });
       } else if (!this.sending && this.textInput.value.trim() === "") {
         this.setTo(query.from);
@@ -5102,6 +5105,8 @@ class Js8Window {
   // A heartbeat heard: answered once if the automation is on (not a CQ).
   private heardHeartbeat(call: string, snr: number, at: number): void {
     if (!this.hbBox.checked || this.keys?.hb_ack !== true) return;
+    // Not to a decoding error such as 5MURAVO5F (owner's decision 2026-12-11).
+    if (!isCallsign(call)) return;
     const last = this.acked.get(call);
     if (last !== undefined && at - last < JS8_ACK_AGAIN_MS) return;
     this.acks.set(call, { snr, at });

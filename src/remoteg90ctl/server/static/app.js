@@ -25,6 +25,7 @@ import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beacon
 import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
 import { buildFrames, isOwnGroup, JscEncoder, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
 import { formatJs8Snr, parseQuery, replyText } from "./js8-reply.js";
+import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
@@ -4583,7 +4584,9 @@ class Js8Window {
             });
             if (text === null)
                 continue;
-            if (this.autoBox.checked && this.keys?.auto_reply === true) {
+            // Sent by itself only to what looks like a callsign (owner's decision
+            // 2026-12-11); otherwise into the text field, for the operator to judge.
+            if (this.autoBox.checked && this.keys?.auto_reply === true && isCallsign(query.from)) {
                 if (!this.replies.some((r) => r.to === query.from && r.text === text))
                     this.replies.push({ to: query.from, text, at: line.lastMs });
             }
@@ -4794,6 +4797,9 @@ class Js8Window {
     // A heartbeat heard: answered once if the automation is on (not a CQ).
     heardHeartbeat(call, snr, at) {
         if (!this.hbBox.checked || this.keys?.hb_ack !== true)
+            return;
+        // Not to a decoding error such as 5MURAVO5F (owner's decision 2026-12-11).
+        if (!isCallsign(call))
             return;
         const last = this.acked.get(call);
         if (last !== undefined && at - last < JS8_ACK_AGAIN_MS)
