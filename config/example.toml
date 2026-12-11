@@ -142,12 +142,14 @@ listen = ["127.0.0.1:8078"]
 # every 30 minutes) and heartbeat acknowledgements go out only while the HB
 # checkbox in the JS8 window is ticked and JS8 reception is on; automatic
 # replies (SNR?, GRID?, INFO?, STATUS?, HEARING?, QUERY CALL) only while its
-# AUTO checkbox is.
+# AUTO checkbox is. The mailbox: keeping MSG TO: for other stations (with
+# AUTO ticked) and "MSG ID n" in heartbeat acknowledgements; a kept message
+# is handed out on the operator's Deliver, by itself only with relay "auto".
 # heartbeat = false
 # hb_ack = false
 # auto_reply = false
-# mailbox = false      # not built yet
-# relay = "ask"        # "ask" or "auto" (not built yet)
+# mailbox = false
+# relay = "ask"        # "ask" or "auto" (relay itself not built yet)
 
 [logging]
 level = "INFO"

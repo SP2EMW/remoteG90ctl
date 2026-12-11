@@ -16,6 +16,7 @@ from remoteg90ctl.logging_setup import kv, setup_logging
 from remoteg90ctl.server import logbuffer
 from remoteg90ctl.server.accounts import AccountStore
 from remoteg90ctl.server.core import ServerCore
+from remoteg90ctl.server.js8_mailbox import Mailbox
 from remoteg90ctl.server.logbook import Logbook
 from remoteg90ctl.server.unix_transport import UnixSocketTransport
 from remoteg90ctl.server.web import WebTransport
@@ -47,6 +48,15 @@ def open_logbook(state_dir: Path) -> Logbook | None:
         return None
 
 
+def open_mailbox(state_dir: Path) -> Mailbox | None:
+    """The JS8 mailbox; if it cannot be opened the server runs without it."""
+    try:
+        return Mailbox(state_dir)
+    except (OSError, sqlite3.Error) as exc:
+        logger.error("js8_mailbox_unavailable", extra=kv(path=state_dir, error=exc))
+        return None
+
+
 async def run_server(config: Config, stop: asyncio.Event, core: ServerCore | None = None) -> bool:
     """Serve until ``stop`` is set or a restart is asked for, then release any
     transmission and exit. True: a restart was asked for (server_restart)."""
@@ -62,6 +72,7 @@ async def run_server(config: Config, stop: asyncio.Event, core: ServerCore | Non
             accounts=AccountStore(config.server.state_dir),
             require_tailnet_identity=config.server.require_tailnet_identity,
             logbook=open_logbook(config.server.state_dir),
+            js8_mailbox=open_mailbox(config.server.state_dir),
         )
         if config.server.listen
         else None

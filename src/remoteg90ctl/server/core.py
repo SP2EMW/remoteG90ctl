@@ -53,6 +53,7 @@ from remoteg90ctl.server.ft8_tx import (
 )
 from remoteg90ctl.server.guard_client import GuardClient, GuardUnavailableError
 from remoteg90ctl.server.iq_service import IqService, IqUnavailableError, SourceFactory
+from remoteg90ctl.server.js8_mailbox import MAILBOX_REQUESTS, Mailbox, MailboxError, base_call
 from remoteg90ctl.server.js8_tx import AUTO_KINDS as JS8_AUTO_KINDS
 from remoteg90ctl.server.js8_tx import FLAG_FIRST as JS8_FLAG_FIRST
 from remoteg90ctl.server.js8_tx import FLAG_LAST as JS8_FLAG_LAST
@@ -276,6 +277,7 @@ class ServerCore:
     # transport; None without one.
     accounts: AccountStore | None = None
     logbook: Logbook | None = None
+    js8_mailbox: Mailbox | None = None
     # FT8/FT4 transmission being played (stage 7, D53), and the clock it is
     # timed by (replaced in tests).
     _ft8_task: "asyncio.Task[None] | None" = None
@@ -582,6 +584,61 @@ class ServerCore:
         logger.info("log_changed", extra=kv(account=account, type=request.type))
         return ok(request.id, qso=result)
 
+    # The JS8 mailbox (D68; owner's decisions 2026-12-11): the page decodes,
+    # the server keeps and lists. Nothing here transmits.
+
+    def _mailbox_request(self, session: Session, request: Request) -> Message:
+        account = session.context.account
+        mailbox = self.js8_mailbox
+        if mailbox is None or account is None:
+            return error(
+                request.id, NO_LOG, "the JS8 mailbox belongs to a logged-in account (web page)"
+            )
+        fields = request.fields
+        try:
+            if request.type == "js8_mailbox_list":
+                return ok(request.id, messages=mailbox.messages(account))
+            if request.type == "js8_mailbox_add":
+                refusal = self._mailbox_add_refusal(account, fields)
+                if refusal is not None:
+                    return error(request.id, refusal[0], refusal[1])
+                result = mailbox.add(
+                    str(fields.get("kind")),
+                    account,
+                    fields.get("from"),
+                    fields.get("to"),
+                    fields.get("text"),
+                )
+            else:
+                message_id = fields.get("message_id")
+                if isinstance(message_id, bool) or not isinstance(message_id, int):
+                    return error(request.id, INVALID_VALUE, "'message_id' must be an integer")
+                if request.type == "js8_mailbox_read":
+                    result = mailbox.mark_read(account, message_id)
+                elif request.type == "js8_mailbox_delivered":
+                    result = mailbox.delivered(account, message_id)
+                else:
+                    mailbox.delete(account, message_id)
+                    result = None
+        except MailboxError as exc:
+            return error(request.id, exc.code, exc.message)
+        for other in self._sessions:  # the pages refresh their mailbox
+            if other.context.account is not None:
+                other.send(event("js8_mailbox_changed"))
+        logger.info("js8_mailbox_changed", extra=kv(account=account, type=request.type))
+        return ok(request.id, message=result)
+
+    def _mailbox_add_refusal(self, account: str, fields: dict[str, Any]) -> tuple[str, str] | None:
+        kind = fields.get("kind")
+        to = fields.get("to")
+        if kind == "store" and not self._config.js8.mailbox:
+            # A message for another station only with the key (D68).
+            return FORBIDDEN, "[js8] mailbox is off in the server configuration"
+        if kind == "inbox" and (not isinstance(to, str) or base_call(to) != base_call(account)):
+            # The inbox is the account whose callsign the message is for.
+            return INVALID_VALUE, f"to: not {account}"
+        return None
+
     def open_session(self, context: ClientContext, send: Callable[[Message], None]) -> Session:
         account = context.account
         first_page = account is not None and not any(
@@ -749,6 +806,8 @@ class ServerCore:
             return await self._tx_output(session, request)
         if request.type in CLUSTER_REQUESTS:
             return self._cluster_request(session, request)
+        if request.type in MAILBOX_REQUESTS:
+            return self._mailbox_request(session, request)
         try:
             return await self._dispatch(session, request)
         except GuardUnavailableError as exc:
@@ -917,6 +976,11 @@ class ServerCore:
             js8=self._js8_keys(),
             hardware_checklist=self.hardware_checklist(),
         )
+
+    @property
+    def js8_relay(self) -> str:
+        """Relay and handing out stored messages: "ask" or "auto" (D68)."""
+        return self._config.js8.relay
 
     def _js8_keys(self) -> dict[str, object]:
         """``status.js8``: the automation keys (D68), shown on the page."""
@@ -1282,13 +1346,13 @@ class ServerCore:
                 return refusal
             if auto == "heartbeat":
                 self._js8_last_auto_heartbeat = signal.start_utc
-            if auto in ("hb_ack", "reply"):
+            if auto in ("hb_ack", "reply", "delivery"):
                 self._js8_answer_goes_on(session, auto, signal)
         elif js8_frame_kind(signal.frame, signal.flags) == "heartbeat":
             # A heartbeat on the operator's click starts the 30 minutes again:
             # no automatic one right after it (owner's decision 2026-12-11).
             self._js8_last_auto_heartbeat = signal.start_utc
-        if auto not in ("hb_ack", "reply") and signal.flags & JS8_FLAG_FIRST:
+        if auto not in ("hb_ack", "reply", "delivery") and signal.flags & JS8_FLAG_FIRST:
             self._js8_answer = None  # another message began
         return None
 
@@ -1300,8 +1364,9 @@ class ServerCore:
             return
         kind = js8_frame_kind(signal.frame, signal.flags)
         directed_next = bool(signal.flags & JS8_FLAG_FIRST) and kind == "compound_from"
-        if not directed_next and auto != "reply":
-            # An acknowledgement is its directed frame and nothing after it.
+        if not directed_next and auto == "hb_ack" and not self._config.js8.mailbox:
+            # An acknowledgement is its directed frame and nothing after it;
+            # with the mailbox, "MSG ID n" may follow it (as JS8Call's).
             self._js8_answer = None
             return
         period = JS8_SUBMODES[signal.mode].period_s
@@ -1355,10 +1420,19 @@ class ServerCore:
         if not isinstance(auto, str) or auto not in JS8_AUTO_KINDS:
             return INVALID_VALUE, f"'auto' must be one of {', '.join(JS8_AUTO_KINDS)}"
         js8 = self._config.js8
-        key = {"heartbeat": "heartbeat", "hb_ack": "hb_ack", "reply": "auto_reply"}[auto]
+        key = {
+            "heartbeat": "heartbeat",
+            "hb_ack": "hb_ack",
+            "reply": "auto_reply",
+            "delivery": "mailbox",
+        }[auto]
         if not getattr(js8, key):
             return FORBIDDEN, f"[js8] {key} is off in the server configuration"
-        if auto in ("hb_ack", "reply"):
+        if auto == "delivery" and self.js8_relay != "auto":
+            # Other people's text goes out by itself only with relay "auto"
+            # (D68, Third parties); else it waits for the operator's click.
+            return FORBIDDEN, "JS8 relay is ask: a stored message goes out on the operator's click"
+        if auto in ("hb_ack", "reply", "delivery"):
             return self._js8_answer_refusal(session, auto, signal)
         if js8_frame_kind(signal.frame, signal.flags) != auto:
             return INVALID_VALUE, f"the frame is not a {auto.replace('_', ' ')}"

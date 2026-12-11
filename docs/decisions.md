@@ -562,7 +562,23 @@ reply (owner's decision 2026-12-11). Longer calls (DR2026XMAS) JS8 cannot
 carry. AGN? (a request to send the last message again), to this
 station only, never to a group, as in JS8Call-improved: it puts our last
 message and its addressee in the text field when the field is empty, even
-with AUTO ticked; only Send transmits it (2026-12-11). Relay may be set in the
+with AUTO ticked; only Send transmits it (2026-12-11). The mailbox (owner's decisions
+2026-12-11), as in JS8Call-improved, only for messages to this station
+itself (not to a group or @ALLCALL) whose checksum matches: a MSG goes into
+the inbox of the account with that callsign and is acknowledged (ACK); a
+MSG TO: is kept for the station it names (a callsign, not a group), for the
+whole station, only with `mailbox = true` and AUTO ticked, and is
+acknowledged; QUERY MSGS is answered "YES MSG ID n" (+k) when something
+waits for the asker, silence otherwise; with `mailbox = true` a heartbeat
+acknowledgement carries "MSG ID n" (+k) for a station something waits for.
+QUERY MSG n hands the message out as "MSG text FROM sender" on the
+operator's Deliver in the window's mailbox, by itself only with
+`relay = "auto"` (the server refuses an automatic hand-out otherwise). The
+acknowledgements and answers go by themselves only as the other automatic
+replies do (AUTO, `auto_reply`, a callsign), otherwise they fill the text
+field. The server keeps the messages (SQLite); a kept message not handed out
+is deleted after 7 days, one handed out is marked and kept until deleted;
+at most 500 messages per inbox and in the store. Relay may be set in the
 JS8 window by the administrator only, for the whole station (not per
 account), never above the key: with `relay = "ask"` in the configuration
 the window cannot choose `"auto"`; choosing `"auto"` shows a warning about

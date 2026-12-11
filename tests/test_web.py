@@ -23,6 +23,7 @@ from guard_helpers import make_config
 from remoteg90ctl.config import Config, ServerConfig
 from remoteg90ctl.iq.dsp import quantize
 from remoteg90ctl.server.accounts import AccountStore
+from remoteg90ctl.server.js8_mailbox import Mailbox
 from remoteg90ctl.server.logbook import Logbook
 from remoteg90ctl.server.main import StartupError, check_startup
 from remoteg90ctl.server.protocol import ACCOUNT_PERMISSIONS, REQUEST_PERMISSIONS, Permission
@@ -57,6 +58,7 @@ async def start_logged_in(
         proxy_hosts,
         accounts=AccountStore(system.config.server.state_dir),
         logbook=Logbook(system.config.server.state_dir),
+        js8_mailbox=Mailbox(system.config.server.state_dir),
         require_tailnet_identity=require_identity,
     )
     client: TestClient[Any, Any] = TestClient(TestServer(transport.make_app()))

@@ -55,6 +55,7 @@ from remoteg90ctl.server.accounts import (
 )
 from remoteg90ctl.server.audio_service import AudioBusyError, Listener
 from remoteg90ctl.server.core import ClientContext, Message, ServerCore, Session
+from remoteg90ctl.server.js8_mailbox import Mailbox
 from remoteg90ctl.server.logbook import MAX_IMPORT_BYTES, Logbook, LogbookError, Station
 from remoteg90ctl.server.logbuffer import LOG_BUFFER
 from remoteg90ctl.server.protocol import (
@@ -166,12 +167,14 @@ class WebTransport:
         *,
         accounts: AccountStore,
         logbook: Logbook | None = None,
+        js8_mailbox: Mailbox | None = None,
         require_tailnet_identity: bool = True,
     ) -> None:
         self._core = core
         self._accounts = accounts
         core.accounts = accounts
         core.logbook = logbook
+        core.js8_mailbox = js8_mailbox
         core.close_pages = self._close_pages
         # Open pages: their callsign and session (token hash).
         self._pages: dict[web.WebSocketResponse, tuple[str, str]] = {}

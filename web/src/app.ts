@@ -128,6 +128,7 @@ import {
 import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, type Js8Line, RATE, SUBMODES } from "./js8.js";
 import { buildFrames, isOwnGroup, JscEncoder, type Js8Out, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
 import { formatJs8Snr, parseQuery, replyText } from "./js8-reply.js";
+import { deliveryText, messageIds, parseMail, waitingFor, type Js8Mail, type Js8Kept } from "./js8-mailbox.js";
 import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import type { Js8Answer, Js8Request } from "./js8-worker.js";
@@ -4578,6 +4579,11 @@ class Js8Window {
   private heard = new Map<string, Js8Heard>();
   private tunedAt = 0; // performance.now() of the window's last tuning
   private reportsBand: string | null = null; // the band the reports heard were given on
+  // The mailbox (D68; owner's decisions 2026-12-11), kept on the server.
+  private mailbox: Js8Kept[] = [];
+  private askedFor = new Map<number, string>(); // stored message id -> the station that asked for it
+  private readonly mailRows = el<HTMLElement>("js8-mail-rows");
+  private readonly mailState = el<HTMLElement>("js8-mail-state");
 
   // The radio on the band's JS8 frequency in U-D (code review 2026-12-11,
   // C1 and D1): elsewhere nothing is sent and nothing heard is listed.
@@ -4648,6 +4654,7 @@ class Js8Window {
       }
       if (!openingModeWindow("js8")) return;
       this.box.hidden = false;
+      void this.loadMailbox();
       el<HTMLButtonElement>("js8-open").classList.add("active");
     });
     el<HTMLButtonElement>("js8-close").addEventListener("click", () => this.hide());
@@ -4739,6 +4746,7 @@ class Js8Window {
     this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode };
     void this.wordList().then(() => this.preview()); // for transmitting
     void this.loadKeys();
+    void this.loadMailbox();
     this.listening.audio.setDigital(true);
     this.connection.slowWaterfall("js8", true);
     this.tune();
@@ -4861,6 +4869,11 @@ class Js8Window {
     for (const line of this.lines) {
       if (line.open || line.incomplete || line.fragment || line.key.startsWith("tx:") || this.answered.has(line.key)) continue;
       this.answered.add(line.key);
+      const mail = parseMail(line.text, this.mycall);
+      if (mail !== null) {
+        void this.handleMail(mail, line.lastMs);
+        continue;
+      }
       const query = parseQuery(line.text, this.mycall, groups);
       if (query === null) continue;
       if (query.kind === "AGN?") {
@@ -4883,16 +4896,150 @@ class Js8Window {
         now: this.serverNow() ?? Date.now(),
       });
       if (text === null) continue;
-      // Sent by itself only to what looks like a callsign (owner's decision
-      // 2026-12-11); otherwise into the text field, for the operator to judge.
-      if (this.autoBox.checked && this.keys?.auto_reply === true && isCallsign(query.from)) {
-        if (!this.replies.some((r) => r.to === query.from && r.text === text)) this.replies.push({ to: query.from, text, at: line.lastMs });
-      } else if (!this.sending && this.textInput.value.trim() === "") {
-        this.setTo(query.from);
-        this.fillText(text);
-      }
+      this.answer(query.from, text, line.lastMs);
     }
     if (this.answered.size > 1000) this.answered = new Set([...this.answered].slice(-500));
+  }
+
+  // An answer goes by itself with AUTO ticked, the server's key on and only
+  // to what looks like a callsign (owner's decision 2026-12-11); otherwise
+  // into an empty text field, for the operator to judge. mailbox: an answer
+  // about stored messages, also under [js8] mailbox.
+  private answer(to: string, text: string, at: number, mailbox = false): void {
+    if (this.autoBox.checked && this.keys?.auto_reply === true && (!mailbox || this.keys.mailbox) && isCallsign(to)) {
+      if (!this.replies.some((r) => r.to === to && r.text === text)) this.replies.push({ to, text, at, auto: "reply" });
+    } else if (!this.sending && this.textInput.value.trim() === "") {
+      this.setTo(to);
+      this.fillText(text);
+    }
+  }
+
+  // ---- The mailbox (D68; owner's decisions 2026-12-11), as JS8Call-improved:
+  // a MSG to this station goes into the account's inbox and is acknowledged;
+  // a MSG TO: is kept for the station it names only with [js8] mailbox and
+  // AUTO ticked; QUERY MSGS is answered "YES MSG ID n" when something waits
+  // (silence otherwise); QUERY MSG n hands it out on the operator's Deliver,
+  // or by itself only with relay "auto".
+
+  private async handleMail(mail: Js8Mail, at: number): Promise<void> {
+    switch (mail.kind) {
+      case "msg":
+      case "msg_to": {
+        const store = mail.kind === "msg_to";
+        if (store && (this.keys?.mailbox !== true || !this.autoBox.checked)) {
+          this.mailState.textContent = `${mail.from} left a message for ${mail.target}: not kept (needs [js8] mailbox and AUTO)`;
+          return;
+        }
+        const kept = await this.connection.request("js8_mailbox_add", {
+          kind: store ? "store" : "inbox",
+          from: mail.from,
+          to: store ? mail.target : mail.to,
+          text: mail.text,
+        });
+        if (kept.ok !== true) {
+          this.mailState.textContent = `the message from ${mail.from} was not kept: ${String(kept.message ?? kept.error)}`;
+          return;
+        }
+        this.answer(mail.from, "ACK", at);
+        return;
+      }
+      case "query_msgs": {
+        const ids = messageIds(waitingFor(this.mailbox, mail.from));
+        if (ids !== "") this.answer(mail.from, `YES ${ids}`, at, true);
+        return;
+      }
+      case "query_msg": {
+        const message = waitingFor(this.mailbox, mail.from).find((m) => m.id === mail.id);
+        if (message === undefined) return;
+        const text = deliveryText(message);
+        // Other people's text: by itself only with relay "auto" (D68, Third parties).
+        if (this.keys?.relay === "auto" && this.keys.mailbox && this.autoBox.checked && isCallsign(mail.from)) {
+          if (!this.replies.some((r) => r.to === mail.from && r.text === text)) {
+            this.replies.push({ to: mail.from, text, at, auto: "delivery", onSent: () => void this.delivered(message.id) });
+          }
+          return;
+        }
+        this.askedFor.set(message.id, mail.from);
+        this.showMailbox();
+        this.txState.textContent = `${mail.from} asks for message ${message.id}: Deliver in the mailbox sends it`;
+      }
+    }
+  }
+
+  private async loadMailbox(): Promise<void> {
+    const answer = await this.connection.request("js8_mailbox_list");
+    if (answer.ok !== true || !Array.isArray(answer.messages)) {
+      this.mailState.textContent = `not available: ${String(answer.message ?? answer.error)}`;
+      return;
+    }
+    this.mailbox = answer.messages as Js8Kept[];
+    this.showMailbox();
+  }
+
+  private async mailRequest(type: string, id: number): Promise<boolean> {
+    const answer = await this.connection.request(type, { message_id: id });
+    if (answer.ok !== true) this.mailState.textContent = String(answer.message ?? answer.error);
+    return answer.ok === true;
+  }
+
+  private async delivered(id: number): Promise<void> {
+    this.askedFor.delete(id);
+    await this.mailRequest("js8_mailbox_delivered", id);
+  }
+
+  // The operator's Deliver: the stored message goes to the station that asked.
+  private deliver(message: Js8Kept, to: string): void {
+    void this.send(to, deliveryText(message), undefined, false, () => void this.delivered(message.id));
+  }
+
+  private showMailbox(): void {
+    const cell = (text: string): HTMLTableCellElement => {
+      const td = document.createElement("td");
+      td.textContent = text;
+      return td;
+    };
+    const button = (label: string, title: string, action: () => void): HTMLButtonElement => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.title = title;
+      b.addEventListener("click", action);
+      return b;
+    };
+    const unread = this.mailbox.filter((m) => m.kind === "inbox" && m.read === null).length;
+    this.mailState.textContent = unread > 0 ? `${unread} unread` : "";
+    this.mailRows.replaceChildren(
+      ...this.mailbox.map((m) => {
+        const tr = document.createElement("tr");
+        const actions = document.createElement("td");
+        const asker = this.askedFor.get(m.id);
+        let state: string;
+        if (m.kind === "inbox") {
+          state = "for you";
+          if (m.read === null) {
+            tr.className = "unread";
+            actions.append(button("Read", "Mark it read", () => void this.mailRequest("js8_mailbox_read", m.id)));
+          }
+          actions.append(
+            button("Reply", `Put ${m.from_call} in "to"`, () => {
+              this.setTo(m.from_call);
+              this.textInput.focus();
+            }),
+          );
+        } else if (m.delivered !== null) {
+          state = `for ${m.to_call}, handed out`;
+          tr.className = "done";
+        } else {
+          state = asker === undefined ? `for ${m.to_call}` : `for ${m.to_call}, asked`;
+          if (asker !== undefined) {
+            actions.append(button("Deliver", `Send it to ${asker} now; its text goes out under your callsign`, () => this.deliver(m, asker)));
+          }
+        }
+        actions.append(button("Delete", "Delete it", () => void this.mailRequest("js8_mailbox_delete", m.id)));
+        tr.append(cell(new Date(m.received * 1000).toISOString().slice(5, 16).replace("T", " ")), cell(m.from_call), cell(state), cell(m.text), actions);
+        return tr;
+      }),
+    );
   }
 
   private show(): void {
@@ -5038,6 +5185,9 @@ class Js8Window {
       document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
     }
     this.connection.eventHandlers.push((message) => {
+      if (message.event === "js8_mailbox_changed" && (!this.box.hidden || this.running)) void this.loadMailbox();
+    });
+    this.connection.eventHandlers.push((message) => {
       if (this.lease === null || message.lease !== this.lease) return;
       if (message.event === "js8_sent") this.sentWaiter?.(true);
       else if (message.event === "tx_ended") {
@@ -5075,7 +5225,8 @@ class Js8Window {
   private readonly infoInput = el<HTMLInputElement>("js8-info");
   private readonly statusInput = el<HTMLInputElement>("js8-status");
   private answered = new Set<string>(); // keys of the lines looked at for a query
-  private replies: { to: string; text: string; at: number }[] = []; // automatic replies waiting
+  // Automatic replies waiting; a stored message handed out is a "delivery".
+  private replies: { to: string; text: string; at: number; auto: "reply" | "delivery"; onSent?: () => void }[] = [];
   private lastAutoHb: number | null = null; // server UTC ms
   private acks = new Map<string, { snr: number; at: number }>(); // heartbeats to answer
   private acked = new Map<string, number>(); // call -> server UTC ms of our acknowledgement
@@ -5154,7 +5305,7 @@ class Js8Window {
     }
     const reply = replying ? this.replies.shift() : undefined;
     if (reply !== undefined) {
-      void this.send(reply.to, reply.text, "reply");
+      void this.send(reply.to, reply.text, reply.auto, false, reply.onSent);
       return;
     }
     if (!this.hbBox.checked) return;
@@ -5163,7 +5314,9 @@ class Js8Window {
       const [call, ack] = first;
       this.acks.delete(call);
       this.acked.set(call, now);
-      void this.send(call, `HEARTBEAT SNR ${signedDb(ack.snr)}`, "hb_ack");
+      // With the mailbox, "MSG ID n" for a station a message waits for (as JS8Call).
+      const ids = this.keys.mailbox ? messageIds(waitingFor(this.mailbox, call)) : "";
+      void this.send(call, `HEARTBEAT SNR ${signedDb(ack.snr)}${ids === "" ? "" : ` ${ids}`}`, "hb_ack");
       return;
     }
     if (this.keys.heartbeat && (this.lastAutoHb === null || now - this.lastAutoHb >= JS8_HB_INTERVAL_MS)) {
@@ -5360,7 +5513,13 @@ class Js8Window {
   // fromFields: the operator's message from "to" and the text field. Edited
   // while it waits for its first frame, it is not sent until Send or Enter
   // again, as edited (owner's decision 2026-12-11).
-  private async send(to: string, text: string, auto?: "heartbeat" | "hb_ack" | "reply", fromFields = false): Promise<void> {
+  private async send(
+    to: string,
+    text: string,
+    auto?: "heartbeat" | "hb_ack" | "reply" | "delivery",
+    fromFields = false,
+    onSent?: () => void, // called once every frame has gone out
+  ): Promise<void> {
     if (this.sending) return;
     if (!this.running) {
       this.txState.textContent = "press Start and let it receive first";
@@ -5487,6 +5646,7 @@ class Js8Window {
     }
     // The last message sent in full, for an AGN? (not a heartbeat or its acknowledgement).
     if (this.sendRun === run && !this.stopRequested && !heartbeat) this.lastSent = { to, text };
+    if (this.sendRun === run && !this.stopRequested) onSent?.();
     if (this.sendRun === run) this.finishTx(this.stopRequested ? "stopped" : "");
   }
 

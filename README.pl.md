@@ -99,6 +99,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   grupy, polecenie, tekst, heartbeat, CQ, makra), pakowane jak w JS8Call i
   nadawane przez serwer po jednej ramce na okres, każda we własnej
   dzierżawie; nadawcy, adresaci, grupy i Twój znak są wyróżnione kolorem.
+  Skrzynka jak w JS8Call (MSG, MSG TO:, QUERY MSGS); wiadomości innych
+  stacji idą na Twoje kliknięcie (same tylko przy relay "auto").
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
   przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.

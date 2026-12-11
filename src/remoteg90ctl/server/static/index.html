@@ -160,6 +160,9 @@
         <button type="button" data-text="ACK">ACK</button>
         <button type="button" data-text="RR">RR</button>
         <button type="button" data-text="73">73</button>
+        <button type="button" data-text="MSG " title="A message for the station's inbox: type it after MSG">MSG</button>
+        <button type="button" data-text="MSG TO:" title="A message for the station in &quot;to&quot; to keep for another: MSG TO:SP1ABC and the text">MSG TO:</button>
+        <button type="button" data-text="QUERY MSGS" title="Ask the station whether it keeps messages for you">QUERY MSGS</button>
       </div>
       <textarea id="js8-text" rows="2" autocapitalize="characters" spellcheck="false" placeholder="TYPE OUTGOING MSG HERE" title="What to send: a command (SNR?, SNR -12, ACK, 73, HEARING?, GRID?, INFO?, MSG …) or free text. As in JS8Call: capitals, and only the characters JS8 carries (Ą becomes A, Ł is dropped). Enter sends."></textarea>
       <button id="js8-send" type="button" title="Send the message on the next periods (one frame each)">Send</button>
@@ -180,6 +183,8 @@
     </div>
     <div id="js8-heard-title">Stations heard</div>
     <div id="js8-heard-wrap"><table id="js8-heard"><tbody id="js8-heard-rows"></tbody></table></div>
+    <div id="js8-mail-title" title="Messages for you (kept on your account) and messages other stations left here for a third (kept for the station, 7 days unless handed out; decisions.md D68)">Mailbox <span id="js8-mail-state"></span></div>
+    <div id="js8-mail-wrap"><table id="js8-mail"><tbody id="js8-mail-rows"></tbody></table></div>
   </aside>
   <aside id="ft8" hidden aria-label="FT8 and FT4 reception">
     <div id="ft8-title"><span id="ft8-name">FT8/FT4</span> <button id="ft8-close" type="button" title="Close (reception goes on)" aria-label="Close">×</button></div>
