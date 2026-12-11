@@ -74,6 +74,8 @@ export interface Js8Line {
   open: boolean; // more frames may come
   fragment: boolean; // its first frame was not decoded
   incomplete: boolean; // closed before its last frame
+  note?: string; // our own message cut short: "sent 2/4 frames: stopped"
+  full?: string; // then the whole of what was to be sent
 }
 
 const STALE_PERIODS = 2;

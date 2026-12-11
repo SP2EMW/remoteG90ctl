@@ -4258,6 +4258,10 @@ class Js8Window {
         this.txState = el("js8-txstate");
         this.words = null;
         this.sending = false;
+        // The operator's or an automation's message going out: its line in the list
+        // and how far it got, to mark it at once when cut short (owner's request
+        // 2026-12-11).
+        this.outgoing = null;
         this.sendRun = 0; // counts the messages begun and the halts
         this.waitingFromFields = false; // the operator's message, before its first frame
         this.txButton = el("js8-send"); // red while sending
@@ -4614,12 +4618,13 @@ class Js8Window {
         const tr = document.createElement("tr");
         tr.className = line.key.startsWith("tx:") ? "js8-sent" : line.open ? "js8-open" : line.incomplete ? "js8-incomplete" : "";
         tr.title = [
+            line.full === undefined ? "" : `Not all of it went out; the whole message: ${line.full}`,
             line.fragment ? "Its first frame was not decoded" : "",
             line.open ? "More frames of this message may come" : line.incomplete ? "Incomplete: its last frame was not decoded" : "",
         ]
             .filter((t) => t !== "")
             .join("; ");
-        tr.append(cell(new Date(line.startMs).toISOString().slice(11, 19)), cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"), cell(signedDb(line.snr)), cell(String(line.freq)), this.messageCell(line.text.trim() + (line.incomplete ? " …" : "")));
+        tr.append(cell(new Date(line.startMs).toISOString().slice(11, 19)), cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"), cell(signedDb(line.snr)), cell(String(line.freq)), this.messageCell(line.text.trim() + (line.note !== undefined ? ` [${line.note}]` : line.incomplete ? " …" : "")));
         return tr;
     }
     // The sender green, the addressee blue, groups violet, this station bold on
@@ -5083,6 +5088,7 @@ class Js8Window {
         this.txButton.classList.add("transmitting");
         this.toneInput.disabled = true; // as JS8Call: the tone stays while a message is sent
         const period = mode.seconds * 1000;
+        this.outgoing = { line: null, sent: 0, total: frames.length, text: frames.map((f) => unpackFrame(f.frame, f.flags, reader).text).join("").trim() };
         let lineKey = null;
         for (let i = 0; i < frames.length && !stopped(); i++) {
             const now = this.serverNow();
@@ -5166,6 +5172,10 @@ class Js8Window {
                 line.key = `tx:${line.key}`;
                 lineKey = line.key;
             }
+            if (this.outgoing !== null) {
+                this.outgoing.line = line;
+                this.outgoing.sent = i + 1;
+            }
             this.show();
         }
         if (this.sendRun === run)
@@ -5173,6 +5183,7 @@ class Js8Window {
     }
     finishTx(state) {
         this.sending = false;
+        this.outgoing = null;
         this.waitingFromFields = false;
         this.toneInput.disabled = false;
         this.sentWaiter = null;
@@ -5204,10 +5215,24 @@ class Js8Window {
         if (lease !== null)
             void this.connection.request("tx_release", { lease });
         this.sentWaiter?.(false);
+        this.markCut(why);
         if (this.sending)
             this.finishTx(why === "" ? "stopped" : "");
         if (why !== "")
             errorBox.show(why);
+    }
+    // Our message cut short: its line says so at once, with how many frames
+    // went and why; its title has the whole text (owner's request 2026-12-11).
+    markCut(why) {
+        const out = this.outgoing;
+        this.outgoing = null;
+        if (out === null || out.line === null || out.sent >= out.total)
+            return;
+        const reason = why === "" ? "stopped" : why.replace(/^JS8( transmission)?:?\s*/, "");
+        out.line.open = false;
+        out.line.note = `sent ${out.sent}/${out.total} frames: ${reason}`;
+        out.line.full = out.text;
+        this.show();
     }
     // Stop: reception and any transmission end; the radio goes back as it was.
     stop() {
