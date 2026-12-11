@@ -98,7 +98,14 @@ const BY_PREFIX = [
     [/^[AKNW]H2/, 13.45, 144.8, "Guam"],
     [/^[AKNW]H0/, 15.2, 145.75, "the Northern Mariana Islands"],
     [/^[AKNW]H8/, -14.3, -170.7, "American Samoa"],
-    [/^[AKNW]L7/, 63.0, -150.0, "Alaska"],
+    // Every KL digit is Alaska; the other KH islands are not the mainland
+    // districts their digit names (code review 2026-12-11, E3).
+    [/^[AKNW]L\d/, 63.0, -150.0, "Alaska"],
+    [/^[AKNW]H1/, 0.2, -176.5, "Baker and Howland Islands"],
+    [/^[AKNW]H3/, 16.7, -169.5, "Johnston Atoll"],
+    [/^[AKNW]H4/, 28.2, -177.4, "Midway"],
+    [/^[AKNW]H5/, 5.9, -162.1, "Palmyra and Jarvis"],
+    [/^[AKNW]H9/, 19.3, 166.6, "Wake Island"],
     [/^[KNW]P[34]/, 18.2, -66.5, "Puerto Rico"],
     [/^[KNW]P2/, 18.3, -64.8, "the US Virgin Islands"],
     [/^VO1/, 48.5, -56.0, "Newfoundland"],
@@ -122,10 +129,13 @@ export function approxPlace(call) {
         if (pattern.test(prefix))
             return { lat, lon, area };
     }
-    const digit = /\d/.exec(prefix)?.[0];
+    // The district's digit is the first after a letter: 7K1 is Kanto, not 7
+    // (code review 2026-12-11, E2).
+    const match = /[A-Z](\d)/.exec(prefix);
+    const digit = match?.[1];
     const district = digit === undefined ? undefined : BY_DIGIT[country]?.[digit];
-    if (district !== undefined)
-        return { lat: district[0], lon: district[1], area: `${prefix.slice(0, prefix.indexOf(digit) + 1)}: ${district[2]}` };
+    if (match !== null && district !== undefined)
+        return { lat: district[0], lon: district[1], area: `${prefix.slice(0, match.index + 2)}: ${district[2]}` };
     const point = COUNTRY_PLACE[country];
     return point === undefined ? null : { lat: point[0], lon: point[1], area: country };
 }

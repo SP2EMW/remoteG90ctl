@@ -113,6 +113,10 @@ section 11:
 
 - JS8 and the beacon scan: after a retuning, the first period or slot no
   longer holds audio from before it (code review 2026-12-11).
+- The approximate place from a callsign (code review 2026-12-11): Japanese
+  7J-7N calls in their own call district (7K1 is Kanto), every KL digit in
+  Alaska, and the KH1, KH3, KH4, KH5 and KH9 islands at their place instead
+  of a mainland district.
 - RTTY: the AFC no longer wanders with no signal when the radio's filter is
   narrower than the audio band: the noise floor is taken around the tones
   (±250 Hz), not over 200–2900 Hz, and the AFC moves only after 2 s of
