@@ -119,7 +119,7 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "js8_mailbox_list": frozenset(),
     "js8_mailbox_add": frozenset({"kind", "from", "to", "text"}),
     "js8_mailbox_read": frozenset({"message_id"}),
-    "js8_mailbox_delivered": frozenset({"message_id"}),
+    "js8_mailbox_delivered": frozenset({"message_id", "to"}),
     "js8_mailbox_delete": frozenset({"message_id"}),
     "log_worked": frozenset({"call"}),
     "log_add": frozenset(

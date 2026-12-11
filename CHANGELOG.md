@@ -170,7 +170,9 @@ section 11:
   station it names (with `[js8] mailbox` and AUTO), 7 days unless handed
   out; QUERY MSGS and QUERY MSG n are answered as in JS8Call-improved; Read,
   Reply, Deliver and Delete in the window; macros MSG, MSG TO: and QUERY
-  MSGS.
+  MSGS. Groups chosen in the mailbox (e.g. @SPEMCOMM): a MSG to one goes
+  into your inbox, a MSG TO: one is kept for every station that asks, each
+  once (owner's decision 2026-12-11).
 - JS8 window: **AGN?** macro, and AGN? from another station (to this station
   only, not to a group) puts our last message and its addressee in the
   empty text field; it is never sent automatically, Send repeats it

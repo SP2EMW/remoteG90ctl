@@ -25,7 +25,7 @@ import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beacon
 import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
 import { buildFrames, isOwnGroup, JscEncoder, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
 import { formatJs8Snr, parseQuery, replyText } from "./js8-reply.js";
-import { deliveryText, messageIds, parseMail, waitingFor } from "./js8-mailbox.js";
+import { deliveryText, isMailGroup, messageIds, parseMail, waitingFor } from "./js8-mailbox.js";
 import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
@@ -4247,7 +4247,7 @@ class Js8Window {
         this.run = el("js8-run");
         this.starting = false; // listening starting, before the radio is tuned
         this.bands = []; // lines where reception started or changed band
-        this.stored = { band: "20m", off: [], txMode: "Normal", tone: 1500, level: -10, groups: [], info: "", status: "" };
+        this.stored = { band: "20m", off: [], txMode: "Normal", tone: 1500, level: -10, groups: [], info: "", status: "", mailGroups: [] };
         // Transmission (D68): each message on a click, one frame a period, a lease each.
         this.toInput = el("js8-to");
         this.textInput = el("js8-text");
@@ -4322,6 +4322,10 @@ class Js8Window {
         if (!Array.isArray(this.stored.groups))
             this.stored.groups = [];
         this.stored.groups = this.stored.groups.filter((g) => typeof g === "string" && isOwnGroup(g));
+        if (!Array.isArray(this.stored.mailGroups))
+            this.stored.mailGroups = [];
+        this.stored.mailGroups = this.stored.mailGroups.filter((g) => typeof g === "string" && isMailGroup(g));
+        this.installMailGroups();
         this.bandSelect.replaceChildren(...Object.entries(JS8_DIAL_HZ).map(([name, hz]) => new Option(`${name} ${(hz / 1e6).toFixed(4)}`, name)));
         this.bandSelect.value = this.stored.band;
         this.submodeBox.replaceChildren(...SUBMODES.map((mode) => {
@@ -4585,7 +4589,7 @@ class Js8Window {
             if (line.open || line.incomplete || line.fragment || line.key.startsWith("tx:") || this.answered.has(line.key))
                 continue;
             this.answered.add(line.key);
-            const mail = parseMail(line.text, this.mycall);
+            const mail = parseMail(line.text, this.mycall, this.stored.mailGroups);
             if (mail !== null) {
                 void this.handleMail(mail, line.lastMs);
                 continue;
@@ -4644,6 +4648,8 @@ class Js8Window {
             case "msg":
             case "msg_to": {
                 const store = mail.kind === "msg_to";
+                // A MSG to a chosen group goes into the inbox too, acknowledged as one to
+                // this station (owner's decision 2026-12-11, as JS8Call-improved).
                 if (store && (this.keys?.mailbox !== true || !this.autoBox.checked)) {
                     this.mailState.textContent = `${mail.from} left a message for ${mail.target}: not kept (needs [js8] mailbox and AUTO)`;
                     return;
@@ -4675,7 +4681,7 @@ class Js8Window {
                 // Other people's text: by itself only with relay "auto" (D68, Third parties).
                 if (this.keys?.relay === "auto" && this.keys.mailbox && this.autoBox.checked && isCallsign(mail.from)) {
                     if (!this.replies.some((r) => r.to === mail.from && r.text === text)) {
-                        this.replies.push({ to: mail.from, text, at, auto: "delivery", onSent: () => void this.delivered(message.id) });
+                        this.replies.push({ to: mail.from, text, at, auto: "delivery", onSent: () => void this.delivered(message.id, mail.from) });
                     }
                     return;
                 }
@@ -4700,13 +4706,29 @@ class Js8Window {
             this.mailState.textContent = String(answer.message ?? answer.error);
         return answer.ok === true;
     }
-    async delivered(id) {
+    async delivered(id, to) {
         this.askedFor.delete(id);
-        await this.mailRequest("js8_mailbox_delivered", id);
+        const answer = await this.connection.request("js8_mailbox_delivered", { message_id: id, to });
+        if (answer.ok !== true)
+            this.mailState.textContent = String(answer.message ?? answer.error);
+    }
+    // The groups the mailbox keeps messages for, on the account; typed as
+    // "@SPEMCOMM @R1EMCOR" (owner's decision 2026-12-11).
+    installMailGroups() {
+        const input = el("js8-mail-groups");
+        input.value = this.stored.mailGroups.join(" ");
+        input.addEventListener("change", () => {
+            const groups = input.value.toUpperCase().split(/[\s,]+/).filter((g) => g !== "");
+            const bad = groups.filter((g) => !isMailGroup(g));
+            this.stored.mailGroups = [...new Set(groups.filter(isMailGroup))];
+            input.value = this.stored.mailGroups.join(" ");
+            this.keep();
+            this.mailState.textContent = bad.length === 0 ? "" : `not a group: ${bad.join(" ")}`;
+        });
     }
     // The operator's Deliver: the stored message goes to the station that asked.
     deliver(message, to) {
-        void this.send(to, deliveryText(message), undefined, false, () => void this.delivered(message.id));
+        void this.send(to, deliveryText(message), undefined, false, () => void this.delivered(message.id, to));
     }
     showMailbox() {
         const cell = (text) => {
@@ -4745,7 +4767,9 @@ class Js8Window {
                 tr.className = "done";
             }
             else {
-                state = asker === undefined ? `for ${m.to_call}` : `for ${m.to_call}, asked`;
+                // A group's message goes to every station that asks, each once.
+                const taken = m.to_call.startsWith("@") && m.delivered_to.length > 0 ? `, handed out to ${m.delivered_to.join(" ")}` : "";
+                state = `for ${m.to_call}${taken}${asker === undefined ? "" : `, asked by ${asker}`}`;
                 if (asker !== undefined) {
                     actions.append(button("Deliver", `Send it to ${asker} now; its text goes out under your callsign`, () => this.deliver(m, asker)));
                 }
@@ -5010,7 +5034,8 @@ class Js8Window {
             this.acks.delete(call);
             this.acked.set(call, now);
             // With the mailbox, "MSG ID n" for a station a message waits for (as JS8Call).
-            const ids = this.keys.mailbox ? messageIds(waitingFor(this.mailbox, call)) : "";
+            // Only messages for the station itself: our acknowledgements answer @HB, not a group.
+            const ids = this.keys.mailbox ? messageIds(waitingFor(this.mailbox, call, false)) : "";
             void this.send(call, `HEARTBEAT SNR ${signedDb(ack.snr)}${ids === "" ? "" : ` ${ids}`}`, "hb_ack");
             return;
         }

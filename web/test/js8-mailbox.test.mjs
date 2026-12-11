@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { baseCall, deliveryText, messageIds, parseMail, waitingFor, withoutChecksum } from "../../src/remoteg90ctl/server/static/js8-mailbox.js";
+import { baseCall, deliveryText, isMailGroup, messageIds, parseMail, waitingFor, withoutChecksum } from "../../src/remoteg90ctl/server/static/js8-mailbox.js";
 import { buildFrames, checksum16, JscEncoder } from "../../src/remoteg90ctl/server/static/js8-pack.js";
 import { Jsc, unpackFrame } from "../../src/remoteg90ctl/server/static/js8-message.js";
 
@@ -33,10 +33,22 @@ test("a MSG to this station, checksum checked and dropped", () => {
   assert.equal(parseMail(heard("DL1ABC", "MSG HELLO", "SP2EMW"), "SP2EMW"), null);
 });
 
-test("a MSG TO: to keep for another station, never for a group", () => {
+test("a MSG TO: to keep for another station, for a group only when chosen", () => {
   assert.deepEqual(parseMail(heard("SP2EMW", "MSG TO:SP9ZZZ HELLO THERE"), "SP2EMW"), { kind: "msg_to", from: "DL1ABC", target: "SP9ZZZ", text: "HELLO THERE" });
   assert.equal(parseMail(heard("SP2EMW", "MSG TO:@R1EMCOR HELLO"), "SP2EMW"), null);
   assert.equal(parseMail(heard("SP2EMW", "MSG TO:SP9ZZZ"), "SP2EMW"), null); // no text
+});
+
+test("messages to a group chosen in the mailbox", () => {
+  const groups = ["@SPEMCOMM"];
+  assert.deepEqual(parseMail(heard("@SPEMCOMM", "MSG ALL WELL"), "SP2EMW", groups), { kind: "msg", from: "DL1ABC", to: "@SPEMCOMM", text: "ALL WELL" });
+  assert.deepEqual(parseMail(heard("SP2EMW", "MSG TO:@SPEMCOMM NET AT 18"), "SP2EMW", groups), { kind: "msg_to", from: "DL1ABC", target: "@SPEMCOMM", text: "NET AT 18" });
+  assert.deepEqual(parseMail(heard("@SPEMCOMM", "QUERY MSGS"), "SP2EMW", groups), { kind: "query_msgs", from: "DL1ABC" });
+  // A group not chosen: nothing.
+  assert.equal(parseMail(heard("@OTHER", "MSG HELLO"), "SP2EMW", groups), null);
+  assert.equal(parseMail(heard("SP2EMW", "MSG TO:@OTHER HELLO"), "SP2EMW", groups), null);
+  assert.equal(isMailGroup("@SPEMCOMM"), true);
+  for (const g of ["@ALLCALL", "@HB", "SPEMCOMM", "@"]) assert.equal(isMailGroup(g), false, g);
 });
 
 test("QUERY MSGS and QUERY MSG n", () => {
@@ -53,7 +65,7 @@ test("the checksum is JS8Call's over the text before it", () => {
   assert.equal(baseCall("DL/SP2EMW/P"), "SP2EMW");
 });
 
-const stored = (id, to, delivered = null) => ({ id, kind: "store", from_call: "DL1ABC", to_call: to, text: `TEXT ${id}`, received: 0, read: null, delivered });
+const stored = (id, to, delivered = null, deliveredTo = []) => ({ id, kind: "store", from_call: "DL1ABC", to_call: to, text: `TEXT ${id}`, received: 0, read: null, delivered, delivered_to: deliveredTo });
 
 test("the messages waiting for a station, as JS8Call announces them", () => {
   const box = [stored(7, "SP9ZZZ"), stored(3, "SP9ZZZ/P"), stored(4, "SP9ZZZ", 100), stored(5, "SP1ABC"), { ...stored(6, "SP9ZZZ"), kind: "inbox" }];
@@ -63,4 +75,12 @@ test("the messages waiting for a station, as JS8Call announces them", () => {
   assert.equal(messageIds(waiting.slice(1)), "MSG ID 7");
   assert.equal(messageIds([]), "");
   assert.equal(deliveryText(waiting[0]), "MSG TEXT 3 FROM DL1ABC");
+});
+
+test("a group's message goes to every station that asks, each once", () => {
+  const box = [stored(2, "@SPEMCOMM", null, ["SP9ZZZ"]), stored(5, "SP9ZZZ")];
+  assert.deepEqual(waitingFor(box, "SP9ZZZ").map((m) => m.id), [5]);
+  assert.deepEqual(waitingFor(box, "SP1ABC/P").map((m) => m.id), [2]);
+  // A heartbeat acknowledgement names only messages for the station itself.
+  assert.deepEqual(waitingFor(box, "SP1ABC", false), []);
 });

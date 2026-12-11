@@ -285,17 +285,19 @@ with the session cookie: `GET /api/logbook.adi` (ADIF 3.1.5, with
 
 The page decodes; the server keeps the messages (SQLite in the state
 directory) and transmits nothing for the mailbox. A message: `id`, `kind`
-(`inbox`: to this account's callsign, kept on the account; `store`: left
-here for another station, kept for the whole station), `from_call`,
-`to_call`, `text`, `received`, `read`, `delivered` (UTC seconds or `null`).
+(`inbox`: to this account's callsign or a group it chose, kept on the
+account; `store`: left here for another station or a group, kept for the
+whole station), `from_call`, `to_call`, `text`, `received`, `read`,
+`delivered` (UTC seconds or `null`), `delivered_to` (a group's message: the
+stations it was handed out to, each once).
 A client without an account (the CLI) gets `no_log`.
 
 | Request | Fields | Answer |
 |---|---|---|
 | `js8_mailbox_list` | — | `messages`: the account's inbox and the station's store, newest first; a stored message not handed out goes after 7 days |
-| `js8_mailbox_add` | `kind`, `from`, `to`, `text` (1–500 characters, ASCII 32–126) | `message`; the same message within an hour is kept once; `inbox` only to the account's own callsign (`invalid_value`), `store` only with `[js8] mailbox` (`forbidden`); `mailbox_full` at 500 messages |
+| `js8_mailbox_add` | `kind`, `from`, `to`, `text` (1–500 characters, ASCII 32–126) | `message`; the same message within an hour is kept once; `inbox` only to the account's own callsign or a group (`invalid_value`), `store` only with `[js8] mailbox` (`forbidden`); `mailbox_full` at 500 messages |
 | `js8_mailbox_read` | `message_id` | `message` |
-| `js8_mailbox_delivered` | `message_id` (a stored message) | `message`, marked handed out |
+| `js8_mailbox_delivered` | `message_id` (a stored message), `to` (the station it went to) | `message`, marked handed out; a group's message gets `to` in `delivered_to` and stays for the other stations; `invalid_value` when a station's message is not for `to` |
 | `js8_mailbox_delete` | `message_id` | — (`unknown_message` if not this account's or the station's) |
 
 After a change every logged-in page gets a `js8_mailbox_changed` event.

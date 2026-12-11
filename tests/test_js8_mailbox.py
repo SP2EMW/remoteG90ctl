@@ -50,10 +50,29 @@ def test_the_inbox_is_the_accounts_the_store_the_stations(tmp_path: Path) -> Non
     with pytest.raises(MailboxError):
         box.delete("SP2XYZ", mine["id"])
     with pytest.raises(MailboxError):
-        box.delivered("SP1ABC", mine["id"])  # only a stored message is handed out
+        box.delivered("SP1ABC", mine["id"], "DL1ABC")  # only a stored message is handed out
+    with pytest.raises(MailboxError):
+        box.delivered("SP1ABC", kept["id"], "SP1XYZ")  # not the station it is for
     assert box.mark_read("SP1ABC", mine["id"])["read"] is not None
     box.delete("SP1ABC", mine["id"])
     assert len(box.messages("SP1ABC")) == 1
+
+
+def test_a_groups_message_goes_to_each_station_once(tmp_path: Path) -> None:
+    clock = Clock()
+    box = Mailbox(tmp_path, clock=clock)
+    group = box.add("store", "SP1ABC", "DL1ABC", "@SPEMCOMM", "NET AT 18")
+    box.add("inbox", "SP1ABC", "DL1ABC", "@SPEMCOMM", "ALL WELL")  # to a chosen group
+    box.delivered("SP1ABC", group["id"], "SP9ZZZ")
+    again = box.delivered("SP1ABC", group["id"], "SP9ZZZ/P")
+    assert again["delivered"] is None  # still there for the other stations
+    assert again["delivered_to"] == ["SP9ZZZ"]
+    box.delivered("SP1ABC", group["id"], "SP2XYZ")
+    listed = {m["kind"]: m for m in box.messages("SP1ABC")}
+    assert listed["store"]["delivered_to"] == ["SP9ZZZ", "SP2XYZ"]
+    clock.now += STORE_DAYS * 86400 + 1  # gone after 7 days, with its recipients
+    assert [m["kind"] for m in box.messages("SP1ABC")] == ["inbox"]
+    assert box._db.execute("SELECT COUNT(*) FROM delivered_to").fetchone()[0] == 0
 
 
 def test_a_message_heard_again_is_kept_once(tmp_path: Path) -> None:
@@ -71,7 +90,7 @@ def test_stored_messages_go_after_7_days_unless_handed_out(tmp_path: Path) -> No
     waiting = box.add("store", "SP1ABC", "DL1ABC", "SP9ZZZ", "ONE")
     handed = box.add("store", "SP1ABC", "DL1ABC", "SP9ZZZ", "TWO")
     inbox = box.add("inbox", "SP1ABC", "DL1ABC", "SP1ABC", "THREE")
-    assert box.delivered("SP1ABC", handed["id"])["delivered"] is not None
+    assert box.delivered("SP1ABC", handed["id"], "SP9ZZZ/P")["delivered"] is not None
     clock.now += STORE_DAYS * 86400 + 1
     ids = {m["id"] for m in box.messages("SP1ABC")}
     assert ids == {handed["id"], inbox["id"]}
@@ -83,7 +102,7 @@ def test_what_is_refused(tmp_path: Path) -> None:
     for kind, sender, to, text in (
         ("other", "DL1ABC", "SP9ZZZ", "X"),
         ("store", "DL 1ABC", "SP9ZZZ", "X"),
-        ("store", "DL1ABC", "@R1EMCOR", "X"),
+        ("store", "@R1EMCOR", "SP9ZZZ", "X"),
         ("store", "DL1ABC", "SP9ZZZ", ""),
         ("store", "DL1ABC", "SP9ZZZ", "Ł"),
         ("store", "DL1ABC", "SP9ZZZ", "X" * 501),
@@ -120,6 +139,8 @@ async def test_the_mailbox_requests(web: Any) -> None:  # noqa: F811
     inbox, _ = await _add(ws, kind="inbox", **{"from": "DL1ABC"}, to=ME, text="HI")
     assert inbox["ok"], inbox
     other, _ = await _add(ws, kind="inbox", **{"from": "DL1ABC"}, to="SP9ZZZ", text="HI")
+    group, _ = await _add(ws, kind="inbox", **{"from": "DL1ABC"}, to="@SPEMCOMM", text="HI")
+    assert group["ok"], group
     assert other["error"] == "invalid_value"
     # For another station only with [js8] mailbox.
     store = {"kind": "store", "from": "DL1ABC", "to": "SP9ZZZ", "text": "FOR YOU"}
@@ -129,9 +150,11 @@ async def test_the_mailbox_requests(web: Any) -> None:  # noqa: F811
     assert kept["ok"]
     assert "js8_mailbox_changed" in events  # the pages refresh
     listed = await ask(ws, "js8_mailbox_list")
-    assert [m["kind"] for m in listed["messages"]] == ["store", "inbox"]
+    assert [m["kind"] for m in listed["messages"]] == ["store", "inbox", "inbox"]
     message_id = kept["message"]["id"]
-    assert (await ask(ws, "js8_mailbox_delivered", message_id=message_id))["message"]["delivered"]
+    assert (await ask(ws, "js8_mailbox_delivered", message_id=message_id, to="SP9ZZZ"))["message"][
+        "delivered"
+    ]
     assert (await ask(ws, "js8_mailbox_delete", message_id=message_id))["ok"]
     assert (await ask(ws, "js8_mailbox_delete", message_id=message_id))[
         "error"

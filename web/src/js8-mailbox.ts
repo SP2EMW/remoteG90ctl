@@ -9,15 +9,16 @@
 // (https://github.com/JS8Call-improved/JS8Call-improved, file
 // JS8_Mainwindow/processCommandActivity.cpp; GPL-3.0-or-later; (C) 2018
 // Jordan Sherer KN4CRD and the JS8Call-improved developers): only to this
-// station itself, never to a group or @ALLCALL; a message whose checksum
-// does not match is not kept.
+// station itself or a group chosen in the mailbox (owner's decisions
+// 2026-12-11), never to @ALLCALL; a message whose checksum does not match
+// is not kept.
 
 import { isCallsign } from "./callsign.js";
 import { checksum16 } from "./js8-pack.js";
 
 export type Js8Mail =
   | { kind: "msg"; from: string; to: string; text: string } // for this station's inbox
-  | { kind: "msg_to"; from: string; target: string; text: string } // to keep for another station
+  | { kind: "msg_to"; from: string; target: string; text: string } // to keep for another station or a chosen group
   | { kind: "query_msgs"; from: string } // "do you have messages for me?"
   | { kind: "query_msg"; from: string; id: number }; // "hand me message n"
 
@@ -31,6 +32,13 @@ export interface Js8Kept {
   received: number; // UTC seconds
   read: number | null;
   delivered: number | null;
+  delivered_to: string[]; // a group's message: the stations it went to
+}
+
+// A group the mailbox may keep messages for: "@" and a name, not one the
+// whole band uses (@ALLCALL, @HB) or JS8Call's spotting ones.
+export function isMailGroup(group: string): boolean {
+  return /^@[A-Z0-9/]{1,12}$/.test(group) && !["@ALLCALL", "@HB", "@APRSIS", "@JS8NET"].includes(group);
 }
 
 const LINE = /^(\S+): (\S+) (MSG TO:|MSG(?= |$)|QUERY MSGS\??(?= |$)|QUERY(?= |$))\s*(.*)$/;
@@ -53,13 +61,14 @@ export function withoutChecksum(rest: string): string | null {
   return checksum16(body) === trimmed.slice(space + 1) ? body : null;
 }
 
-// A complete decoded message ("DL1ABC: SP2EMW MSG HELLO 5GA") for this station.
-export function parseMail(text: string, mycall: string): Js8Mail | null {
+// A complete decoded message ("DL1ABC: SP2EMW MSG HELLO 5GA") for this
+// station or one of the groups chosen in the mailbox.
+export function parseMail(text: string, mycall: string, groups: readonly string[] = []): Js8Mail | null {
   const match = LINE.exec(text.trim());
   if (match === null) return null;
   const [, from, to, command, rest] = match;
   if (from === "<....>" || from.startsWith("@") || baseCall(from) === baseCall(mycall)) return null;
-  if (to !== mycall && to !== baseCall(mycall)) return null;
+  if (to !== mycall && to !== baseCall(mycall) && !(isMailGroup(to) && groups.includes(to))) return null;
   if (command.startsWith("QUERY MSGS")) return { kind: "query_msgs", from };
   const body = withoutChecksum(rest);
   if (body === null || body === "") return null;
@@ -68,18 +77,24 @@ export function parseMail(text: string, mycall: string): Js8Mail | null {
     return asked === null ? null : { kind: "query_msg", from, id: Number(asked[1]) };
   }
   if (command === "MSG") return { kind: "msg", from, to, text: body };
-  // MSG TO:X text: kept for a station, never for a group.
+  // MSG TO:X text: kept for a station, or for a chosen group.
   const words = body.replace(/^TO:/, "").trim().split(/\s+/);
   const target = (words.shift() ?? "").toUpperCase();
   const message = words.join(" ");
-  if (message === "" || !isCallsign(baseCall(target))) return null;
+  if (message === "") return null;
+  if (target.startsWith("@") ? !(isMailGroup(target) && groups.includes(target)) : !isCallsign(baseCall(target))) return null;
   return { kind: "msg_to", from, target, text: message };
 }
 
-// The stored messages not handed out yet for a station, oldest first.
-export function waitingFor(messages: readonly Js8Kept[], call: string): Js8Kept[] {
+// The stored messages not handed out yet to a station, oldest first: those
+// for it, and with groups those for a group it has not had yet (any station
+// may take a group's message, as in JS8Call).
+export function waitingFor(messages: readonly Js8Kept[], call: string, groups = true): Js8Kept[] {
   const who = baseCall(call);
-  return messages.filter((m) => m.kind === "store" && m.delivered === null && baseCall(m.to_call) === who).sort((a, b) => a.id - b.id);
+  return messages
+    .filter((m) => m.kind === "store" && m.delivered === null)
+    .filter((m) => (m.to_call.startsWith("@") ? groups && !m.delivered_to.includes(who) : baseCall(m.to_call) === who))
+    .sort((a, b) => a.id - b.id);
 }
 
 // "MSG ID 3", or "MSG ID 3 +2" with two more waiting (as JS8Call, without its stray ")").

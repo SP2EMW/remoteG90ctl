@@ -616,7 +616,7 @@ class ServerCore:
                 if request.type == "js8_mailbox_read":
                     result = mailbox.mark_read(account, message_id)
                 elif request.type == "js8_mailbox_delivered":
-                    result = mailbox.delivered(account, message_id)
+                    result = mailbox.delivered(account, message_id, fields.get("to"))
                 else:
                     mailbox.delete(account, message_id)
                     result = None
@@ -634,9 +634,13 @@ class ServerCore:
         if kind == "store" and not self._config.js8.mailbox:
             # A message for another station only with the key (D68).
             return FORBIDDEN, "[js8] mailbox is off in the server configuration"
-        if kind == "inbox" and (not isinstance(to, str) or base_call(to) != base_call(account)):
-            # The inbox is the account whose callsign the message is for.
-            return INVALID_VALUE, f"to: not {account}"
+        if kind == "inbox" and (
+            not isinstance(to, str)
+            or (not to.startswith("@") and base_call(to) != base_call(account))
+        ):
+            # The inbox is the account whose callsign (or chosen group) the
+            # message is for.
+            return INVALID_VALUE, f"to: not {account} or a group"
         return None
 
     def open_session(self, context: ClientContext, send: Callable[[Message], None]) -> Session:

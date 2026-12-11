@@ -564,13 +564,16 @@ station only, never to a group, as in JS8Call-improved: it puts our last
 message and its addressee in the text field when the field is empty, even
 with AUTO ticked; only Send transmits it (2026-12-11). The mailbox (owner's decisions
 2026-12-11), as in JS8Call-improved, only for messages to this station
-itself (not to a group or @ALLCALL) whose checksum matches: a MSG goes into
-the inbox of the account with that callsign and is acknowledged (ACK); a
-MSG TO: is kept for the station it names (a callsign, not a group), for the
-whole station, only with `mailbox = true` and AUTO ticked, and is
-acknowledged; QUERY MSGS is answered "YES MSG ID n" (+k) when something
+or to a group chosen in the window's mailbox (a list of its own, kept on
+the account; never @ALLCALL or @HB) whose checksum matches: a MSG goes into
+the inbox of the account with that callsign (or that chose the group) and
+is acknowledged (ACK); a MSG TO: is kept for the station or chosen group it
+names, for the whole station, only with `mailbox = true` and AUTO ticked,
+and is acknowledged; a group's message goes to every station that asks for
+it, each once; QUERY MSGS is answered "YES MSG ID n" (+k) when something
 waits for the asker, silence otherwise; with `mailbox = true` a heartbeat
-acknowledgement carries "MSG ID n" (+k) for a station something waits for.
+acknowledgement carries "MSG ID n" (+k) for a station something waits for
+(only messages for that station itself, not a group's).
 QUERY MSG n hands the message out as "MSG text FROM sender" on the
 operator's Deliver in the window's mailbox, by itself only with
 `relay = "auto"` (the server refuses an automatic hand-out otherwise). The

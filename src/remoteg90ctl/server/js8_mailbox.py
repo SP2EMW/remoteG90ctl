@@ -4,10 +4,12 @@
 Two kinds of message, in one SQLite database in the server's state directory:
 
 - ``inbox``: a MSG to the logged-in account's callsign, kept on that account;
-- ``store``: a MSG TO: from another station, kept for the station it names
-  (for the whole station, not per account), to be handed out later. A stored
-  message not handed out is deleted after 7 days; one handed out is marked
-  and kept until the operator deletes it.
+- ``store``: a MSG TO: from another station, kept for the station or group
+  it names (for the whole station, not per account), to be handed out later.
+  A stored message not handed out is deleted after 7 days; one handed out is
+  marked and kept until the operator deletes it. A message for a group goes
+  to every station that asks for it, each once (``delivered_to``), and is
+  deleted after 7 days (owner's decisions 2026-12-11, as JS8Call-improved).
 
 Message flow as in JS8Call-improved (processCommandActivity.cpp): the page
 decodes and asks the server to keep a message; the server only keeps and
@@ -36,6 +38,7 @@ MAX_PER_BOX = 500
 # The same message heard again (repeated by its sender, decoded twice) is kept once.
 DUPLICATE_S = 3600
 CALL = re.compile(r"[A-Z0-9/]{1,20}")
+GROUP = re.compile(r"@[A-Z0-9/]{1,12}")
 MAILBOX_REQUESTS = frozenset(
     {
         "js8_mailbox_list",
@@ -62,10 +65,12 @@ def base_call(call: str) -> str:
     return max(with_digit or parts or [""], key=len)
 
 
-def _call(value: object, name: str) -> str:
-    if not isinstance(value, str) or not CALL.fullmatch(value.strip().upper()):
-        raise MailboxError("invalid_value", f"{name}: a callsign expected")
-    return value.strip().upper()
+def _call(value: object, name: str, *, group: bool = False) -> str:
+    call = value.strip().upper() if isinstance(value, str) else ""
+    if not CALL.fullmatch(call) and not (group and GROUP.fullmatch(call)):
+        expected = "a callsign or a group" if group else "a callsign"
+        raise MailboxError("invalid_value", f"{name}: {expected} expected")
+    return call
 
 
 def _text(value: object) -> str:
@@ -90,6 +95,7 @@ class Mailbox:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")
+        self._db.execute("PRAGMA foreign_keys=ON")
         self._db.executescript(
             """
             CREATE TABLE IF NOT EXISTS message (
@@ -104,6 +110,12 @@ class Mailbox:
                 delivered REAL
             );
             CREATE INDEX IF NOT EXISTS message_by_box ON message (kind, account);
+            CREATE TABLE IF NOT EXISTS delivered_to (
+                message_id INTEGER NOT NULL REFERENCES message (id) ON DELETE CASCADE,
+                call TEXT NOT NULL,
+                at REAL NOT NULL,
+                PRIMARY KEY (message_id, call)
+            );
             """
         )
         self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -126,7 +138,7 @@ class Mailbox:
         if kind not in KINDS:
             raise MailboxError("invalid_value", f"kind: one of {', '.join(KINDS)}")
         sender = _call(from_call, "from")
-        to = _call(to_call, "to")
+        to = _call(to_call, "to", group=True)
         body = _text(text)
         box = account if kind == "inbox" else ""
         now = self._clock()
@@ -158,7 +170,14 @@ class Mailbox:
         ).fetchone()
         if row is None:
             raise MailboxError("unknown_message", f"no message {message_id}")
-        return dict(row)
+        return self._with_recipients(dict(row))
+
+    def _with_recipients(self, message: dict[str, Any]) -> dict[str, Any]:
+        """``delivered_to``: the stations a group's message went to."""
+        rows = self._db.execute(
+            "SELECT call FROM delivered_to WHERE message_id=? ORDER BY at, rowid", (message["id"],)
+        ).fetchall()
+        return {**message, "delivered_to": [r["call"] for r in rows]}
 
     def _mine(self, account: str, message_id: int) -> dict[str, Any]:
         """A message the account may see: its own inbox, or the station's store."""
@@ -178,7 +197,7 @@ class Mailbox:
             " WHERE kind='store' OR account=? ORDER BY received DESC, id DESC",
             (account,),
         ).fetchall()
-        return [dict(r) for r in rows]
+        return [self._with_recipients(dict(r)) for r in rows]
 
     def mark_read(self, account: str, message_id: int) -> dict[str, Any]:
         self._mine(account, message_id)
@@ -187,11 +206,21 @@ class Mailbox:
         )
         return self._get(message_id)
 
-    def delivered(self, account: str, message_id: int) -> dict[str, Any]:
-        """A stored message handed out in full: kept, marked, not offered again."""
+    def delivered(self, account: str, message_id: int, to_call: object) -> dict[str, Any]:
+        """A stored message handed out in full to ``to_call``: kept, marked, not
+        offered again (a group's message: not again to that station)."""
         message = self._mine(account, message_id)
         if message["kind"] != "store":
             raise MailboxError("invalid_value", "only a stored message is handed out")
+        to = base_call(_call(to_call, "to"))
+        if message["to_call"].startswith("@"):
+            self._db.execute(
+                "INSERT OR IGNORE INTO delivered_to (message_id, call, at) VALUES (?, ?, ?)",
+                (message_id, to, self._clock()),
+            )
+            return self._get(message_id)
+        if base_call(message["to_call"]) != to:
+            raise MailboxError("invalid_value", f"to: message {message_id} is not for {to}")
         self._db.execute(
             "UPDATE message SET delivered=? WHERE id=? AND delivered IS NULL",
             (self._clock(), message_id),
