@@ -121,6 +121,11 @@ export class SlotCollector {
         if (this.start !== null) {
           this.onSlot({ startMs: this.start, samples: this.buffer, coverage: Math.min(1, this.filled / this.slotSamples) });
           this.buffer = new Float32Array(this.slotSamples);
+        } else {
+          // After reset() the buffer still holds audio from before the
+          // retuning: the new slot starts silent (as ft8.ts begin(); code
+          // review 2026-12-11, E1).
+          this.buffer.fill(0);
         }
         this.start = slotStart;
         this.filled = 0;

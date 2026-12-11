@@ -172,6 +172,33 @@ test("the audio is cut into the 10-second slots by the clock", () => {
   assert.equal(slots[1].samples[RATE * 10 - 1], 0.5);
 });
 
+test("after a retuning the slot being filled starts again silent", () => {
+  // Code review 2026-12-11, E1: no audio from before the retuning.
+  const collector = new SlotCollector(RATE);
+  const slots = [];
+  collector.onSlot = (s) => slots.push(s);
+  const t0 = Date.UTC(2026, 11, 7, 12, 0, 0); // a slot's start
+  const clock = (seq) => {
+    if (seq % 50 === 0) collector.setClock({ seq, utcMs: t0 + seq * 20, synchronized: true });
+  };
+  const loud = new Float32Array(960).fill(0.5);
+  const quiet = new Float32Array(960).fill(0.1);
+  for (let seq = 0; seq < 100; seq++) {
+    clock(seq);
+    collector.push(seq, loud);
+  } // 2 s before the retuning
+  collector.reset();
+  for (let seq = 100; seq < 550; seq++) {
+    clock(seq);
+    collector.push(seq, quiet);
+  } // the rest of the slot and into the next
+  assert.equal(slots.length, 1);
+  assert.equal(slots[0].startMs, t0);
+  assert.equal(slots[0].samples[0], 0); // not 0.5
+  assert.equal(slots[0].samples[RATE * 2 + 10], Math.fround(0.1));
+  assert.ok(Math.abs(slots[0].coverage - 0.8) < 0.01, `${slots[0].coverage}`);
+});
+
 test("results are kept for three hours", () => {
   const now = Date.UTC(2026, 11, 7, 12, 0, 0);
   const heard = [
