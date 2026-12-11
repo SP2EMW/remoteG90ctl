@@ -18,11 +18,13 @@ import numpy as np
 import pytest
 
 from remoteg90ctl.config import Js8Config
+from remoteg90ctl.server.callsign import looks_like_callsign
 from remoteg90ctl.server.js8_tx import (
     SUBMODES,
     Js8Error,
     check_timing,
     crc12,
+    directed_to,
     frame_kind,
     make_signal,
     message_bits,
@@ -398,3 +400,33 @@ async def test_the_radio_is_not_retuned_while_transmitting(web: Any) -> None:  #
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     assert (await ask(ws, "set_mode", mode="AM"))["ok"]
     await ws.close()
+
+
+async def test_automations_answer_only_callsigns(web: Any) -> None:  # noqa: F811
+    # Owner's decision 2026-12-11: not to a decoding error ("111ABC" here).
+    system, client, sink, _ = web
+    system.core._config = replace(system.core._config, js8=Js8Config(hb_ack=True, auto_reply=True))
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    for frame, auto in (("U3vCf0tjejq4", "hb_ack"), ("U3vCf0tjejaQ", "reply")):
+        bad = {**NORMAL, "frame": frame, "flags": 3, "tone_hz": 800, "auto": auto}
+        answer = await ask(ws, "js8_transmit", lease=lease, **bad)
+        assert answer["error"] == "invalid_value", answer
+        assert "111ABC" in answer["message"]
+    assert sink.frames == []
+    # By hand it may go: the operator decides.
+    manual = {**NORMAL, "frame": "U3vCf0tjejaQ", "flags": 3}
+    assert (await ask(ws, "js8_transmit", lease=lease, **manual))["ok"]
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await ws.close()
+
+
+def test_what_looks_like_a_callsign() -> None:
+    for call in ("SP2EMW", "HF100PZK", "DR2026XMAS", "3DA0XYZ", "4U1UN", "DL/SP2EMW", "SP2EMW/P"):
+        assert looks_like_callsign(call), call
+    for word in ("5MURAVO5F", "111ABC", "JO93", "RR73", "599", "HEARTBEAT", ""):
+        assert not looks_like_callsign(word), word
+    assert directed_to(ACK, 3) is not None
+    assert directed_to("U3vCf0tjejq4", 3) == "111ABC"
+    assert directed_to(HB, 3) is None

@@ -548,7 +548,12 @@ reply is under way: from the same page, in one of the two periods after its
 previous frame (code review 2026-12-11). Off the band's JS8 frequency in U-D
 the window sends nothing (before every frame, as FT8/FT4), clears HB and
 AUTO, and pauses reception until the radio is back (owner's decision
-2026-12-11). Relay may be set in the
+2026-12-11). The automations answer only what looks like a callsign — a
+prefix, one to four digits, one to seven letters, as special event calls
+(HF100PZK, DR2026XMAS), with its prefix in the ITU's table on the page — never
+a decoding error such as 5MURAVO5F; the server checks the shape of the
+addressee of every automatic acknowledgement and reply; by hand the operator
+may still send to anything (owner's decisions 2026-12-11). Relay may be set in the
 JS8 window by the administrator only, for the whole station (not per
 account), never above the key: with `relay = "ask"` in the configuration
 the window cannot choose `"auto"`; choosing `"auto"` shows a warning about

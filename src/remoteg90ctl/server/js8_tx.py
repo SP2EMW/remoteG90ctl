@@ -227,6 +227,47 @@ def frame_kind(frame: str, flags: int) -> str:
     return "reply" if kind == 3 and command in REPLY_COMMANDS else "other"
 
 
+_CALL_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ /@"
+_NBASECALL = 37 * 36 * 10 * 27 * 27 * 27
+
+
+def _unpack_callsign(value: int, portable: bool) -> str | None:
+    """A 28-bit callsign of a directed frame (JS8Call's Varicode::unpackCallsign);
+    None for a group or the compound marker, which are not callsigns."""
+    if value >= _NBASECALL:
+        return None
+    word = [""] * 6
+    word[5] = _CALL_ALPHABET[value % 27 + 10]
+    value //= 27
+    word[4] = _CALL_ALPHABET[value % 27 + 10]
+    value //= 27
+    word[3] = _CALL_ALPHABET[value % 27 + 10]
+    value //= 27
+    word[2] = _CALL_ALPHABET[value % 10]
+    value //= 10
+    word[1] = _CALL_ALPHABET[value % 36]
+    value //= 36
+    word[0] = _CALL_ALPHABET[value] if value < len(_CALL_ALPHABET) else ""
+    call = "".join(word)
+    if call.startswith("3D0"):
+        call = "3DA0" + call[3:]
+    if call[0] == "Q" and call[1].isalpha():
+        call = "3X" + call[1:]
+    call = call.strip()
+    return f"{call}/P" if portable else call
+
+
+def directed_to(frame: str, flags: int) -> str | None:
+    """The station a directed frame (type 3) is for; None for anything else."""
+    if flags & FLAG_DATA:
+        return None
+    bits = message_bits(frame, flags)
+    if (bits[0] << 2 | bits[1] << 1 | bits[2]) != 3:
+        return None
+    value = int("".join(str(b) for b in bits[31:59]), 2)
+    return _unpack_callsign(value, bool(bits[65]))
+
+
 def tones(frame: str, flags: int, submode: Js8Submode) -> list[int]:
     """The 79 tones: Costas, 29 of parity, Costas, 29 of the message, Costas."""
     message = np.array(message_bits(frame, flags), dtype=np.uint8)

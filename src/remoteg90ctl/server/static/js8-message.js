@@ -12,6 +12,7 @@
 // JS8_Main/Varicode.cpp, JS8_JSC/JSC.cpp and JS8_Mode/DecodedText.cpp;
 // GPL-3.0-or-later; (C) 2018 Jordan Sherer KN4CRD and the JS8Call-improved
 // developers). Reception only: none of the packing for transmission is here.
+import { isCallsign } from "./callsign.js";
 // ---- The flags and frame types
 export const FLAG_FIRST = 1; // the first frame of a message
 export const FLAG_LAST = 2; // the last frame of a message
@@ -333,9 +334,9 @@ export function unpackFrame(frame, flags, jsc) {
     }
     return raw;
 }
-const CALLSIGN = /^(?:[A-Z0-9]{1,4}\/)?[A-Z0-9]{0,3}[0-9][A-Z0-9]{0,4}(?:\/[A-Z0-9]{1,4})?$/;
+// A callsign by the one test of every window (callsign.ts).
 function isCall(word) {
-    return CALLSIGN.test(word) && /[A-Z]/.test(word) && /[0-9]/.test(word);
+    return isCallsign(word);
 }
 function bare(call) {
     return call.toUpperCase().replace(/\/P$/, "");

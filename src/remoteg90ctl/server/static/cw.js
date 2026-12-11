@@ -9,6 +9,7 @@
 // an envelope per signal, a threshold between the signal and the noise that
 // follow each by itself, the speed tracked from the lengths of the elements.
 // See docs/third-party.md.
+import { findCallsigns } from "./callsign.js";
 import { fft } from "./rxdsp.js";
 export const MAX_CHANNELS = 8;
 export const TONE_MIN_HZ = 250;
@@ -298,22 +299,21 @@ export function speedFrom(marks, dotMs) {
     const weight = split > 0 ? 0.7 : 0.3; // two groups say more than one
     return Math.min(MAX_DOT_MS, Math.max(MIN_DOT_MS, dotMs * (1 - weight) + estimate * weight));
 }
-// A callsign in text: a prefix with a digit and a suffix of letters, up to 7
-// for special event calls such as DM4RLENE (owner's decision 2026-12-02).
-const CALL = /\b(?:[A-Z]{1,2}\d?|\d[A-Z])\d[A-Z]{1,7}(?:\/[A-Z0-9]{1,4})?\b/g;
+// Callsigns in text: the one test for every window (callsign.ts; owner's
+// decision 2026-12-11), with special event calls such as DM4RLENE and HF100PZK.
 export function lastCall(text) {
-    const calls = text.match(CALL);
-    return calls === null ? null : calls[calls.length - 1];
+    const calls = findCallsigns(text);
+    return calls.length === 0 ? null : calls[calls.length - 1].call;
 }
 // Text cut into plain parts and callsigns, in order (RTTY highlights them).
 export function splitCalls(text) {
     const parts = [];
     let from = 0;
-    for (const match of text.matchAll(CALL)) {
-        if (match.index > from)
-            parts.push(text.slice(from, match.index));
-        parts.push({ call: match[0] });
-        from = match.index + match[0].length;
+    for (const { call, index } of findCallsigns(text)) {
+        if (index > from)
+            parts.push(text.slice(from, index));
+        parts.push({ call });
+        from = index + call.length;
     }
     if (from < text.length)
         parts.push(text.slice(from));
