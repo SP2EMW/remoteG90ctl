@@ -286,6 +286,7 @@ async def test_status_shows_the_js8_keys(web: Any) -> None:  # noqa: F811
         "auto_reply": False,
         "mailbox": False,
         "relay": "ask",
+        "relay_key": "ask",
     }
     await ws.close()
 

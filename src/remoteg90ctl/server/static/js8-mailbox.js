@@ -51,7 +51,19 @@ export function parseMail(text, mycall, groups = []) {
     if (command.startsWith("QUERY MSGS"))
         return { kind: "query_msgs", from };
     const body = withoutChecksum(rest);
-    if (body === null || body === "")
+    return body === null ? null : mailOf(from, to, command, body, groups);
+}
+const COMMAND = /^(MSG TO:|MSG(?= |$)|QUERY MSGS\??(?= |$)|QUERY(?= |$))\s*(.*)$/;
+// A mailbox command in a relayed message's text ("MSG HELLO", "QUERY MSGS"),
+// as if it had come straight from `from` (as JS8Call-improved), or null.
+export function relayedMail(from, mycall, text, groups = []) {
+    const match = COMMAND.exec(text.trim());
+    return match === null ? null : mailOf(from, baseCall(mycall), match[1], match[2].trim(), groups);
+}
+function mailOf(from, to, command, body, groups) {
+    if (command.startsWith("QUERY MSGS"))
+        return { kind: "query_msgs", from };
+    if (body === "")
         return null;
     if (command === "QUERY") {
         const asked = /^MSG (\d{1,9})$/.exec(body);

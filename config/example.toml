@@ -149,7 +149,8 @@ listen = ["127.0.0.1:8078"]
 # hb_ack = false
 # auto_reply = false
 # mailbox = false
-# relay = "ask"        # "ask" or "auto" (relay itself not built yet)
+# relay = "ask"        # "ask" or "auto": the highest the administrator may
+#                      # choose in the JS8 window (off, ask, auto)
 
 [logging]
 level = "INFO"

@@ -585,7 +585,21 @@ at most 500 messages per inbox and in the store. Relay may be set in the
 JS8 window by the administrator only, for the whole station (not per
 account), never above the key: with `relay = "ask"` in the configuration
 the window cannot choose `"auto"`; choosing `"auto"` shows a warning about
-ITU RR No. 25.3 (owner's decisions 2026-12-10). The operator
+ITU RR No. 25.3 (owner's decisions 2026-12-10). The window offers `off`,
+`ask` and `auto` (owner's decisions 2026-12-11); the choice is kept on the
+server (`ask` until one is made, `off` when its file cannot be read) and
+governs handing out kept messages too. Relay works as in JS8Call-improved,
+only for messages to this station itself (not through a group or
+@ALLCALL) whose checksum matches: a request to pass a message on ("A:
+ME> B TEXT") goes on as "B>TEXT *DE* A" on the operator's Forward in the
+mailbox (it waits 30 minutes), by itself only with `auto` and AUTO ticked;
+with `off` it is only shown, and nothing is kept for others. A message that
+came here through others ("… *DE* A") is handled as if it came from its
+writer (MSG, MSG TO:, QUERY MSGS, QUERY MSG n, the queries), its answer or
+ACK going back along the path; through others such an answer goes by
+itself only with `auto`, AUTO and `auto_reply`, otherwise it fills the
+text field. The server accepts an automatic frame beginning with ">" (a
+message passed on, or an answer along a path) only with relay `auto`. The operator
 watchdog (6 minutes without a click or key press) stops all of them, as it
 stops everything else (owner's choice 2026-12-09); other rules for
 emergency communication belong to the planned EmComm window.

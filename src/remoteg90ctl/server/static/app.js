@@ -25,7 +25,8 @@ import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beacon
 import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
 import { buildFrames, isOwnGroup, JscEncoder, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
 import { formatJs8Snr, parseQuery, replyText } from "./js8-reply.js";
-import { deliveryText, isMailGroup, messageIds, parseMail, waitingFor } from "./js8-mailbox.js";
+import { baseCall, deliveryText, isMailGroup, messageIds, parseMail, relayedMail, waitingFor } from "./js8-mailbox.js";
+import { alongPath, forwardText, parseRelay } from "./js8-relay.js";
 import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
@@ -4211,6 +4212,8 @@ const JS8_KEY = "remoteg90ctl.js8";
 const JS8_SUBMODE_LETTER = { Normal: "A", Fast: "B", Turbo: "C", Slow: "E" };
 const JS8_QUEUE_MAX = 6; // periods waiting for the decoder; older ones are dropped
 // In the "to" list besides JS8Call's own groups (owner's decision 2026-12-10).
+// A request to pass a message on waits this long for the operator's Forward.
+const JS8_RELAY_WAIT_MS = 30 * 60000;
 const JS8_FIXED_GROUPS = ["@R1EMCOR"];
 const JS8_WATCHDOG_MS = 6 * 60 * 1000; // AGENTS.md section 10 (D68): everything stops
 const JS8_LEASE_AHEAD_MS = 300; // the lease is asked for this long before the period
@@ -4230,7 +4233,7 @@ class Js8Window {
             return null;
         return `the radio left the JS8 frequency (${this.stored.band} ${dial / 1e6} MHz U-D)`;
     }
-    constructor(connection, radio, view, listening, log, mycall, locator) {
+    constructor(connection, radio, view, listening, log, mycall, locator, admin) {
         this.connection = connection;
         this.radio = radio;
         this.view = view;
@@ -4238,6 +4241,7 @@ class Js8Window {
         this.log = log;
         this.mycall = mycall;
         this.locator = locator;
+        this.admin = admin;
         this.box = el("js8");
         this.bandSelect = el("js8-band");
         this.submodeBox = el("js8-submodes");
@@ -4285,7 +4289,9 @@ class Js8Window {
         this.reportsBand = null; // the band the reports heard were given on
         // The mailbox (D68; owner's decisions 2026-12-11), kept on the server.
         this.mailbox = [];
-        this.askedFor = new Map(); // stored message id -> the station that asked for it
+        this.askedFor = new Map(); // stored message id -> the path back to the station that asked for it
+        // Requests to pass a message on, waiting for the operator's Forward (D68).
+        this.relays = [];
         this.mailRows = el("js8-mail-rows");
         this.mailState = el("js8-mail-state");
         // Set by the page: called before reception starts (it ends a pause).
@@ -4326,6 +4332,7 @@ class Js8Window {
             this.stored.mailGroups = [];
         this.stored.mailGroups = this.stored.mailGroups.filter((g) => typeof g === "string" && isMailGroup(g));
         this.installMailGroups();
+        this.installRelay();
         this.bandSelect.replaceChildren(...Object.entries(JS8_DIAL_HZ).map(([name, hz]) => new Option(`${name} ${(hz / 1e6).toFixed(4)}`, name)));
         this.bandSelect.value = this.stored.band;
         this.submodeBox.replaceChildren(...SUBMODES.map((mode) => {
@@ -4589,6 +4596,11 @@ class Js8Window {
             if (line.open || line.incomplete || line.fragment || line.key.startsWith("tx:") || this.answered.has(line.key))
                 continue;
             this.answered.add(line.key);
+            const relay = parseRelay(line.text, this.mycall);
+            if (relay !== null) {
+                this.handleRelay(relay, line.snr, line.lastMs);
+                continue;
+            }
             const mail = parseMail(line.text, this.mycall, this.stored.mailGroups);
             if (mail !== null) {
                 void this.handleMail(mail, line.lastMs);
@@ -4637,21 +4649,90 @@ class Js8Window {
             this.fillText(text);
         }
     }
+    // An answer back along a relay path (as JS8Call-improved): through others
+    // it goes by itself only with relay "auto" as well (D68).
+    answerPath(path, text, at, mailbox = false, onSent) {
+        if (path.length <= 1 && onSent === undefined) {
+            this.answer(path[0] ?? "", text, at, mailbox);
+            return;
+        }
+        const out = alongPath(path, text);
+        const keys = this.keys;
+        const relayed = path.length > 1;
+        const auto = this.autoBox.checked &&
+            keys !== null &&
+            (relayed ? keys.auto_reply && keys.relay === "auto" : keys.relay === "auto") &&
+            (!mailbox || keys.mailbox) &&
+            isCallsign(out.to);
+        if (auto) {
+            const kind = relayed ? "relay" : "delivery";
+            if (!this.replies.some((r) => r.to === out.to && r.text === out.text))
+                this.replies.push({ to: out.to, text: out.text, at, auto: kind, onSent });
+        }
+        else if (onSent === undefined && !this.sending && this.textInput.value.trim() === "") {
+            this.setTo(out.to);
+            this.fillText(out.text);
+        }
+    }
+    // ---- Relay (D68; owner's decisions 2026-12-11), as JS8Call-improved: a
+    // request to pass a message on waits for the operator's Forward, unless
+    // relay is "auto" and AUTO is ticked; a message that came here through
+    // others is answered back along its path. With relay "off" nothing.
+    handleRelay(relay, snr, at) {
+        const keys = this.keys;
+        if (keys === null || keys.relay === "off") {
+            this.mailState.textContent = `${relay.from}: a relayed message; relay is off for this station`;
+            return;
+        }
+        if (relay.kind === "forward") {
+            const text = forwardText(relay);
+            if (keys.relay === "auto" && this.autoBox.checked && isCallsign(relay.next)) {
+                if (!this.replies.some((r) => r.to === relay.next && r.text === text))
+                    this.replies.push({ to: relay.next, text, at, auto: "relay" });
+                return;
+            }
+            if (!this.relays.some((r) => r.from === relay.from && r.next === relay.next && r.text === relay.text)) {
+                this.relays.push({ from: relay.from, next: relay.next, text: relay.text, at });
+            }
+            this.showMailbox();
+            this.txState.textContent = `${relay.from} asks to pass a message to ${relay.next}: Forward in the mailbox sends it`;
+            return;
+        }
+        // For this station: as if it had come straight from the one who wrote it.
+        const path = relay.path;
+        const writer = path[path.length - 1];
+        const mail = relayedMail(writer, this.mycall, relay.text, this.stored.mailGroups);
+        if (mail !== null) {
+            void this.handleMail(mail, at, path);
+            return;
+        }
+        const query = parseQuery(`${writer}: ${baseCall(this.mycall)} ${relay.text}`, this.mycall, []);
+        const text = query === null || query.kind === "AGN?"
+            ? null
+            : replyText(query, { snr, grid: this.locator, info: this.stored.info, status: this.stored.status, heard: [...this.heard.values()], now: this.serverNow() ?? Date.now() });
+        this.answerPath(path, text ?? "ACK", at);
+    }
+    forward(relay) {
+        this.relays = this.relays.filter((r) => r !== relay);
+        this.showMailbox();
+        void this.send(relay.next, forwardText(relay));
+    }
     // ---- The mailbox (D68; owner's decisions 2026-12-11), as JS8Call-improved:
     // a MSG to this station goes into the account's inbox and is acknowledged;
     // a MSG TO: is kept for the station it names only with [js8] mailbox and
     // AUTO ticked; QUERY MSGS is answered "YES MSG ID n" when something waits
     // (silence otherwise); QUERY MSG n hands it out on the operator's Deliver,
     // or by itself only with relay "auto".
-    async handleMail(mail, at) {
+    // path: back to the one who sent it, through any relays (nearest first).
+    async handleMail(mail, at, path = [mail.from]) {
         switch (mail.kind) {
             case "msg":
             case "msg_to": {
                 const store = mail.kind === "msg_to";
                 // A MSG to a chosen group goes into the inbox too, acknowledged as one to
                 // this station (owner's decision 2026-12-11, as JS8Call-improved).
-                if (store && (this.keys?.mailbox !== true || !this.autoBox.checked)) {
-                    this.mailState.textContent = `${mail.from} left a message for ${mail.target}: not kept (needs [js8] mailbox and AUTO)`;
+                if (store && (this.keys?.mailbox !== true || this.keys.relay === "off" || !this.autoBox.checked)) {
+                    this.mailState.textContent = `${mail.from} left a message for ${mail.target}: not kept (needs [js8] mailbox, relay not off and AUTO)`;
                     return;
                 }
                 const kept = await this.connection.request("js8_mailbox_add", {
@@ -4664,13 +4745,13 @@ class Js8Window {
                     this.mailState.textContent = `the message from ${mail.from} was not kept: ${String(kept.message ?? kept.error)}`;
                     return;
                 }
-                this.answer(mail.from, "ACK", at);
+                this.answerPath(path, "ACK", at);
                 return;
             }
             case "query_msgs": {
                 const ids = messageIds(waitingFor(this.mailbox, mail.from));
                 if (ids !== "")
-                    this.answer(mail.from, `YES ${ids}`, at, true);
+                    this.answerPath(path, `YES ${ids}`, at, true);
                 return;
             }
             case "query_msg": {
@@ -4679,13 +4760,11 @@ class Js8Window {
                     return;
                 const text = deliveryText(message);
                 // Other people's text: by itself only with relay "auto" (D68, Third parties).
-                if (this.keys?.relay === "auto" && this.keys.mailbox && this.autoBox.checked && isCallsign(mail.from)) {
-                    if (!this.replies.some((r) => r.to === mail.from && r.text === text)) {
-                        this.replies.push({ to: mail.from, text, at, auto: "delivery", onSent: () => void this.delivered(message.id, mail.from) });
-                    }
+                if (this.keys?.relay === "auto" && this.keys.mailbox && this.autoBox.checked && isCallsign(path[0])) {
+                    this.answerPath(path, text, at, true, () => void this.delivered(message.id, mail.from));
                     return;
                 }
-                this.askedFor.set(message.id, mail.from);
+                this.askedFor.set(message.id, path);
                 this.showMailbox();
                 this.txState.textContent = `${mail.from} asks for message ${message.id}: Deliver in the mailbox sends it`;
             }
@@ -4726,9 +4805,12 @@ class Js8Window {
             this.mailState.textContent = bad.length === 0 ? "" : `not a group: ${bad.join(" ")}`;
         });
     }
-    // The operator's Deliver: the stored message goes to the station that asked.
-    deliver(message, to) {
-        void this.send(to, deliveryText(message), undefined, false, () => void this.delivered(message.id, to));
+    // The operator's Deliver: the stored message goes to the station that
+    // asked, back along its path.
+    deliver(message, path) {
+        const out = alongPath(path, deliveryText(message));
+        const asker = path[path.length - 1];
+        void this.send(out.to, out.text, undefined, false, () => void this.delivered(message.id, asker));
     }
     showMailbox() {
         const cell = (text) => {
@@ -4749,7 +4831,8 @@ class Js8Window {
         this.mailRows.replaceChildren(...this.mailbox.map((m) => {
             const tr = document.createElement("tr");
             const actions = document.createElement("td");
-            const asker = this.askedFor.get(m.id);
+            const askedPath = this.askedFor.get(m.id);
+            const asker = askedPath?.[askedPath.length - 1];
             let state;
             if (m.kind === "inbox") {
                 state = "for you";
@@ -4770,12 +4853,23 @@ class Js8Window {
                 // A group's message goes to every station that asks, each once.
                 const taken = m.to_call.startsWith("@") && m.delivered_to.length > 0 ? `, handed out to ${m.delivered_to.join(" ")}` : "";
                 state = `for ${m.to_call}${taken}${asker === undefined ? "" : `, asked by ${asker}`}`;
-                if (asker !== undefined) {
-                    actions.append(button("Deliver", `Send it to ${asker} now; its text goes out under your callsign`, () => this.deliver(m, asker)));
+                if (askedPath !== undefined && asker !== undefined) {
+                    actions.append(button("Deliver", `Send it to ${asker} now; its text goes out under your callsign`, () => this.deliver(m, askedPath)));
                 }
             }
             actions.append(button("Delete", "Delete it", () => void this.mailRequest("js8_mailbox_delete", m.id)));
             tr.append(cell(new Date(m.received * 1000).toISOString().slice(5, 16).replace("T", " ")), cell(m.from_call), cell(state), cell(m.text), actions);
+            return tr;
+        }), 
+        // Requests to pass a message on (relay "ask"): Forward or Drop.
+        ...this.relays.map((r) => {
+            const tr = document.createElement("tr");
+            const actions = document.createElement("td");
+            actions.append(button("Forward", `Pass it on to ${r.next} now; its text goes out under your callsign`, () => this.forward(r)), button("Drop", "Do not pass it on", () => {
+                this.relays = this.relays.filter((x) => x !== r);
+                this.showMailbox();
+            }));
+            tr.append(cell(new Date(r.at).toISOString().slice(5, 16).replace("T", " ")), cell(r.from), cell(`relay to ${r.next}`), cell(r.text), actions);
             return tr;
         }));
     }
@@ -4916,6 +5010,8 @@ class Js8Window {
         this.connection.eventHandlers.push((message) => {
             if (message.event === "js8_mailbox_changed" && (!this.box.hidden || this.running))
                 void this.loadMailbox();
+            if (message.event === "js8_keys_changed")
+                this.setKeys(message.js8);
         });
         this.connection.eventHandlers.push((message) => {
             if (this.lease === null || message.lease !== this.lease)
@@ -4943,7 +5039,10 @@ class Js8Window {
     }
     async loadKeys() {
         const status = await this.connection.request("status");
-        const js8 = status.js8;
+        this.setKeys(status.js8);
+    }
+    setKeys(value) {
+        const js8 = value;
         this.keys =
             js8 === undefined || js8 === null
                 ? null
@@ -4952,9 +5051,35 @@ class Js8Window {
                     hb_ack: js8.hb_ack === true,
                     auto_reply: js8.auto_reply === true,
                     mailbox: js8.mailbox === true,
-                    relay: js8.relay === "auto" ? "auto" : "ask",
+                    relay: js8.relay === "auto" || js8.relay === "ask" ? js8.relay : "off",
+                    relay_key: js8.relay_key === "auto" ? "auto" : "ask",
                 };
         this.showKeys();
+    }
+    // Relay for the whole station, chosen by the administrator only, never
+    // above the [js8] relay key; "auto" only after the warning about ITU RR
+    // No. 25.3 (owner's decisions 2026-12-10 and 2026-12-11).
+    installRelay() {
+        const select = el("js8-relay");
+        el("js8-relay-label").hidden = !this.admin;
+        select.addEventListener("change", () => {
+            const relay = select.value;
+            if (relay === "auto" &&
+                !window.confirm("Relay \"auto\": requests to pass a message on, and messages kept for others, go out by themselves under your callsign while AUTO is ticked — " +
+                    "possibly text from unlicensed senders. ITU Radio Regulations No. 25.3 allows international communications on behalf of third parties " +
+                    "only in emergencies or for disaster relief. It is your responsibility. Switch relay to auto?")) {
+                select.value = this.keys?.relay ?? "ask";
+                return;
+            }
+            void this.connection.request("js8_relay_set", { relay }).then((answer) => {
+                if (answer.ok === true)
+                    this.setKeys(answer.js8);
+                else {
+                    errorBox.show(`JS8 relay not changed: ${String(answer.message ?? answer.error)}`);
+                    select.value = this.keys?.relay ?? "ask";
+                }
+            });
+        });
     }
     showKeys() {
         const keys = this.keys;
@@ -4978,7 +5103,14 @@ class Js8Window {
         el("js8-keys").textContent =
             keys === null
                 ? ""
-                : `server [js8]: heartbeat ${onOff(keys.heartbeat)} · hb_ack ${onOff(keys.hb_ack)} · auto_reply ${onOff(keys.auto_reply)} · mailbox ${onOff(keys.mailbox)} · relay ${keys.relay}`;
+                : `server [js8]: heartbeat ${onOff(keys.heartbeat)} · hb_ack ${onOff(keys.hb_ack)} · auto_reply ${onOff(keys.auto_reply)} · mailbox ${onOff(keys.mailbox)} · relay ${keys.relay} (key ${keys.relay_key})`;
+        if (keys !== null) {
+            const select = el("js8-relay");
+            select.value = keys.relay;
+            // Never above the key: with "ask" there, "auto" cannot be chosen.
+            for (const option of Array.from(select.options))
+                option.disabled = option.value === "auto" && keys.relay_key !== "auto";
+        }
     }
     // A heartbeat heard: answered once if the automation is on (not a CQ).
     heardHeartbeat(call, snr, at) {
@@ -5003,6 +5135,10 @@ class Js8Window {
             if (now - ack.at > JS8_ACK_WAIT_MS)
                 this.acks.delete(call);
         this.replies = this.replies.filter((r) => now - r.at <= JS8_REPLY_WAIT_MS);
+        const relays = this.relays.length;
+        this.relays = this.relays.filter((r) => now - r.at <= JS8_RELAY_WAIT_MS);
+        if (this.relays.length !== relays)
+            this.showMailbox();
         const replying = this.autoBox.checked && this.keys.auto_reply;
         if (!this.hbBox.checked && !replying)
             return;
@@ -6272,7 +6408,7 @@ async function main() {
     const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const cw = new CwWindow(radio, view, listening, digital, rtty);
     const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
-    const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator);
+    const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator, account.admin);
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
     const scan = new Ft8BandScan(radio, listening);
     // Every change of a radio setting from the page passes the band scan first:

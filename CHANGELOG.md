@@ -17,6 +17,12 @@ section 11:
 
 ### Safety
 
+- JS8 relay (owner's decisions 2026-12-11): the administrator chooses
+  `off`, `ask` or `auto` in the JS8 window for the whole station, never
+  above `[js8] relay` (`auto` after a warning about ITU RR No. 25.3); the
+  server sends an automatic frame beginning with ">" (a message passed on,
+  an answer along a relay path) and hands out kept messages by itself only
+  with `auto`; with `off` nothing is kept for others.
 - JS8 mailbox (owner's decisions 2026-12-11): new automatic frames, each
   checked by the server — ACK after a MSG or MSG TO: and "YES MSG ID n"
   after QUERY MSGS as automatic replies (`auto_reply`, AUTO), "MSG ID n"
@@ -165,6 +171,10 @@ section 11:
 
 ### Added
 
+- JS8 window: **relay** as in JS8Call-improved (decisions.md D68): a
+  request to pass a message on waits for Forward in the mailbox (by itself
+  with relay `auto` and AUTO); a message that came through others is
+  answered back along its path; the administrator's relay choice.
 - JS8 window: a **mailbox** (decisions.md D68). A MSG to you goes into
   your account's inbox; a MSG TO: from another station is kept for the
   station it names (with `[js8] mailbox` and AUTO), 7 days unless handed
