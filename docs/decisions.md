@@ -543,7 +543,11 @@ reception is on, cleared by Stop and off after every page load as the HB
 checkbox; without it the reply only fills an empty text field with the
 asker in "to", and Send transmits it (owner's decisions 2026-12-10). The
 server accepts the frames of a reply after its first one only while that
-reply is under way. Relay may be set in the
+reply is under way: from the same page, in one of the two periods after its
+previous frame (code review 2026-12-11). Off the band's JS8 frequency in U-D
+the window sends nothing (before every frame, as FT8/FT4), clears HB and
+AUTO, and pauses reception until the radio is back (owner's decision
+2026-12-11). Relay may be set in the
 JS8 window by the administrator only, for the whole station (not per
 account), never above the key: with `relay = "ask"` in the configuration
 the window cannot choose `"auto"`; choosing `"auto"` shows a warning about

@@ -17,6 +17,13 @@ section 11:
 
 ### Safety
 
+- JS8 (code review 2026-12-11): the window sends nothing off the band's
+  JS8 frequency in U-D — checked before every frame, as FT8/FT4 — and then
+  clears HB and AUTO; reception pauses there until the radio is back. The
+  server accepts a further frame of an automatic reply only from the page
+  that began it and in one of the two periods after its previous frame (a
+  reply cut short is not continued later). Changes of the radio during a
+  transmission stay refused by the guard (now also tested for JS8).
 - JS8 automatic replies (decisions.md D68): queries to this station or its
   groups (@R1EMCOR and those added; never @ALLCALL) are answered as in
   JS8Call-improved — SNR?, GRID?, INFO?, STATUS?, HEARING?, QUERY CALL —

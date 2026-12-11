@@ -331,3 +331,64 @@ async def test_automatic_replies_only_with_their_key(web: Any) -> None:  # noqa:
     assert (await ask(ws, "js8_transmit", lease=lease, **more))["error"] == "invalid_value"
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()
+
+
+async def test_a_reply_goes_on_only_from_its_page_in_the_next_periods(web: Any) -> None:  # noqa: F811
+    # Code review 2026-12-11, C4: a reply cut short is not continued later.
+    system, client, _, _ = web
+    system.core._config = replace(system.core._config, js8=Js8Config(auto_reply=True))
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    reply = {**NORMAL, "auto": "reply"}
+    first = {**reply, "frame": INFO[0], "flags": INFO[1]}
+    assert (await ask(ws, "js8_transmit", lease=lease, **first))["ok"]
+    while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
+        pass
+    # Three periods later: too late, the reply is over.
+    system.core.ft8_wall_clock.now = (CYCLE + 45000) / 1000 - 1
+    late = {**reply, "frame": "ABCDEFGHIJKL", "flags": 2 | 4, "start_ms": CYCLE + 45000}
+    assert (await ask(ws, "js8_transmit", lease=lease, **late))["error"] == "invalid_value"
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await ws.close()
+
+
+async def test_a_reply_goes_on_only_from_the_page_that_began_it(web: Any) -> None:  # noqa: F811
+    system, client, _, _ = web
+    system.core._config = replace(system.core._config, js8=Js8Config(auto_reply=True))
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    reply = {**NORMAL, "auto": "reply"}
+    first = {**reply, "frame": INFO[0], "flags": INFO[1]}
+    assert (await ask(ws, "js8_transmit", lease=lease, **first))["ok"]
+    while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
+        pass
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await ws.close()
+    other = await client.ws_connect("/ws", headers=OURS)
+    lease = (await ask(other, "tx_request", antenna_confirmed=True))["lease"]
+    system.core.ft8_wall_clock.now = (CYCLE + 15000) / 1000 - 1
+    rest = {**reply, "frame": "ABCDEFGHIJKL", "flags": 2 | 4, "start_ms": CYCLE + 15000}
+    assert (await ask(other, "js8_transmit", lease=lease, **rest))["error"] == "invalid_value"
+    assert (await ask(other, "tx_release", lease=lease))["ok"]
+    await other.close()
+
+
+async def test_the_radio_is_not_retuned_while_transmitting(web: Any) -> None:  # noqa: F811
+    # Code review 2026-12-11, C1: no other mode or frequency mid-transmission
+    # (the guard refuses every change of the radio during a lease).
+    _, client, _, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    for request, fields in (
+        ("set_mode", {"mode": "AM"}),
+        ("set_frequency", {"hz": 14_200_000}),
+        ("set_vfo", {"vfo": "B"}),
+        ("set_split", {"on": True}),
+    ):
+        assert (await ask(ws, request, **fields))["error"] == "tx_active", request
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    assert (await ask(ws, "set_mode", mode="AM"))["ok"]
+    await ws.close()
