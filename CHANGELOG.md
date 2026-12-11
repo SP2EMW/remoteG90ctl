@@ -159,6 +159,10 @@ section 11:
 
 ### Added
 
+- JS8 window: **AGN?** macro, and AGN? from another station (to this station
+  only, not to a group) puts our last message and its addressee in the
+  empty text field; it is never sent automatically, Send repeats it
+  (decisions.md D68).
 - JS8 window: **Log** opens the station log for the station in "to", with
   its locator, the report sent (the SNR it was last heard at, "-05") and the
   report it gave you, and the mode JS8; the log has JS8 as a mode (ADIF

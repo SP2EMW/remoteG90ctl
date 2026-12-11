@@ -10,7 +10,7 @@
 // JS8_Mainwindow/processCommandActivity.cpp and JS8_UI/mainwindow.h since();
 // GPL-3.0-or-later; (C) 2018 Jordan Sherer KN4CRD and the JS8Call-improved
 // developers): only to this station or one of its groups, never to @ALLCALL.
-const QUERY = /^(\S+): (\S+) (SNR\?|GRID\?|INFO\?|STATUS\?|HEARING\?|QUERY CALL)(?: (.*))?$/;
+const QUERY = /^(\S+): (\S+) (SNR\?|GRID\?|INFO\?|STATUS\?|HEARING\?|QUERY CALL|AGN\?)(?: (.*))?$/;
 function base(call) {
     // As Radio::base_callsign: the longest part of a call with a prefix or suffix.
     return call
@@ -28,6 +28,9 @@ export function parseQuery(text, mycall, groups) {
         return null;
     const toMe = to === mycall || to === base(mycall);
     if (!toMe && !groups.includes(to))
+        return null;
+    // AGN? only to this station, never to a group (as JS8Call-improved).
+    if (kind === "AGN?" && !toMe)
         return null;
     // QUERY CALL carries the call, then a checksum: the first word is the call.
     const call = kind === "QUERY CALL" ? (rest ?? "").trim().split(/\s+/)[0] ?? "" : null;
@@ -71,6 +74,8 @@ export function replyText(query, context) {
                 .map((h) => h.call);
             return ["HEARING", ...calls].join(" ");
         }
+        case "AGN?":
+            return null; // the window puts its last message back (app.ts)
         case "QUERY CALL": {
             const asked = query.call ?? "";
             const heard = context.heard.find((h) => h.call === asked || base(h.call) === asked);
