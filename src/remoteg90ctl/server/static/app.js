@@ -4706,9 +4706,9 @@ class Js8Window {
             if (e.key !== "Enter")
                 return;
             e.preventDefault(); // one line: Enter sends
-            void this.send(this.toInput.value, this.textInput.value);
+            void this.send(this.toInput.value, this.textInput.value, undefined, true);
         });
-        this.sendButton.addEventListener("click", () => void this.send(this.toInput.value, this.textInput.value));
+        this.sendButton.addEventListener("click", () => void this.send(this.toInput.value, this.textInput.value, undefined, true));
         el("js8-hb").addEventListener("click", () => void this.send("", "HB"));
         // CQ as JS8Call's CQ button: into the text field, "to" cleared; Send transmits.
         el("js8-cq").addEventListener("click", () => {
@@ -5023,7 +5023,10 @@ class Js8Window {
             return this.stored.tone;
         return findFreeTone(this.activity, this.serverNow() ?? Date.now(), Math.random);
     }
-    async send(to, text, auto) {
+    // fromFields: the operator's message from "to" and the text field; read
+    // again just before its first frame goes out, so a correction made while
+    // it waits for its period is what is sent (owner's report 2026-12-11).
+    async send(to, text, auto, fromFields = false) {
         if (this.sending)
             return;
         if (!this.running) {
@@ -5037,7 +5040,7 @@ class Js8Window {
         }
         const { encoder, reader } = await this.wordList();
         text = normalizeText(text);
-        const frames = this.framesOf(to, text, encoder);
+        let frames = this.framesOf(to, text, encoder);
         if (frames === null) {
             this.txState.textContent = "cannot be sent: a callsign or text JS8 does not carry";
             return;
@@ -5073,6 +5076,14 @@ class Js8Window {
             await new Promise((resolve) => window.setTimeout(resolve, Math.max(0, start - JS8_LEASE_AHEAD_MS - (this.serverNow() ?? now))));
             if (this.stopRequested)
                 break;
+            if (i === 0 && fromFields) {
+                const edited = this.framesOf(this.toInput.value, normalizeText(this.textInput.value), encoder);
+                if (edited === null || normalizeText(this.textInput.value).trim() === "") {
+                    this.halt("JS8: the corrected message cannot be sent (empty, or a callsign or text JS8 does not carry); nothing went out");
+                    return;
+                }
+                frames = edited;
+            }
             // Before every frame, as FT8/FT4 does (code review 2026-12-11, C1).
             const off = this.offFrequency();
             if (off !== null) {

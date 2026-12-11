@@ -4995,9 +4995,9 @@ class Js8Window {
     this.textInput.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       e.preventDefault(); // one line: Enter sends
-      void this.send(this.toInput.value, this.textInput.value);
+      void this.send(this.toInput.value, this.textInput.value, undefined, true);
     });
-    this.sendButton.addEventListener("click", () => void this.send(this.toInput.value, this.textInput.value));
+    this.sendButton.addEventListener("click", () => void this.send(this.toInput.value, this.textInput.value, undefined, true));
     el<HTMLButtonElement>("js8-hb").addEventListener("click", () => void this.send("", "HB"));
     // CQ as JS8Call's CQ button: into the text field, "to" cleared; Send transmits.
     el<HTMLButtonElement>("js8-cq").addEventListener("click", () => {
@@ -5327,7 +5327,10 @@ class Js8Window {
     return findFreeTone(this.activity, this.serverNow() ?? Date.now(), Math.random);
   }
 
-  private async send(to: string, text: string, auto?: "heartbeat" | "hb_ack" | "reply"): Promise<void> {
+  // fromFields: the operator's message from "to" and the text field; read
+  // again just before its first frame goes out, so a correction made while
+  // it waits for its period is what is sent (owner's report 2026-12-11).
+  private async send(to: string, text: string, auto?: "heartbeat" | "hb_ack" | "reply", fromFields = false): Promise<void> {
     if (this.sending) return;
     if (!this.running) {
       this.txState.textContent = "press Start and let it receive first";
@@ -5340,7 +5343,7 @@ class Js8Window {
     }
     const { encoder, reader } = await this.wordList();
     text = normalizeText(text);
-    const frames = this.framesOf(to, text, encoder);
+    let frames = this.framesOf(to, text, encoder);
     if (frames === null) {
       this.txState.textContent = "cannot be sent: a callsign or text JS8 does not carry";
       return;
@@ -5374,6 +5377,14 @@ class Js8Window {
       this.txState.textContent = `frame ${i + 1}/${frames.length} at ${new Date(start).toISOString().slice(11, 19)} UTC`;
       await new Promise((resolve) => window.setTimeout(resolve, Math.max(0, start - JS8_LEASE_AHEAD_MS - (this.serverNow() ?? now))));
       if (this.stopRequested) break;
+      if (i === 0 && fromFields) {
+        const edited = this.framesOf(this.toInput.value, normalizeText(this.textInput.value), encoder);
+        if (edited === null || normalizeText(this.textInput.value).trim() === "") {
+          this.halt("JS8: the corrected message cannot be sent (empty, or a callsign or text JS8 does not carry); nothing went out");
+          return;
+        }
+        frames = edited;
+      }
       // Before every frame, as FT8/FT4 does (code review 2026-12-11, C1).
       const off = this.offFrequency();
       if (off !== null) {
