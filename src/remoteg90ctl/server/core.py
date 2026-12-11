@@ -56,6 +56,7 @@ from remoteg90ctl.server.js8_tx import AUTO_KINDS as JS8_AUTO_KINDS
 from remoteg90ctl.server.js8_tx import FLAG_FIRST as JS8_FLAG_FIRST
 from remoteg90ctl.server.js8_tx import FLAG_LAST as JS8_FLAG_LAST
 from remoteg90ctl.server.js8_tx import HEARTBEAT_INTERVAL_S as JS8_HEARTBEAT_INTERVAL_S
+from remoteg90ctl.server.js8_tx import SUBMODES as JS8_SUBMODES
 from remoteg90ctl.server.js8_tx import Js8Error, Js8Signal
 from remoteg90ctl.server.js8_tx import check_timing as js8_check_timing
 from remoteg90ctl.server.js8_tx import frame_kind as js8_frame_kind
@@ -280,7 +281,9 @@ class ServerCore:
     _js8_last_auto_heartbeat: float | None = None
     # An automatic reply under way: its next frames (no first-frame flag) are
     # accepted as part of it until its last frame.
-    _js8_reply_open: bool = False
+    # An automatic reply under way: the page sending it and the period its next
+    # frame may come in at the latest (code review 2026-12-11, C4).
+    _js8_reply: tuple[Session, float] | None = None
     ft8_wall_clock: Callable[[], float] = staticmethod(time.time)
     ft8_monotonic: Callable[[], float] = staticmethod(time.monotonic)
     ft8_sleep: Callable[[float], Awaitable[None]] = staticmethod(asyncio.sleep)
@@ -736,6 +739,7 @@ class ServerCore:
                 TX_BUSY,
                 f"{request.type} is held for a moment: a transmission is starting",
             )
+
         if request.type == "server_restart":
             return self._server_restart(session, request)
         if request.type in ("get_tx_output", "set_tx_output"):
@@ -1253,7 +1257,7 @@ class ServerCore:
             js8_check_timing(signal, self.ft8_wall_clock())
         except Js8Error as exc:
             return error(request.id, exc.code, str(exc))
-        refusal = self._js8_automation(fields.get("auto"), signal)
+        refusal = self._js8_automation(session, fields.get("auto"), signal)
         if refusal is not None:
             return error(request.id, refusal[0], refusal[1])
         self._ft8_task = asyncio.create_task(self._js8_play(tx, signal))
@@ -1265,21 +1269,33 @@ class ServerCore:
         )
         return ok(request.id, duration_s=round(signal.duration_s, 2))
 
-    def _js8_automation(self, auto: object, signal: Js8Signal) -> tuple[str, str] | None:
+    def _js8_automation(
+        self, session: Session, auto: object, signal: Js8Signal
+    ) -> tuple[str, str] | None:
         """Checks a frame an automation sends and keeps its state; None: go on."""
         if auto is not None:
-            refusal = self._js8_auto_refusal(auto, signal)
+            refusal = self._js8_auto_refusal(session, auto, signal)
             if refusal is not None:
                 return refusal
             if auto == "heartbeat":
                 self._js8_last_auto_heartbeat = signal.start_utc
             if auto == "reply":
-                self._js8_reply_open = not signal.flags & JS8_FLAG_LAST
+                # Its next frame from this page, in one of the next two periods.
+                period = JS8_SUBMODES[signal.mode].period_s
+                last = signal.flags & JS8_FLAG_LAST
+                self._js8_reply = None if last else (session, signal.start_utc + 2 * period)
         if auto != "reply" and signal.flags & JS8_FLAG_FIRST:
-            self._js8_reply_open = False  # another message began
+            self._js8_reply = None  # another message began
         return None
 
-    def _js8_auto_refusal(self, auto: object, signal: Js8Signal) -> tuple[str, str] | None:
+    def _js8_reply_follows(self, session: Session, signal: Js8Signal) -> bool:
+        """A further frame of the automatic reply this page has under way."""
+        reply = self._js8_reply
+        return reply is not None and reply[0] is session and signal.start_utc <= reply[1]
+
+    def _js8_auto_refusal(
+        self, session: Session, auto: object, signal: Js8Signal
+    ) -> tuple[str, str] | None:
         """An automation's frame (D68, AGENTS.md section 10): only its kind,
         only with its [js8] key, a heartbeat at most every 30 minutes; a reply
         begins with a reply command, its further frames follow it."""
@@ -1290,7 +1306,8 @@ class ServerCore:
         if not getattr(js8, key):
             return FORBIDDEN, f"[js8] {key} is off in the server configuration"
         if auto == "reply" and not signal.flags & JS8_FLAG_FIRST:
-            if not self._js8_reply_open:
+            if not self._js8_reply_follows(session, signal):
+                self._js8_reply = None
                 return INVALID_VALUE, "no automatic reply under way for this frame"
             return None
         if js8_frame_kind(signal.frame, signal.flags) != auto:

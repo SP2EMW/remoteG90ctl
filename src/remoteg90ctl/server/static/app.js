@@ -4220,6 +4220,14 @@ const JS8_ACK_AGAIN_MS = 30 * 60 * 1000; // one acknowledgement a station in thi
 const JS8_ACK_WAIT_MS = 30 * 1000; // a heartbeat not answered by then is left
 const JS8_REPLY_WAIT_MS = 60 * 1000; // an automatic reply not sent by then is left
 class Js8Window {
+    // The radio on the band's JS8 frequency in U-D (code review 2026-12-11,
+    // C1 and D1): elsewhere nothing is sent and nothing heard is listed.
+    offFrequency() {
+        const dial = JS8_DIAL_HZ[this.stored.band];
+        if (this.radio.frequencyHz === dial && this.radio.modeName === "U-D")
+            return null;
+        return `the radio left the JS8 frequency (${this.stored.band} ${dial / 1e6} MHz U-D)`;
+    }
     constructor(connection, radio, view, listening, log, mycall, locator) {
         this.connection = connection;
         this.radio = radio;
@@ -4264,6 +4272,7 @@ class Js8Window {
         this.before = null;
         this.lines = [];
         this.heard = new Map();
+        this.tunedAt = 0; // performance.now() of the window's last tuning
         // Set by the page: called before reception starts (it ends a pause).
         this.beforeStart = async () => { };
         // The "to" list: JS8Call's groups, ours, and the operator's own, which the
@@ -4382,6 +4391,7 @@ class Js8Window {
     }
     tune() {
         const dial = JS8_DIAL_HZ[this.stored.band];
+        this.tunedAt = performance.now();
         this.connection.send("set_mode", { mode: "U-D" });
         this.connection.send("set_frequency", { hz: dial });
         this.view.showRange(dial, dial + 3200, dial);
@@ -4433,6 +4443,12 @@ class Js8Window {
             collector.onSlot = (slot) => {
                 if (slot.coverage < MIN_COVERAGE)
                     return;
+                // Off the JS8 frequency: paused until the radio is back (owner's decision 2026-12-11).
+                const off = this.offFrequency();
+                if (off !== null) {
+                    this.state.textContent = `${off}: reception paused`;
+                    return;
+                }
                 this.decode({ submode: mode.name, startMs: slot.startMs, samples: slot.samples, sampleRate: 48000 });
             };
             return collector;
@@ -4495,6 +4511,11 @@ class Js8Window {
         if (answer.error !== undefined) {
             this.state.textContent = `${when} ${answer.submode}: decoder error`;
             errorBox.show(`JS8 decoder: ${answer.error}`);
+            return;
+        }
+        const off = this.offFrequency();
+        if (off !== null) {
+            this.state.textContent = `${off}: reception paused`;
             return;
         }
         const decodes = answer.decodes ?? [];
@@ -4768,6 +4789,16 @@ class Js8Window {
         const replying = this.autoBox.checked && this.keys.auto_reply;
         if (!this.hbBox.checked && !replying)
             return;
+        // Tuned away: the automations end (code review 2026-12-11, C1), unless
+        // the window has just tuned and the radio has not reported it yet.
+        const off = this.offFrequency();
+        if (off !== null) {
+            if (performance.now() - this.tunedAt < FT8_TUNE_SETTLE_MS)
+                return;
+            this.endAutomations();
+            errorBox.show(`JS8 HB and AUTO cleared: ${off}`);
+            return;
+        }
         // The operator watchdog stops the automations too (AGENTS.md section 10).
         if (performance.now() - this.lastActivity > JS8_WATCHDOG_MS) {
             this.txState.textContent = "HB and AUTO wait: 6 minutes without a click or key on the page";
@@ -4982,6 +5013,11 @@ class Js8Window {
             this.txState.textContent = "press Start and let it receive first";
             return;
         }
+        const away = this.offFrequency();
+        if (away !== null) {
+            this.txState.textContent = `not sent: ${away}`;
+            return;
+        }
         const { encoder, reader } = await this.wordList();
         text = normalizeText(text);
         const frames = this.framesOf(to, text, encoder);
@@ -5020,6 +5056,13 @@ class Js8Window {
             await new Promise((resolve) => window.setTimeout(resolve, Math.max(0, start - JS8_LEASE_AHEAD_MS - (this.serverNow() ?? now))));
             if (this.stopRequested)
                 break;
+            // Before every frame, as FT8/FT4 does (code review 2026-12-11, C1).
+            const off = this.offFrequency();
+            if (off !== null) {
+                this.endAutomations();
+                this.halt(`JS8 transmission stopped: ${off}`);
+                return;
+            }
             const granted = await this.connection.request("tx_request", { antenna_confirmed: true });
             if (granted.ok !== true || typeof granted.lease !== "string") {
                 this.halt(`JS8 transmission refused: ${String(granted.message ?? granted.error)}`);
@@ -5083,6 +5126,12 @@ class Js8Window {
         this.txButton.classList.remove("transmitting");
         this.txState.textContent = state;
     }
+    endAutomations() {
+        this.hbBox.checked = false;
+        this.acks.clear();
+        this.autoBox.checked = false;
+        this.replies = [];
+    }
     // Stop at once: the frame on the air is cut, the rest dropped.
     halt(why) {
         this.stopRequested = true;
@@ -5101,10 +5150,7 @@ class Js8Window {
     stop() {
         this.halt("");
         // Stop clears the HB and AUTO checkboxes (owner's decisions 2026-12-10).
-        this.hbBox.checked = false;
-        this.acks.clear();
-        this.autoBox.checked = false;
-        this.replies = [];
+        this.endAutomations();
         this.run.textContent = "Start";
         this.run.classList.remove("active");
         if (this.starting) {
