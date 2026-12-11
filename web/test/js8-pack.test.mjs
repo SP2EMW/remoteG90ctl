@@ -64,6 +64,13 @@ test("compound calls go in compound frames", () => {
   assert.ok(isCompound("VE3/SP2EMW"));
   assert.ok(!isCompound("SP2EMW/P"));
   assert.ok(!isCompound("@ALLCALL"));
+  // Special event calls of up to 9 characters, as JS8Call (owner's decision 2026-12-11).
+  assert.ok(isCompound("HF100PZK"));
+  assert.ok(!isCompound("DR2026XMAS")); // 10: JS8 cannot carry it
+  assert.ok(!isCompound("SP2EMW"));
+  assert.ok(!isCompound("HELLO"));
+  const toSpecial = buildFrames({ ...me, to: "HF100PZK", text: "SNR -05" }, encoder);
+  assert.equal(joined(toSpecial).trim(), "SP2EMW: HF100PZK SNR -05");
   const frames = buildFrames({ ...me, mycall: "VE3/SP2EMW", to: "DL1ABC", text: "SNR?" }, encoder);
   assert.deepEqual(read(frames).map((f) => [f.type, f.text]), [
     ["compound", "VE3/SP2EMW: "],

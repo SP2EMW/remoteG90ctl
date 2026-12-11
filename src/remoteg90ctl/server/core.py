@@ -282,11 +282,11 @@ class ServerCore:
     # UTC start (s) of the last JS8 heartbeat, automatic or on a click (D68: an
     # automatic one at most every 30 min after it).
     _js8_last_auto_heartbeat: float | None = None
-    # An automatic reply under way: its next frames (no first-frame flag) are
-    # accepted as part of it until its last frame.
-    # An automatic reply under way: the page sending it and the period its next
-    # frame may come in at the latest (code review 2026-12-11, C4).
-    _js8_reply: tuple[Session, float] | None = None
+    # An automatic acknowledgement or reply under way: the page sending it, the
+    # period its next frame may come in at the latest (code review 2026-12-11,
+    # C4), which automation, and whether its directed frame is still to come
+    # (after the compound frame of a message to or from a compound call).
+    _js8_answer: "tuple[Session, float, str, bool] | None" = None
     ft8_wall_clock: Callable[[], float] = staticmethod(time.time)
     ft8_monotonic: Callable[[], float] = staticmethod(time.monotonic)
     ft8_sleep: Callable[[float], Awaitable[None]] = staticmethod(asyncio.sleep)
@@ -1282,23 +1282,69 @@ class ServerCore:
                 return refusal
             if auto == "heartbeat":
                 self._js8_last_auto_heartbeat = signal.start_utc
-            if auto == "reply":
-                # Its next frame from this page, in one of the next two periods.
-                period = JS8_SUBMODES[signal.mode].period_s
-                last = signal.flags & JS8_FLAG_LAST
-                self._js8_reply = None if last else (session, signal.start_utc + 2 * period)
+            if auto in ("hb_ack", "reply"):
+                self._js8_answer_goes_on(session, auto, signal)
         elif js8_frame_kind(signal.frame, signal.flags) == "heartbeat":
             # A heartbeat on the operator's click starts the 30 minutes again:
             # no automatic one right after it (owner's decision 2026-12-11).
             self._js8_last_auto_heartbeat = signal.start_utc
-        if auto != "reply" and signal.flags & JS8_FLAG_FIRST:
-            self._js8_reply = None  # another message began
+        if auto not in ("hb_ack", "reply") and signal.flags & JS8_FLAG_FIRST:
+            self._js8_answer = None  # another message began
         return None
 
-    def _js8_reply_follows(self, session: Session, signal: Js8Signal) -> bool:
-        """A further frame of the automatic reply this page has under way."""
-        reply = self._js8_reply
-        return reply is not None and reply[0] is session and signal.start_utc <= reply[1]
+    def _js8_answer_goes_on(self, session: Session, auto: str, signal: Js8Signal) -> None:
+        """After an accepted frame of an automatic acknowledgement or reply:
+        what may follow it, from this page, in one of the next two periods."""
+        if signal.flags & JS8_FLAG_LAST:
+            self._js8_answer = None
+            return
+        kind = js8_frame_kind(signal.frame, signal.flags)
+        directed_next = bool(signal.flags & JS8_FLAG_FIRST) and kind == "compound_from"
+        if not directed_next and auto != "reply":
+            # An acknowledgement is its directed frame and nothing after it.
+            self._js8_answer = None
+            return
+        period = JS8_SUBMODES[signal.mode].period_s
+        self._js8_answer = (session, signal.start_utc + 2 * period, auto, directed_next)
+
+    def _js8_answer_refusal(
+        self, session: Session, auto: str, signal: Js8Signal
+    ) -> tuple[str, str] | None:
+        """An automatic acknowledgement or reply: a directed frame of its kind
+        to a callsign — alone, or after the compound frame of a message to or
+        from a compound call (HF100PZK, DL/SP2EMW) — then, for a reply, the
+        rest of its text."""
+        name = auto.replace("_", " ").replace("hb", "heartbeat")
+        kind = js8_frame_kind(signal.frame, signal.flags)
+        if signal.flags & JS8_FLAG_FIRST:
+            if kind == "compound_from":
+                if signal.flags & JS8_FLAG_LAST:
+                    return INVALID_VALUE, f"the frame is not a {name}"
+                return None
+            return self._js8_addressee_refusal(auto, kind, signal)
+        under_way = self._js8_answer
+        if (
+            under_way is None
+            or under_way[0] is not session
+            or signal.start_utc > under_way[1]
+            or under_way[2] != auto
+        ):
+            self._js8_answer = None
+            return INVALID_VALUE, f"no automatic {name} under way for this frame"
+        if under_way[3]:
+            return self._js8_addressee_refusal(auto, kind, signal)
+        return None
+
+    @staticmethod
+    def _js8_addressee_refusal(auto: str, kind: str, signal: Js8Signal) -> tuple[str, str] | None:
+        if kind != auto:
+            return INVALID_VALUE, f"the frame is not a {auto.replace('_', ' ')}"
+        # Automations answer only what looks like a callsign, never a decoding
+        # error (owner's decision 2026-12-11).
+        to = js8_directed_to(signal.frame, signal.flags)
+        if to is None or not looks_like_callsign(to):
+            return INVALID_VALUE, f"{to or 'the addressee'} does not look like a callsign"
+        return None
 
     def _js8_auto_refusal(
         self, session: Session, auto: object, signal: Js8Signal
@@ -1312,19 +1358,10 @@ class ServerCore:
         key = {"heartbeat": "heartbeat", "hb_ack": "hb_ack", "reply": "auto_reply"}[auto]
         if not getattr(js8, key):
             return FORBIDDEN, f"[js8] {key} is off in the server configuration"
-        if auto == "reply" and not signal.flags & JS8_FLAG_FIRST:
-            if not self._js8_reply_follows(session, signal):
-                self._js8_reply = None
-                return INVALID_VALUE, "no automatic reply under way for this frame"
-            return None
+        if auto in ("hb_ack", "reply"):
+            return self._js8_answer_refusal(session, auto, signal)
         if js8_frame_kind(signal.frame, signal.flags) != auto:
             return INVALID_VALUE, f"the frame is not a {auto.replace('_', ' ')}"
-        if auto in ("hb_ack", "reply"):
-            # Automations answer only what looks like a callsign, never a
-            # decoding error (owner's decision 2026-12-11).
-            to = js8_directed_to(signal.frame, signal.flags)
-            if to is None or not looks_like_callsign(to):
-                return INVALID_VALUE, f"{to or 'the addressee'} does not look like a callsign"
         last = self._js8_last_auto_heartbeat
         if (
             auto == "heartbeat"
