@@ -4557,7 +4557,8 @@ class Js8Window {
   // and how far it got, to mark it at once when cut short (owner's request
   // 2026-12-11).
   private outgoing: { line: Js8Line | null; sent: number; total: number; text: string } | null = null;
-  private sendRun = 0; // counts the messages begun and the halts
+  private sendRun = 0;
+  private lastSent: { to: string; text: string } | null = null; // for AGN? // counts the messages begun and the halts
   private waitingFromFields = false; // the operator's message, before its first frame
   private txButton: HTMLButtonElement = el<HTMLButtonElement>("js8-send"); // red while sending
   private stopRequested = false;
@@ -4862,6 +4863,17 @@ class Js8Window {
       this.answered.add(line.key);
       const query = parseQuery(line.text, this.mycall, groups);
       if (query === null) continue;
+      if (query.kind === "AGN?") {
+        // Our last message back into the fields, never sent by itself: it may
+        // say anything (Send transmits it; owner's go-ahead 2026-12-11).
+        const last = this.lastSent;
+        if (last !== null && !this.sending && this.textInput.value.trim() === "") {
+          this.setTo(last.to);
+          this.fillText(last.text);
+          this.txState.textContent = `${query.from} asks AGN?: your last message is in the text field; Send repeats it`;
+        }
+        continue;
+      }
       const text = replyText(query, {
         snr: line.snr,
         grid: this.locator,
@@ -5473,6 +5485,8 @@ class Js8Window {
       }
       this.show();
     }
+    // The last message sent in full, for an AGN? (not a heartbeat or its acknowledgement).
+    if (this.sendRun === run && !this.stopRequested && !heartbeat) this.lastSent = { to, text };
     if (this.sendRun === run) this.finishTx(this.stopRequested ? "stopped" : "");
   }
 

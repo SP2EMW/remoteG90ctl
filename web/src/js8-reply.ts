@@ -11,7 +11,7 @@
 // GPL-3.0-or-later; (C) 2018 Jordan Sherer KN4CRD and the JS8Call-improved
 // developers): only to this station or one of its groups, never to @ALLCALL.
 
-export type Js8QueryKind = "SNR?" | "GRID?" | "INFO?" | "STATUS?" | "HEARING?" | "QUERY CALL";
+export type Js8QueryKind = "SNR?" | "GRID?" | "INFO?" | "STATUS?" | "HEARING?" | "QUERY CALL" | "AGN?";
 
 export interface Js8Query {
   from: string;
@@ -28,7 +28,7 @@ export interface Js8ReplyContext {
   now: number; // UTC ms
 }
 
-const QUERY = /^(\S+): (\S+) (SNR\?|GRID\?|INFO\?|STATUS\?|HEARING\?|QUERY CALL)(?: (.*))?$/;
+const QUERY = /^(\S+): (\S+) (SNR\?|GRID\?|INFO\?|STATUS\?|HEARING\?|QUERY CALL|AGN\?)(?: (.*))?$/;
 
 function base(call: string): string {
   // As Radio::base_callsign: the longest part of a call with a prefix or suffix.
@@ -46,6 +46,8 @@ export function parseQuery(text: string, mycall: string, groups: readonly string
   if (from === "<....>" || from.startsWith("@") || base(from) === base(mycall)) return null;
   const toMe = to === mycall || to === base(mycall);
   if (!toMe && !groups.includes(to)) return null;
+  // AGN? only to this station, never to a group (as JS8Call-improved).
+  if (kind === "AGN?" && !toMe) return null;
   // QUERY CALL carries the call, then a checksum: the first word is the call.
   const call = kind === "QUERY CALL" ? (rest ?? "").trim().split(/\s+/)[0] ?? "" : null;
   if (call === "") return null;
@@ -86,6 +88,8 @@ export function replyText(query: Js8Query, context: Js8ReplyContext): string | n
         .map((h) => h.call);
       return ["HEARING", ...calls].join(" ");
     }
+    case "AGN?":
+      return null; // the window puts its last message back (app.ts)
     case "QUERY CALL": {
       const asked = query.call ?? "";
       const heard = context.heard.find((h) => h.call === asked || base(h.call) === asked);

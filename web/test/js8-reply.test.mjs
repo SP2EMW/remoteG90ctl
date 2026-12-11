@@ -43,6 +43,9 @@ test("only queries to this station or its groups, never to @ALLCALL or from itse
   assert.equal(parseQuery("DL1ABC: SP2EMW SNR -05 ", "SP2EMW", GROUPS), null);
   assert.equal(parseQuery("DL1ABC: SP2EMW HOW IS MY SNR? ", "SP2EMW", GROUPS), null);
   assert.equal(parseQuery("DL1ABC: SP2EMW QUERY CALL ", "SP2EMW", GROUPS), null);
+  // AGN? only to this station, not to a group (as JS8Call-improved).
+  assert.deepEqual(parseQuery("DL1ABC: SP2EMW AGN? ", "SP2EMW", GROUPS), { from: "DL1ABC", kind: "AGN?", call: null });
+  assert.equal(parseQuery("DL1ABC: @R1EMCOR AGN? ", "SP2EMW", GROUPS), null);
 });
 
 test("the answers JS8Call gives", () => {
@@ -58,6 +61,7 @@ test("the answers JS8Call gives", () => {
   assert.equal(replyText(q("HEARING?"), context), "HEARING F4NMM G4AAA EA1BB OK1XYZ");
   assert.equal(replyText(q("QUERY CALL", "F4NMM"), context), "YES -12 (30s)");
   assert.equal(replyText(q("QUERY CALL", "SP9ZZZ"), context), null);
+  assert.equal(replyText(q("AGN?"), context), null); // the window repeats its last message
 });
 
 test("since and the SNR as JS8Call writes them", () => {
