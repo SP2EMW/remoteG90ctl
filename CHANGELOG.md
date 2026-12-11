@@ -63,6 +63,11 @@ section 11:
 
 ### Changed
 
+- JS8 (code review 2026-12-11): the JS8 button reads "JS8 HB", "JS8 AUTO"
+  or "JS8 HB AUTO" on orange while those automations are ticked, also with
+  the window closed; the report given to us that Log takes is forgotten when
+  the window changes band; a click on the waterfall outside the allowed tones
+  no longer changes the JS8 or FT8/FT4 tone.
 - JS8: the HB button is red while a heartbeat or a heartbeat acknowledgement
   (also an automatic one) waits for its period and while it goes out.
 - The JS8 window works as the FT8/FT4 window (decisions.md D64 point 11,
