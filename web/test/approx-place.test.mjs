@@ -38,6 +38,13 @@ test("the call district in the largest states", () => {
   assert.equal(near("RA0FF", 48.5, 135.1, 1500), "RA0: Eastern Siberia and the Far East");
   assert.equal(near("JA1XYZ", 35.7, 139.7), "JA1: Kanto");
   assert.equal(near("JA8ABC", 43.06, 141.35), "JA8: Hokkaido");
+  // The digit after the prefix's letter (code review 2026-12-11, E2, E3).
+  assert.equal(near("7K1ABC", 35.7, 139.7), "7K1: Kanto");
+  assert.equal(near("7N4XYZ", 34.4, 132.5, 800), "7N4: Chugoku");
+  assert.equal(near("KL4AB", 61.2, -149.9, 800), "Alaska");
+  assert.equal(near("AL0X", 61.2, -149.9, 800), "Alaska");
+  assert.equal(near("KH4AA", 28.2, -177.4), "Midway");
+  assert.equal(near("KH9XX", 19.3, 166.6), "Wake Island");
   assert.equal(near("VK6ABC", -31.95, 115.86, 1000), "VK6: Western Australia");
   assert.equal(near("PY2ABC", -23.55, -46.6), "PY2: São Paulo");
   assert.equal(near("BY1PK", 39.9, 116.4), "BY1: Beijing");
