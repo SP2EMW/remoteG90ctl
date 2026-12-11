@@ -4481,8 +4481,8 @@ function openingModeWindow(name: string): boolean {
 // period of each submode chosen is decoded in a Web Worker (js8-worker.ts), on
 // the audio before any processing (as FT8, D52); its Stop puts the radio back
 // as it was. Messages are joined frame by frame; the stations heard are
-// listed. Transmission (D68) is in the same window; nothing goes to the
-// station log.
+// listed. Transmission (D68) is in the same window; a QSO goes to the
+// station log only through its Log button.
 const JS8_KEY = "remoteg90ctl.js8";
 const JS8_SUBMODE_LETTER: Record<string, string> = { Normal: "A", Fast: "B", Turbo: "C", Slow: "E" };
 const JS8_QUEUE_MAX = 6; // periods waiting for the decoder; older ones are dropped
@@ -4569,6 +4569,7 @@ class Js8Window {
   private lines: Js8Line[] = [];
   private heard = new Map<string, Js8Heard>();
   private tunedAt = 0; // performance.now() of the window's last tuning
+  private reportsBand: string | null = null; // the band the reports heard were given on
 
   // The radio on the band's JS8 frequency in U-D (code review 2026-12-11,
   // C1 and D1): elsewhere nothing is sent and nothing heard is listed.
@@ -4661,7 +4662,14 @@ class Js8Window {
         this.txState.textContent = "the tone stays while a message is being sent";
         return true;
       }
-      this.setTone(Math.max(0, Math.round(hz - dial)));
+      // Only inside the audio passband (code review 2026-12-11, D3).
+      const tone = Math.round(hz - dial);
+      const highest = Math.floor(2800 - 8 * (RATE / this.txSubmode().nsps));
+      if (tone < 200 || tone > highest) {
+        this.txState.textContent = `tone ${tone} Hz: outside 200-${highest} Hz, not changed`;
+        return true;
+      }
+      this.setTone(tone);
       return true;
     };
     radio.retuneListeners.push(() => this.showTxMark());
@@ -4683,6 +4691,10 @@ class Js8Window {
   private tune(): void {
     const dial = JS8_DIAL_HZ[this.stored.band];
     this.tunedAt = performance.now();
+    // Reports given to us belong to the band they were given on (code
+    // review 2026-12-11, D2; owner's decision): Log takes none from another.
+    if (this.reportsBand !== this.stored.band) for (const heard of this.heard.values()) heard.rcvd = null;
+    this.reportsBand = this.stored.band;
     this.connection.send("set_mode", { mode: "U-D" });
     this.connection.send("set_frequency", { hz: dial });
     this.view.showRange(dial, dial + 3200, dial);
@@ -4960,11 +4972,13 @@ class Js8Window {
     this.hbBox.checked = false;
     this.hbBox.addEventListener("change", () => {
       this.acks.clear();
+      this.showAutomations();
       if (this.hbBox.checked && !this.running) this.txState.textContent = "HB: press Start; heartbeats go while JS8 receives";
     });
     this.autoBox.checked = false;
     this.autoBox.addEventListener("change", () => {
       this.replies = [];
+      this.showAutomations();
       if (this.autoBox.checked && !this.running) this.txState.textContent = "AUTO: press Start; replies go while JS8 receives";
     });
     for (const [input, key] of [[this.infoInput, "info"], [this.statusInput, "status"]] as const) {
@@ -5059,6 +5073,7 @@ class Js8Window {
     const allowed = keys !== null && (keys.heartbeat || keys.hb_ack);
     this.hbBox.disabled = !allowed;
     if (!allowed) this.hbBox.checked = false;
+    this.showAutomations();
     this.autoBox.disabled = keys?.auto_reply !== true;
     if (keys?.auto_reply !== true) this.autoBox.checked = false;
     el<HTMLElement>("js8-auto-label").title =
@@ -5434,6 +5449,16 @@ class Js8Window {
     this.acks.clear();
     this.autoBox.checked = false;
     this.replies = [];
+    this.showAutomations();
+  }
+
+  // HB and AUTO on the JS8 button too, seen with the window closed (code
+  // review 2026-12-11, C5; owner's decision): "JS8 HB", "JS8 AUTO", orange.
+  private showAutomations(): void {
+    const on = [this.hbBox.checked ? "HB" : "", this.autoBox.checked ? "AUTO" : ""].filter((t) => t !== "");
+    const button = el<HTMLButtonElement>("js8-open");
+    button.textContent = ["JS8", ...on].join(" ");
+    button.classList.toggle("automating", on.length > 0);
   }
 
   // Stop at once: the frame on the air is cut, the rest dropped.
@@ -5897,7 +5922,10 @@ class DigitalReceiver {
     this.radio.onClickHz = (hz) => {
       const dial = this.radio.frequencyHz;
       if (this.collector === null || dial === null) return false;
-      this.toneInput.value = String(Math.round(hz - dial));
+      // Outside the tones allowed the click changes nothing (code review 2026-12-11, D3).
+      const tone = Math.round(hz - dial);
+      if (tone < FT8_TONE_MIN_HZ || tone > FT8_TONE_MAX_HZ) return true;
+      this.toneInput.value = String(tone);
       keep();
       return true;
     };
