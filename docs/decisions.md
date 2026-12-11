@@ -553,7 +553,13 @@ prefix, one to four digits, one to seven letters, as special event calls
 (HF100PZK, DR2026XMAS), with its prefix in the ITU's table on the page — never
 a decoding error such as 5MURAVO5F; the server checks the shape of the
 addressee of every automatic acknowledgement and reply; by hand the operator
-may still send to anything (owner's decisions 2026-12-11). Relay may be set in the
+may still send to anything (owner's decisions 2026-12-11). A call that does
+not fit JS8's 28-bit standard callsign (DL/SP2EMW, or a special event call
+of up to 9 characters such as HF100PZK) is sent, as in JS8Call-improved, as
+a compound frame with our call and grid followed by a compound-directed
+frame; the server accepts that pair for an automatic acknowledgement or
+reply (owner's decision 2026-12-11). Longer calls (DR2026XMAS) JS8 cannot
+carry. Relay may be set in the
 JS8 window by the administrator only, for the whole station (not per
 account), never above the key: with `relay = "ask"` in the configuration
 the window cannot choose `"auto"`; choosing `"auto"` shows a warning about

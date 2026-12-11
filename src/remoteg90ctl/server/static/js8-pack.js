@@ -143,15 +143,22 @@ export function packCallsign(value) {
         p = 27 * p + ALPHANUMERIC.indexOf(matched[i]) - 10;
     return { packed: p, portable };
 }
-// A callsign with a prefix or a suffix other than /P (VE3/SP2EMW, SP2EMW/MM):
-// sent in compound frames.
+// A callsign that does not fit the 28 bits of a standard one: with a prefix
+// or a suffix other than /P (VE3/SP2EMW, SP2EMW/MM), or longer, as special
+// event calls (HF100PZK): sent in compound frames. As JS8Call-improved's
+// compound_callsign_pattern and isValidCompoundCallsign: up to 9 characters
+// without the "/", a digit next to a letter (owner's decision 2026-12-11).
 export function isCompound(call) {
     const c = call.toUpperCase();
     // A group of one's own (not one of GROUPS): sent as a compound callsign, as
     // JS8Call's isValidCompoundCallsign allows any "@" name of up to 9 characters.
     if (c.startsWith("@"))
         return isOwnGroup(c);
-    return c.includes("/") && packCallsign(c) === null && /[0-9][A-Z]|[A-Z][0-9]/.test(c) && c.replace(/\//g, "").length <= 9;
+    return (packCallsign(c) === null &&
+        /^[A-Z0-9/][A-Z0-9/]{0,2}\/?[A-Z0-9/]{0,3}\/?[A-Z0-9/]{0,3}$/.test(c) &&
+        c.length > 2 &&
+        /[0-9][A-Z]|[A-Z][0-9]/.test(c) &&
+        c.replace(/\//g, "").length <= 9);
 }
 // JS8Call's compound_callsign_pattern for a group: "@" and up to 8 of A-Z, 0-9
 // and "/"; not a built-in group, and not @APRSIS or @JS8NET (isGroupAllowed).

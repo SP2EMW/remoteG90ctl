@@ -209,11 +209,34 @@ REPLY_COMMANDS = frozenset({25, 15, 17, 7, 8, 27})
 HEARTBEAT_INTERVAL_S = 30 * 60
 
 
+_NBASEGRID = 180 * 180
+_NUSERGRID = _NBASEGRID + 10
+
+
+def _bits_value(bits: list[int]) -> int:
+    return int("".join(str(b) for b in bits), 2)
+
+
+def _compound_command(bits: list[int]) -> int | None:
+    """The command of a compound-directed frame (type 2): its 16-bit number is
+    NUSERGRID + the packed command (JS8Call's packCompoundFrame); None if none."""
+    num = _bits_value(bits[53:64]) << 5 | _bits_value(bits[64:72]) >> 3
+    if num < _NUSERGRID:
+        return None
+    value = num - _NUSERGRID
+    if value & (1 << 7):
+        return 29 if value & (1 << 6) else 25
+    return value & 127
+
+
 def frame_kind(frame: str, flags: int) -> str:
     """ "heartbeat", "cq" (both frame type 0, told apart by the grid field's
     top bit, as JS8Call's packHeartbeatMessage sets it), "hb_ack" (a directed
     frame with the HEARTBEAT SNR command, 29), "reply" (a directed frame with
-    one of REPLY_COMMANDS) or "other"."""
+    one of REPLY_COMMANDS), "compound_from" (type 1: the sender's compound
+    call, before a compound-directed frame) or "other". A directed frame is
+    type 3 between standard calls or type 2 to or from a compound call
+    (HF100PZK, DL/SP2EMW)."""
     if flags & FLAG_DATA:
         return "other"
     bits = message_bits(frame, flags)
@@ -221,10 +244,17 @@ def frame_kind(frame: str, flags: int) -> str:
     if kind == 0:
         # type (3), callsign (50), then the 16-bit number: its top bit is CQ.
         return "cq" if bits[53] else "heartbeat"
-    command = int("".join(str(b) for b in bits[59:64]), 2)
-    if kind == 3 and command == 29:
+    if kind == 1:
+        return "compound_from"
+    if kind == 2:
+        command: int | None = _compound_command(bits)
+    elif kind == 3:
+        command = _bits_value(bits[59:64])
+    else:
+        return "other"
+    if command == 29:
         return "hb_ack"
-    return "reply" if kind == 3 and command in REPLY_COMMANDS else "other"
+    return "reply" if command in REPLY_COMMANDS else "other"
 
 
 _CALL_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ /@"
@@ -257,15 +287,34 @@ def _unpack_callsign(value: int, portable: bool) -> str | None:
     return f"{call}/P" if portable else call
 
 
+def _unpack_alphanumeric50(value: int) -> str:
+    """A compound call of 50 bits (JS8Call's Varicode::unpackAlphaNumeric50)."""
+    word = [""] * 11
+    for i, base in ((10, 38), (9, 38), (8, 38), (7, 2), (6, 38), (5, 38), (4, 38), (3, 2)):
+        digit = value % base
+        value //= base
+        word[i] = ("/" if digit else " ") if base == 2 else _CALL_ALPHABET[digit]
+    word[2] = _CALL_ALPHABET[value % 38]
+    value //= 38
+    word[1] = _CALL_ALPHABET[value % 38]
+    value //= 38
+    word[0] = _CALL_ALPHABET[value] if value < len(_CALL_ALPHABET) else ""
+    return "".join(word).replace(" ", "")
+
+
 def directed_to(frame: str, flags: int) -> str | None:
-    """The station a directed frame (type 3) is for; None for anything else."""
+    """The station a directed frame is for (type 3, or type 2 to or from a
+    compound call); None for anything else, a group among them."""
     if flags & FLAG_DATA:
         return None
     bits = message_bits(frame, flags)
-    if (bits[0] << 2 | bits[1] << 1 | bits[2]) != 3:
+    kind = bits[0] << 2 | bits[1] << 1 | bits[2]
+    if kind == 2:
+        call = _unpack_alphanumeric50(_bits_value(bits[3:53]))
+        return None if call.startswith("@") else call
+    if kind != 3:
         return None
-    value = int("".join(str(b) for b in bits[31:59]), 2)
-    return _unpack_callsign(value, bool(bits[65]))
+    return _unpack_callsign(_bits_value(bits[31:59]), bool(bits[65]))
 
 
 def tones(frame: str, flags: int, submode: Js8Submode) -> list[int]:

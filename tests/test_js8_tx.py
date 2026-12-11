@@ -430,3 +430,52 @@ def test_what_looks_like_a_callsign() -> None:
     assert directed_to(ACK, 3) is not None
     assert directed_to("U3vCf0tjejq4", 3) == "111ABC"
     assert directed_to(HB, 3) is None
+
+
+# SP2EMW to HF100PZK and to 5MURAVO5F, as the page packs them: the compound
+# frame with our call and grid, then the compound-directed frame.
+FROM_ME = "BYfyt3q-OSPu"
+ACK_HF100PZK = "I9aiAVPbm+hm"
+ACK_5MURAVO5F = "GiIR6ik7w+hm"
+
+
+async def test_automations_answer_compound_calls(web: Any) -> None:  # noqa: F811
+    # Owner's decision 2026-12-11: special event calls such as HF100PZK too.
+    system, client, _, _ = web
+    system.core._config = replace(system.core._config, js8=Js8Config(hb_ack=True))
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    ack = {**NORMAL, "tone_hz": 800, "auto": "hb_ack"}
+
+    async def frame(text: str, flags: int, start_ms: int) -> dict[str, Any]:
+        system.core.ft8_wall_clock.now = start_ms / 1000 - 1
+        fields = {**ack, "frame": text, "flags": flags, "start_ms": start_ms}
+        answer = await ask(ws, "js8_transmit", lease=lease, **fields)
+        if answer.get("ok"):
+            while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
+                pass
+        return answer
+
+    # The compound frame alone is no acknowledgement.
+    assert (await frame(FROM_ME, 3, CYCLE))["error"] == "invalid_value"
+    assert (await frame(FROM_ME, 1, CYCLE))["ok"]
+    assert (await frame(ACK_HF100PZK, 2, CYCLE + 15000))["ok"]
+    # Nothing follows an acknowledgement.
+    assert (await frame("ABCDEFGHIJKL", 2, CYCLE + 30000))["error"] == "invalid_value"
+    # A decoding error gets none.
+    assert (await frame(FROM_ME, 1, CYCLE + 45000))["ok"]
+    answer = await frame(ACK_5MURAVO5F, 2, CYCLE + 60000)
+    assert answer["error"] == "invalid_value"
+    assert "5MURAVO5F" in answer["message"]
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await ws.close()
+
+
+def test_compound_frames_read() -> None:
+    assert frame_kind(FROM_ME, 1) == "compound_from"
+    assert frame_kind(ACK_HF100PZK, 2) == "hb_ack"
+    assert directed_to(ACK_HF100PZK, 2) == "HF100PZK"
+    assert frame_kind("HhOmhxccu+cW", 2) == "reply"
+    assert directed_to("HhOmhxccu+cW", 2) == "DL/SP2EMW"
+    assert directed_to("KnIlh-nhu+cW", 2) is None  # a group

@@ -17,6 +17,13 @@ section 11:
 
 ### Safety
 
+- JS8 to compound and special event calls (owner's decision 2026-12-11):
+  messages, heartbeat acknowledgements and automatic replies can go to calls
+  that do not fit JS8's standard 28 bits — DL/SP2EMW, or up to 9 characters
+  such as HF100PZK — as in JS8Call-improved: a compound frame with our call
+  and grid, then a compound-directed frame. The server accepts that pair for
+  an automation, checks the addressee in the second frame, and refuses a
+  compound frame alone or anything after an acknowledgement.
 - JS8 automations answer only what looks like a callsign (owner's decision
   2026-12-11): heartbeat acknowledgements and automatic replies go to calls
   such as SP2EMW, HF100PZK or DR2026XMAS, never to a decoding error such as
