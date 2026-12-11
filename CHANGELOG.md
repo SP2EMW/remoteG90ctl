@@ -111,6 +111,8 @@ section 11:
 
 ### Fixed
 
+- JS8 and the beacon scan: after a retuning, the first period or slot no
+  longer holds audio from before it (code review 2026-12-11).
 - RTTY: the AFC no longer wanders with no signal when the radio's filter is
   narrower than the audio band: the noise floor is taken around the tones
   (±250 Hz), not over 200–2900 Hz, and the AFC moves only after 2 s of
