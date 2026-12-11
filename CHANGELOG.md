@@ -17,6 +17,12 @@ section 11:
 
 ### Safety
 
+- JS8 mailbox (owner's decisions 2026-12-11): new automatic frames, each
+  checked by the server — ACK after a MSG or MSG TO: and "YES MSG ID n"
+  after QUERY MSGS as automatic replies (`auto_reply`, AUTO), "MSG ID n"
+  after a heartbeat acknowledgement only with `[js8] mailbox`, and a kept
+  message handed out by itself (`auto: "delivery"`) only with `mailbox` and
+  `relay = "auto"`; otherwise it goes only on the operator's Deliver.
 - JS8 to compound and special event calls (owner's decision 2026-12-11):
   messages, heartbeat acknowledgements and automatic replies can go to calls
   that do not fit JS8's standard 28 bits — DL/SP2EMW, or up to 9 characters
@@ -159,6 +165,14 @@ section 11:
 
 ### Added
 
+- JS8 window: a **mailbox** (decisions.md D68). A MSG to you goes into
+  your account's inbox; a MSG TO: from another station is kept for the
+  station it names (with `[js8] mailbox` and AUTO), 7 days unless handed
+  out; QUERY MSGS and QUERY MSG n are answered as in JS8Call-improved; Read,
+  Reply, Deliver and Delete in the window; macros MSG, MSG TO: and QUERY
+  MSGS. Groups chosen in the mailbox (e.g. @SPEMCOMM): a MSG to one goes
+  into your inbox, a MSG TO: one is kept for every station that asks, each
+  once (owner's decision 2026-12-11).
 - JS8 window: **AGN?** macro, and AGN? from another station (to this station
   only, not to a group) puts our last message and its addressee in the
   empty text field; it is never sent automatically, Send repeats it

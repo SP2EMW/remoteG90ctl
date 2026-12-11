@@ -200,11 +200,14 @@ def message_bits(frame: str, flags: int) -> list[int]:
 
 
 # Automations the page may mark a frame as (D68): each needs its [js8] key.
-AUTO_KINDS = ("heartbeat", "hb_ack", "reply")
+AUTO_KINDS = ("heartbeat", "hb_ack", "reply", "delivery")
 # The commands an automatic reply begins with (JS8Call-improved's replies to
-# SNR?, GRID?, INFO?, STATUS?, HEARING? and QUERY CALL): SNR, GRID, INFO,
-# STATUS, HEARING, YES.
-REPLY_COMMANDS = frozenset({25, 15, 17, 7, 8, 27})
+# SNR?, GRID?, INFO?, STATUS?, HEARING?, QUERY CALL and QUERY MSGS, and its
+# acknowledgement of a MSG or MSG TO:): SNR, GRID, INFO, STATUS, HEARING,
+# YES, ACK.
+REPLY_COMMANDS = frozenset({25, 15, 17, 7, 8, 27, 14})
+# A stored message handed out (JS8Call's answer to QUERY MSG n) begins with MSG.
+DELIVERY_COMMAND = 9
 # At most one automatic heartbeat in this time (D68).
 HEARTBEAT_INTERVAL_S = 30 * 60
 
@@ -233,7 +236,8 @@ def frame_kind(frame: str, flags: int) -> str:
     """ "heartbeat", "cq" (both frame type 0, told apart by the grid field's
     top bit, as JS8Call's packHeartbeatMessage sets it), "hb_ack" (a directed
     frame with the HEARTBEAT SNR command, 29), "reply" (a directed frame with
-    one of REPLY_COMMANDS), "compound_from" (type 1: the sender's compound
+    one of REPLY_COMMANDS), "delivery" (a directed frame with MSG, 9),
+    "compound_from" (type 1: the sender's compound
     call, before a compound-directed frame) or "other". A directed frame is
     type 3 between standard calls or type 2 to or from a compound call
     (HF100PZK, DL/SP2EMW)."""
@@ -254,6 +258,8 @@ def frame_kind(frame: str, flags: int) -> str:
         return "other"
     if command == 29:
         return "hb_ack"
+    if command == DELIVERY_COMMAND:
+        return "delivery"
     return "reply" if command in REPLY_COMMANDS else "other"
 
 

@@ -63,7 +63,7 @@ Messages have the same envelope as the guard protocol:
 | `tx_renew` | `lease` | `remaining_s`; for a browser's lease with the sound card open also `audio`: `margin_ms` (the server's adaptive margin), `queued_ms` (voice waiting for the card), `card_ms` (the card's output latency, or `null`), `ran_dry`, `dropped`, `played` (counted for this lease) |
 | `tx_release` | `lease` | — |
 | `ft8_transmit` | `lease` (this browser's), `mode` (`FT8`/`FT4`), `message` (the whole message, e.g. `DL1XYZ SP1ABC R-07`), `tone_hz` (lowest tone; the signal must stay within 200–2800 Hz), `level_db` (−40…0 dBFS, default −10), `start_ms` (UTC start of the cycle to send in) | `message` (as sent), `duration_s`; the server makes the signal (ft8lib) and plays it from 0.5 s into the cycle, through the limiter, only within the lease; then `ft8_sent`. Browser only (`forbidden` otherwise); `clock_not_synchronized`, `too_late` (later than the others could still decode it: 1.5 s after the transmission's usual start for FT8, 0.8 s for FT4), `tx_busy`, `invalid_value` (decisions.md D53) |
-| `js8_transmit` | `lease` (this browser's), `submode` (`Normal`/`Fast`/`Turbo`/`Slow`), `frame` (12 characters of `0-9 A-Z a-z + -`, as the page packed it), `flags` (0–7: first, last, data), `tone_hz` (lowest tone; the whole signal within 200–2800 Hz), `level_db` (−40…0 dBFS, default −10), `start_ms` (UTC start of the period to send in) | `duration_s`; the server encodes the frame and plays it from the submode's start delay into the period (0.5 s Normal and Slow, 0.2 s Fast, 0.1 s Turbo), through the limiter, only within the lease; then `js8_sent`. One FT8/FT4 or JS8 signal at a time. Browser only (`forbidden` otherwise); `clock_not_synchronized`, `too_late` (1.5 s Normal, 1 s Fast, 0.5 s Turbo, 2 s Slow after the usual start), `tx_busy`, `invalid_value` (decisions.md D68). Optional `auto` (`heartbeat`, `hb_ack` or `reply`) marks an automation's frame: refused with `forbidden` while its `[js8]` key is off (`auto_reply` for `reply`), `invalid_value` when the frame is not of that kind (a CQ is not a heartbeat; a reply starts with a directed SNR, GRID, INFO, STATUS, HEARING or YES frame, and its further frames are accepted only while that reply is under way: from the same page, in one of the two periods after its previous frame; the addressee of an acknowledgement or a reply must look like a callsign; to or from a compound call the directed frame comes after a compound frame (type 1) with the sender's call), `too_soon` for an automatic heartbeat within 30 minutes of the last heartbeat, automatic or not |
+| `js8_transmit` | `lease` (this browser's), `submode` (`Normal`/`Fast`/`Turbo`/`Slow`), `frame` (12 characters of `0-9 A-Z a-z + -`, as the page packed it), `flags` (0–7: first, last, data), `tone_hz` (lowest tone; the whole signal within 200–2800 Hz), `level_db` (−40…0 dBFS, default −10), `start_ms` (UTC start of the period to send in) | `duration_s`; the server encodes the frame and plays it from the submode's start delay into the period (0.5 s Normal and Slow, 0.2 s Fast, 0.1 s Turbo), through the limiter, only within the lease; then `js8_sent`. One FT8/FT4 or JS8 signal at a time. Browser only (`forbidden` otherwise); `clock_not_synchronized`, `too_late` (1.5 s Normal, 1 s Fast, 0.5 s Turbo, 2 s Slow after the usual start), `tx_busy`, `invalid_value` (decisions.md D68). Optional `auto` (`heartbeat`, `hb_ack`, `reply` or `delivery`) marks an automation's frame: refused with `forbidden` while its `[js8]` key is off (`auto_reply` for `reply`, `mailbox` for `delivery`; a `delivery` also needs `relay = "auto"`), `invalid_value` when the frame is not of that kind (a CQ is not a heartbeat; a reply starts with a directed SNR, GRID, INFO, STATUS, HEARING, YES or ACK frame, a delivery with a directed MSG frame; an acknowledgement is its frame alone, followed by "MSG ID n" only with `mailbox`, and its further frames are accepted only while that reply is under way: from the same page, in one of the two periods after its previous frame; the addressee of an acknowledgement or a reply must look like a callsign; to or from a compound call the directed frame comes after a compound frame (type 1) with the sender's call), `too_soon` for an automatic heartbeat within 30 minutes of the last heartbeat, automatic or not |
 | `rtty_start` | `lease` (this browser's), `mark_hz` (the mark tone; space is 170 Hz above it; 300–2530 Hz, so that the whole signal stays within 200–2800 Hz), `reverse` (boolean, default `false`: mark is then the higher tone), `level_db` (−40…0 dBFS, default −10), optional `text` | `waiting` (characters queued); the server keys RTTY (45.45 baud, 1.5 stop bits, Baudot) through the limiter, only within the lease: 0.3 s of mark, two LTRS, the text, and LTRS while nothing waits, until `rtty_end`. Browser only (`forbidden` otherwise); `tx_busy` (FT8/FT4 or RTTY already playing), `invalid_value` (decisions.md D61) |
 | `rtty_text` | `lease`, `text` (A–Z 0–9, space, new line and `- ? : ( ) . , ' / " $ ! & # ;`; lower case is raised) | `waiting`; at most 1000 characters may wait. `invalid_value` for other characters (nothing of the text is taken), with no RTTY transmission on this lease, or after `rtty_end` |
 | `rtty_end` | `lease` | `waiting`; what waits is sent, then 0.2 s of mark, then `rtty_done` (the page then releases the lease). A released or ended lease stops the sound at once and drops what waits |
@@ -129,6 +129,7 @@ its value or a newer one.
 | `tx_ended` | `lease`, `reason` | the owner of the transmission |
 | `ft8_sent` | `lease`, `start_ms` | the owner, when the whole FT8/FT4 signal has been played (the page then releases the lease) |
 | `js8_sent` | `lease`, `start_ms` | the owner, when the whole JS8 signal of a period has been played (the page then releases the lease) |
+| `js8_mailbox_changed` | — | every logged-in page, after a change of the JS8 mailbox |
 | `rtty_sent` | `lease`, `sent` (characters of the text keyed out so far), `waiting` | the owner, whenever another RTTY character is out |
 | `rtty_done` | `lease`, `sent` | the owner, when the RTTY transmission ended as asked by `rtty_end` |
 | `sstv_sent` | `lease`, `seconds` | the owner, about once a second while an SSTV picture goes out |
@@ -177,12 +178,12 @@ in `server/protocol.py`); a request without it is answered with `forbidden`:
 
 | Permission | Requests |
 |---|---|
-| `receive` | `status`, `get_frequency`, `get_mode`, `get_power_meter`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar` |
+| `receive` | `status`, `get_frequency`, `get_mode`, `get_power_meter`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete` |
 | `control` | `set_frequency`, `set_mode`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split` |
 | `accounts` | `account_list`, `account_password`, `account_delete` (CLI only, D48) |
 | `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50) |
 | `tune` | `atu_tune` (an antenna tuning transmits a short carrier, decisions.md D43) |
-| `transmit` | `tx_request`, `tx_renew`, `tx_release`, `ft8_transmit`, `js8_transmit`, `rtty_start`, `rtty_text`, `rtty_end`, `tx_unlock`, `port_open`, `set_tx_output` |
+| `transmit` | `tx_request`, `tx_renew`, `tx_release`, `ft8_transmit`, `js8_transmit`, `js8_mailbox_delivered`, `rtty_start`, `rtty_text`, `rtty_end`, `tx_unlock`, `port_open`, `set_tx_output` |
 | `admin` | `server_restart`, `iq_record` (fills the disk), `log_subscribe`, `log_unsubscribe` (the server's log shows logins), `cluster_config`, `cluster_set` (which DX cluster, and with which callsign) — the administrator, i.e. the first account, and the CLI |
 
 Clients of the Unix socket (members of group `remoteg90ctl`) have every
@@ -279,6 +280,27 @@ with the session cookie: `GET /api/logbook.adi` (ADIF 3.1.5, with
 `STATION_CALLSIGN` and `MY_GRIDSQUARE` from the account) and
 `POST /api/logbook/import` (the file as the body, ≤ 5 MB) → `added`,
 `skipped` (already in the log), `failed` (not readable).
+
+## JS8 mailbox (decisions.md D68)
+
+The page decodes; the server keeps the messages (SQLite in the state
+directory) and transmits nothing for the mailbox. A message: `id`, `kind`
+(`inbox`: to this account's callsign or a group it chose, kept on the
+account; `store`: left here for another station or a group, kept for the
+whole station), `from_call`, `to_call`, `text`, `received`, `read`,
+`delivered` (UTC seconds or `null`), `delivered_to` (a group's message: the
+stations it was handed out to, each once).
+A client without an account (the CLI) gets `no_log`.
+
+| Request | Fields | Answer |
+|---|---|---|
+| `js8_mailbox_list` | — | `messages`: the account's inbox and the station's store, newest first; a stored message not handed out goes after 7 days |
+| `js8_mailbox_add` | `kind`, `from`, `to`, `text` (1–500 characters, ASCII 32–126) | `message`; the same message within an hour is kept once; `inbox` only to the account's own callsign or a group (`invalid_value`), `store` only with `[js8] mailbox` (`forbidden`); `mailbox_full` at 500 messages |
+| `js8_mailbox_read` | `message_id` | `message` |
+| `js8_mailbox_delivered` | `message_id` (a stored message), `to` (the station it went to) | `message`, marked handed out; a group's message gets `to` in `delivered_to` and stays for the other stations; `invalid_value` when a station's message is not for `to` |
+| `js8_mailbox_delete` | `message_id` | — (`unknown_message` if not this account's or the station's) |
+
+After a change every logged-in page gets a `js8_mailbox_changed` event.
 
 ## DX cluster (decisions.md D63)
 

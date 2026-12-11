@@ -273,6 +273,7 @@ def test_every_request_type_needs_a_permission() -> None:
         "tx_renew",
         "tx_release",
         "ft8_transmit",
+        "js8_mailbox_delivered",
         "js8_transmit",  # D68
         "rtty_start",
         "rtty_text",
