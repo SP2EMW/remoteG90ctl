@@ -75,6 +75,10 @@ section 11:
   decision 2026-12-11): special event calls with several digits (HF100PZK,
   DR2026XMAS) and prefixes such as 3DA0 are highlighted everywhere, and
   decoding errors no longer are.
+- JS8: our own message cut short (Stop, a refusal, a frame not confirmed,
+  the operator watchdog, the radio tuned away) is marked on its line at once,
+  e.g. "[sent 2/4 frames: stopped]", and its tooltip has the whole text that
+  was to go out (owner's request 2026-12-11).
 - JS8 (code review 2026-12-11): the JS8 button reads "JS8 HB", "JS8 AUTO"
   or "JS8 HB AUTO" on orange while those automations are ticked, also with
   the window closed; the report given to us that Log takes is forgotten when
