@@ -97,8 +97,9 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   group, a command, free text, a heartbeat, CQ, macros), packed as JS8Call
   packs them and sent by the server one frame a period, each within its own
   lease; senders, addressees, groups and your own call are coloured. A
-  mailbox as in JS8Call (MSG, MSG TO:, QUERY MSGS, also for chosen groups); other stations'
-  messages go out on your click (by themselves only with relay "auto").
+  mailbox as in JS8Call (MSG, MSG TO:, QUERY MSGS, also for chosen groups) and relay; other stations'
+  messages go out on your click (by themselves only with relay "auto",
+  chosen by the administrator).
 - **RTTY** (45.45 baud, 170 Hz): reception in the browser, with a right click on
   the waterfall setting the tones (a left click tunes); transmitting what you type and macros for
   ordinary contacts and contests, keyed by the server within the page's lease.

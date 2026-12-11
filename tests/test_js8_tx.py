@@ -262,15 +262,18 @@ async def test_automations_only_with_their_keys(web: Any) -> None:  # noqa: F811
     # The next automatic heartbeat no sooner than 30 minutes after.
     soon = {**hb, "start_ms": CYCLE + 29 * 60 * 1000 + 45000}
     system.core.ft8_wall_clock.now = soon["start_ms"] / 1000 - 1
+    assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
     assert (await ask(ws, "js8_transmit", lease=lease, **soon))["error"] == "too_soon"
     # A heartbeat on the operator's click is not an automation.
     manual = {k: v for k, v in soon.items() if k != "auto"}
+    assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
     assert (await ask(ws, "js8_transmit", lease=lease, **manual))["ok"]
     while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
         pass
     # It starts the 30 minutes again (owner's decision 2026-12-11).
     later = {**hb, "start_ms": CYCLE + 31 * 60 * 1000}
     system.core.ft8_wall_clock.now = later["start_ms"] / 1000 - 1
+    assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
     assert (await ask(ws, "js8_transmit", lease=lease, **later))["error"] == "too_soon"
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()
@@ -286,6 +289,7 @@ async def test_status_shows_the_js8_keys(web: Any) -> None:  # noqa: F811
         "auto_reply": False,
         "mailbox": False,
         "relay": "ask",
+        "relay_key": "ask",
     }
     await ws.close()
 
@@ -330,12 +334,14 @@ async def test_automatic_replies_only_with_their_key(web: Any) -> None:  # noqa:
     # Its next frame (data, last) belongs to it.
     system.core.ft8_wall_clock.now = (CYCLE + 15000) / 1000 - 1
     rest = {**reply, "frame": "ABCDEFGHIJKL", "flags": 2 | 4, "start_ms": CYCLE + 15000}
+    assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
     assert (await ask(ws, "js8_transmit", lease=lease, **rest))["ok"]
     while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
         pass
     # After its last frame nothing more follows it.
     system.core.ft8_wall_clock.now = (CYCLE + 30000) / 1000 - 1
     more = {**rest, "start_ms": CYCLE + 30000}
+    assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
     assert (await ask(ws, "js8_transmit", lease=lease, **more))["error"] == "invalid_value"
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()
@@ -356,6 +362,7 @@ async def test_a_reply_goes_on_only_from_its_page_in_the_next_periods(web: Any) 
     # Three periods later: too late, the reply is over.
     system.core.ft8_wall_clock.now = (CYCLE + 45000) / 1000 - 1
     late = {**reply, "frame": "ABCDEFGHIJKL", "flags": 2 | 4, "start_ms": CYCLE + 45000}
+    assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
     assert (await ask(ws, "js8_transmit", lease=lease, **late))["error"] == "invalid_value"
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()
@@ -451,6 +458,7 @@ async def test_automations_answer_compound_calls(web: Any) -> None:  # noqa: F81
     async def frame(text: str, flags: int, start_ms: int) -> dict[str, Any]:
         system.core.ft8_wall_clock.now = start_ms / 1000 - 1
         fields = {**ack, "frame": text, "flags": flags, "start_ms": start_ms}
+        assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
         answer = await ask(ws, "js8_transmit", lease=lease, **fields)
         if answer.get("ok"):
             while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":

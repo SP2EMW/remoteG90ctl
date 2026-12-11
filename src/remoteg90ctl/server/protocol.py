@@ -121,6 +121,7 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "js8_mailbox_read": frozenset({"message_id"}),
     "js8_mailbox_delivered": frozenset({"message_id", "to"}),
     "js8_mailbox_delete": frozenset({"message_id"}),
+    "js8_relay_set": frozenset({"relay"}),
     "log_worked": frozenset({"call"}),
     "log_add": frozenset(
         {
@@ -240,6 +241,8 @@ REQUEST_PERMISSIONS: dict[str, Permission] = {
     "js8_mailbox_read": Permission.RECEIVE,
     "js8_mailbox_delete": Permission.RECEIVE,
     "js8_mailbox_delivered": Permission.TRANSMIT,
+    # Relay for the whole station: the administrator only (D68).
+    "js8_relay_set": Permission.ADMIN,
     "log_worked": Permission.LOG,
     "log_add": Permission.LOG,
     "log_update": Permission.LOG,

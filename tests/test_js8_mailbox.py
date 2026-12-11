@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from remoteg90ctl.config import Js8Config
+from remoteg90ctl.server import js8_relay
 from remoteg90ctl.server.js8_mailbox import (
     MAX_PER_BOX,
     STORE_DAYS,
@@ -17,6 +18,7 @@ from remoteg90ctl.server.js8_mailbox import (
     base_call,
 )
 from remoteg90ctl.server.js8_tx import frame_kind
+from remoteg90ctl.server.protocol import REQUEST_PERMISSIONS, Permission
 from test_ft8_tx import CYCLE, web  # noqa: F401  (web is a fixture)
 from test_js8_tx import NORMAL
 from test_web import FIRST, OURS, ask
@@ -185,6 +187,7 @@ async def _frames(system: Any, ws: Any, lease: str, frames: Any, auto: str) -> l
     for i, (frame, flags) in enumerate(frames):
         start = CYCLE + 15000 * i
         system.core.ft8_wall_clock.now = start / 1000 - 1
+        assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
         fields = {**NORMAL, "frame": frame, "flags": flags, "start_ms": start, "auto": auto}
         answer = await ask(ws, "js8_transmit", lease=lease, **fields)
         answers.append(answer)
@@ -234,6 +237,7 @@ async def test_a_stored_message_handed_out_by_itself(web: Any) -> None:  # noqa:
     system, client, _, _ = web
     system.core._config = replace(system.core._config, js8=Js8Config(mailbox=True, relay="auto"))
     ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "js8_relay_set", relay="auto"))["ok"]  # the administrator's choice
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
     lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
     answers = await _frames(system, ws, lease, DELIVERY, "delivery")
@@ -259,5 +263,65 @@ async def test_message_ids_follow_an_acknowledgement_only_with_the_mailbox(
     answers = await _frames(system, ws, lease, HB_ACK_IDS, "hb_ack")
     assert answers[0]["ok"]
     assert answers[1].get("ok", False) is mailbox
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await ws.close()
+
+
+# ---- Relay (D68; owner's decisions 2026-12-11)
+
+# SP2EMW to SP9ZZZ: ">HELLO *DE* DL1ABC", a message passed on (js8-pack.ts).
+RELAYED = (("U3vCfOGljiK0", 1), ("tYuNh7vcjSZ+", 0), ("tDO7ZdMvdPY7", 2))
+
+
+def test_the_relay_choice_never_above_the_key(tmp_path: Path) -> None:
+    assert js8_relay.load(tmp_path) == "ask"  # nothing chosen yet
+    js8_relay.save(tmp_path, "auto")
+    assert js8_relay.load(tmp_path) == "auto"
+    assert js8_relay.effective("ask", "auto") == "ask"
+    assert js8_relay.effective("auto", "off") == "off"
+    assert js8_relay.effective("auto", "auto") == "auto"
+    (tmp_path / js8_relay.RELAY_FILE).write_text("{broken", encoding="utf-8")
+    assert js8_relay.load(tmp_path) == "off"  # unreadable: nothing of others' text
+    assert REQUEST_PERMISSIONS["js8_relay_set"] is Permission.ADMIN
+    assert frame_kind(*RELAYED[0]) == "relay"
+
+
+async def test_the_administrator_sets_relay(web: Any) -> None:  # noqa: F811
+    system, client, _, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "status"))["js8"]["relay"] == "ask"
+    # Not above the key ("ask" by default).
+    assert (await ask(ws, "js8_relay_set", relay="auto"))["error"] == "forbidden"
+    assert (await ask(ws, "js8_relay_set", relay="maybe"))["error"] == "invalid_value"
+    answer = await ask(ws, "js8_relay_set", relay="off")
+    assert answer["js8"]["relay"] == "off"
+    assert answer["js8"]["relay_key"] == "ask"
+    # Off: nothing kept for others.
+    system.core._config = replace(system.core._config, js8=Js8Config(mailbox=True, relay="auto"))
+    store = {"kind": "store", "from": "DL1ABC", "to": "SP9ZZZ", "text": "FOR YOU"}
+    assert (await _add(ws, **store))[0]["error"] == "forbidden"
+    assert (await ask(ws, "js8_relay_set", relay="auto"))["js8"]["relay"] == "auto"
+    assert (await _add(ws, **store))[0]["ok"]
+    await ws.close()
+
+
+@pytest.mark.parametrize(("chosen", "ok"), [("ask", False), ("auto", True)])
+async def test_a_message_is_passed_on_by_itself_only_with_relay_auto(
+    web: Any,  # noqa: F811
+    chosen: str,
+    ok: bool,
+) -> None:
+    system, client, sink, _ = web
+    system.core._config = replace(system.core._config, js8=Js8Config(relay="auto"))
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "js8_relay_set", relay=chosen))["ok"]
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    answers = await _frames(system, ws, lease, RELAYED, "relay")
+    if ok:
+        assert [a["ok"] for a in answers] == [True, True, True]
+    else:
+        assert answers[0]["error"] == "forbidden"
+        assert sink.frames == []
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()

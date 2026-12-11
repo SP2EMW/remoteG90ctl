@@ -172,6 +172,7 @@
       <button id="js8-log" type="button" title="Log this QSO: the station log opens with the station in &quot;to&quot;, its locator, the reports and JS8">Log</button>
       <label id="js8-hb-auto-label"><input id="js8-hb-auto" type="checkbox" disabled> HB</label>
       <label id="js8-auto-label"><input id="js8-auto" type="checkbox" disabled> AUTO</label>
+      <label id="js8-relay-label" hidden title="Relay for the whole station (administrator only; never above the server's [js8] relay): off — requests to pass a message on are only shown; ask — they wait for Forward in the mailbox; auto — passed on by themselves while AUTO is ticked">relay <select id="js8-relay"><option value="off">off</option><option value="ask">ask</option><option value="auto">auto</option></select></label>
       <span id="js8-keys"></span>
       <label title="The submode to transmit in">TX <select id="js8-tx-mode"><option>Normal</option><option>Fast</option><option>Turbo</option><option>Slow</option></select></label>
       <label title="Audio frequency of the lowest tone; while JS8 receives, a click on the waterfall sets it (as in JS8Call). The whole signal must stay within 200-2800 Hz; the tone stays while a message is sent">tone <input id="js8-tone" class="num" type="number" min="200" max="2700" step="1" value="1500" enterkeyhint="done"> Hz</label>

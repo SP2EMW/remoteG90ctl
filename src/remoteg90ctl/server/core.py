@@ -36,6 +36,7 @@ from remoteg90ctl.civ import AGC_MODES, NB_LEVEL_STEPS, RF_GAIN_MAX, RF_GAIN_MIN
 from remoteg90ctl.config import Backend, Config, IqSourceKind
 from remoteg90ctl.iq.dsp import Spectrum
 from remoteg90ctl.logging_setup import kv
+from remoteg90ctl.server import js8_relay
 from remoteg90ctl.server.accounts import AccountsError, AccountStore
 from remoteg90ctl.server.alc import level_to_display
 from remoteg90ctl.server.audio_service import FRAME_TX_AUDIO, AudioService
@@ -278,6 +279,7 @@ class ServerCore:
     accounts: AccountStore | None = None
     logbook: Logbook | None = None
     js8_mailbox: Mailbox | None = None
+    _js8_relay_chosen: str | None = None  # the administrator's choice, read once
     # FT8/FT4 transmission being played (stage 7, D53), and the clock it is
     # timed by (replaced in tests).
     _ft8_task: "asyncio.Task[None] | None" = None
@@ -634,6 +636,9 @@ class ServerCore:
         if kind == "store" and not self._config.js8.mailbox:
             # A message for another station only with the key (D68).
             return FORBIDDEN, "[js8] mailbox is off in the server configuration"
+        if kind == "store" and self.js8_relay == "off":
+            # As JS8Call's relay_off: nothing kept for others.
+            return FORBIDDEN, "JS8 relay is off for this station"
         if kind == "inbox" and (
             not isinstance(to, str)
             or (not to.startswith("@") and base_call(to) != base_call(account))
@@ -812,6 +817,8 @@ class ServerCore:
             return self._cluster_request(session, request)
         if request.type in MAILBOX_REQUESTS:
             return self._mailbox_request(session, request)
+        if request.type == "js8_relay_set":
+            return self._js8_relay_set(request)
         try:
             return await self._dispatch(session, request)
         except GuardUnavailableError as exc:
@@ -983,18 +990,42 @@ class ServerCore:
 
     @property
     def js8_relay(self) -> str:
-        """Relay and handing out stored messages: "ask" or "auto" (D68)."""
-        return self._config.js8.relay
+        """Relay and handing out stored messages: "off", "ask" or "auto" —
+        the administrator's choice in the JS8 window, never above the
+        [js8] relay key (D68)."""
+        if self._js8_relay_chosen is None:
+            self._js8_relay_chosen = js8_relay.load(self._config.server.state_dir)
+        return js8_relay.effective(self._config.js8.relay, self._js8_relay_chosen)
+
+    def _js8_relay_set(self, request: Request) -> Message:
+        """The administrator's relay choice for the whole station (D68)."""
+        relay = request.fields.get("relay")
+        if relay not in js8_relay.LEVELS:
+            return error(request.id, INVALID_VALUE, f"relay: one of {', '.join(js8_relay.LEVELS)}")
+        key = self._config.js8.relay
+        if js8_relay.effective(key, str(relay)) != relay:
+            return error(request.id, FORBIDDEN, f"[js8] relay is {key} in the server configuration")
+        try:
+            js8_relay.save(self._config.server.state_dir, str(relay))
+        except OSError as exc:
+            return error(request.id, INVALID_VALUE, f"not saved: {exc}")
+        self._js8_relay_chosen = str(relay)
+        logger.warning("js8_relay_set", extra=kv(relay=relay))
+        for session in self._sessions:
+            session.send(event("js8_keys_changed", js8=self._js8_keys()))
+        return ok(request.id, js8=self._js8_keys())
 
     def _js8_keys(self) -> dict[str, object]:
-        """``status.js8``: the automation keys (D68), shown on the page."""
+        """``status.js8``: the automation keys (D68), shown on the page;
+        ``relay`` is the one in force, ``relay_key`` the configuration's."""
         js8 = self._config.js8
         return {
             "heartbeat": js8.heartbeat,
             "hb_ack": js8.hb_ack,
             "auto_reply": js8.auto_reply,
             "mailbox": js8.mailbox,
-            "relay": js8.relay,
+            "relay": self.js8_relay,
+            "relay_key": js8.relay,
         }
 
     def _iq_status(self) -> dict[str, object] | None:
@@ -1350,13 +1381,13 @@ class ServerCore:
                 return refusal
             if auto == "heartbeat":
                 self._js8_last_auto_heartbeat = signal.start_utc
-            if auto in ("hb_ack", "reply", "delivery"):
+            if auto in ("hb_ack", "reply", "delivery", "relay"):
                 self._js8_answer_goes_on(session, auto, signal)
         elif js8_frame_kind(signal.frame, signal.flags) == "heartbeat":
             # A heartbeat on the operator's click starts the 30 minutes again:
             # no automatic one right after it (owner's decision 2026-12-11).
             self._js8_last_auto_heartbeat = signal.start_utc
-        if auto not in ("hb_ack", "reply", "delivery") and signal.flags & JS8_FLAG_FIRST:
+        if auto not in ("hb_ack", "reply", "delivery", "relay") and signal.flags & JS8_FLAG_FIRST:
             self._js8_answer = None  # another message began
         return None
 
@@ -1429,14 +1460,16 @@ class ServerCore:
             "hb_ack": "hb_ack",
             "reply": "auto_reply",
             "delivery": "mailbox",
+            "relay": "relay",
         }[auto]
-        if not getattr(js8, key):
+        if key != "relay" and not getattr(js8, key):
             return FORBIDDEN, f"[js8] {key} is off in the server configuration"
-        if auto == "delivery" and self.js8_relay != "auto":
-            # Other people's text goes out by itself only with relay "auto"
-            # (D68, Third parties); else it waits for the operator's click.
-            return FORBIDDEN, "JS8 relay is ask: a stored message goes out on the operator's click"
-        if auto in ("hb_ack", "reply", "delivery"):
+        if auto in ("delivery", "relay") and self.js8_relay != "auto":
+            # Other people's text, and anything passed along a relay path,
+            # goes out by itself only with relay "auto" (D68, Third parties);
+            # else it waits for the operator's click.
+            return FORBIDDEN, f"JS8 relay is {self.js8_relay}: it goes out on the operator's click"
+        if auto in ("hb_ack", "reply", "delivery", "relay"):
             return self._js8_answer_refusal(session, auto, signal)
         if js8_frame_kind(signal.frame, signal.flags) != auto:
             return INVALID_VALUE, f"the frame is not a {auto.replace('_', ' ')}"
