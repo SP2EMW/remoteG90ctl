@@ -4257,6 +4257,8 @@ class Js8Window {
         this.txState = el("js8-txstate");
         this.words = null;
         this.sending = false;
+        this.sendRun = 0; // counts the messages begun and the halts
+        this.waitingFromFields = false; // the operator's message, before its first frame
         this.txButton = el("js8-send"); // red while sending
         this.stopRequested = false;
         this.lease = null;
@@ -4701,7 +4703,13 @@ class Js8Window {
             });
         }
         // As JS8Call's text box: capitals and only what JS8 carries, while typing.
-        this.textInput.addEventListener("input", () => this.normalizeInput());
+        this.textInput.addEventListener("input", () => {
+            this.normalizeInput();
+            if (this.sending && this.waitingFromFields) {
+                this.halt("");
+                this.txState.textContent = "message edited: not sent; Send or Enter sends it as it is now";
+            }
+        });
         this.textInput.addEventListener("keydown", (e) => {
             if (e.key !== "Enter")
                 return;
@@ -5023,9 +5031,9 @@ class Js8Window {
             return this.stored.tone;
         return findFreeTone(this.activity, this.serverNow() ?? Date.now(), Math.random);
     }
-    // fromFields: the operator's message from "to" and the text field; read
-    // again just before its first frame goes out, so a correction made while
-    // it waits for its period is what is sent (owner's report 2026-12-11).
+    // fromFields: the operator's message from "to" and the text field. Edited
+    // while it waits for its first frame, it is not sent until Send or Enter
+    // again, as edited (owner's decision 2026-12-11).
     async send(to, text, auto, fromFields = false) {
         if (this.sending)
             return;
@@ -5040,7 +5048,7 @@ class Js8Window {
         }
         const { encoder, reader } = await this.wordList();
         text = normalizeText(text);
-        let frames = this.framesOf(to, text, encoder);
+        const frames = this.framesOf(to, text, encoder);
         if (frames === null) {
             this.txState.textContent = "cannot be sent: a callsign or text JS8 does not carry";
             return;
@@ -5052,7 +5060,12 @@ class Js8Window {
         const heartbeat = auto === "heartbeat" || auto === "hb_ack" || (to.trim() === "" && /^\s*(HB|HEARTBEAT)\s*$/i.test(text));
         const tone = heartbeat ? this.heartbeatTone() : this.stored.tone;
         this.sending = true;
+        this.waitingFromFields = fromFields;
         this.stopRequested = false;
+        // This message's run: a Stop or an edit ends it for good, even if Send
+        // starts another while it still waits for its period.
+        const run = ++this.sendRun;
+        const stopped = () => this.stopRequested || this.sendRun !== run;
         // Only the operator's own send counts as activity: an automation never
         // keeps the operator watchdog away (AGENTS.md section 10).
         if (auto === undefined)
@@ -5065,7 +5078,7 @@ class Js8Window {
         this.toneInput.disabled = true; // as JS8Call: the tone stays while a message is sent
         const period = mode.seconds * 1000;
         let lineKey = null;
-        for (let i = 0; i < frames.length && !this.stopRequested; i++) {
+        for (let i = 0; i < frames.length && !stopped(); i++) {
             const now = this.serverNow();
             if (now === null) {
                 this.halt("JS8: the server's clock is not known yet");
@@ -5074,16 +5087,8 @@ class Js8Window {
             const start = Math.ceil((now + JS8_LEASE_AHEAD_MS + 200) / period) * period;
             this.txState.textContent = `frame ${i + 1}/${frames.length} at ${new Date(start).toISOString().slice(11, 19)} UTC`;
             await new Promise((resolve) => window.setTimeout(resolve, Math.max(0, start - JS8_LEASE_AHEAD_MS - (this.serverNow() ?? now))));
-            if (this.stopRequested)
+            if (stopped())
                 break;
-            if (i === 0 && fromFields) {
-                const edited = this.framesOf(this.toInput.value, normalizeText(this.textInput.value), encoder);
-                if (edited === null || normalizeText(this.textInput.value).trim() === "") {
-                    this.halt("JS8: the corrected message cannot be sent (empty, or a callsign or text JS8 does not carry); nothing went out");
-                    return;
-                }
-                frames = edited;
-            }
             // Before every frame, as FT8/FT4 does (code review 2026-12-11, C1).
             const off = this.offFrequency();
             if (off !== null) {
@@ -5092,16 +5097,22 @@ class Js8Window {
                 return;
             }
             const granted = await this.connection.request("tx_request", { antenna_confirmed: true });
+            if (this.sendRun !== run) {
+                if (typeof granted.lease === "string")
+                    void this.connection.request("tx_release", { lease: granted.lease });
+                return; // another message has begun meanwhile
+            }
             if (granted.ok !== true || typeof granted.lease !== "string") {
                 this.halt(`JS8 transmission refused: ${String(granted.message ?? granted.error)}`);
                 return;
             }
-            if (this.stopRequested) {
+            if (stopped()) {
                 void this.connection.request("tx_release", { lease: granted.lease });
                 break;
             }
             const lease = granted.lease;
             this.lease = lease;
+            this.waitingFromFields = false; // on the air from here: an edit no longer holds it
             this.renewTimer = window.setInterval(() => {
                 if (this.lease === lease)
                     void this.connection.request("tx_renew", { lease });
@@ -5119,6 +5130,8 @@ class Js8Window {
                 ...(auto === undefined ? {} : { auto }),
             });
             if (answer.ok !== true) {
+                if (stopped())
+                    return; // stopped meanwhile: its lease is released already
                 this.halt(`JS8 transmission refused: ${String(answer.message ?? answer.error)}`);
                 return;
             }
@@ -5133,7 +5146,7 @@ class Js8Window {
                 void this.connection.request("tx_release", { lease });
             }
             if (!ok) {
-                if (!this.stopRequested)
+                if (!stopped())
                     this.halt("JS8 transmission stopped: the server did not confirm the frame");
                 return;
             }
@@ -5145,10 +5158,12 @@ class Js8Window {
             }
             this.show();
         }
-        this.finishTx(this.stopRequested ? "stopped" : "");
+        if (this.sendRun === run)
+            this.finishTx(this.stopRequested ? "stopped" : "");
     }
     finishTx(state) {
         this.sending = false;
+        this.waitingFromFields = false;
         this.toneInput.disabled = false;
         this.sentWaiter = null;
         this.txButton.classList.remove("transmitting");
@@ -5172,6 +5187,7 @@ class Js8Window {
     // Stop at once: the frame on the air is cut, the rest dropped.
     halt(why) {
         this.stopRequested = true;
+        this.sendRun++;
         window.clearInterval(this.renewTimer);
         const lease = this.lease;
         this.lease = null;

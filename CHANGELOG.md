@@ -111,9 +111,11 @@ section 11:
 
 ### Fixed
 
-- JS8: a message corrected while it waits for its first period goes out as
-  corrected; the text and "to" are read again just before the first frame
-  (owner's report 2026-12-11).
+- JS8: editing the text of a message that waits for its first frame stops
+  it; Send or Enter sends it as edited (owner's report and decision
+  2026-12-11). Before, a corrected typo still went out uncorrected.
+  A message stopped while it waits for its period can no longer go out
+  after all when Send starts another one meanwhile.
 - JS8 and the beacon scan: after a retuning, the first period or slot no
   longer holds audio from before it (code review 2026-12-11).
 - The approximate place from a callsign (code review 2026-12-11): Japanese
