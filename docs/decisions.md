@@ -522,7 +522,8 @@ is several leases; before sending, the page shows how long it lasts and how
 much of the duty cycle (D31) it takes. The guard's limits stay as they are.
 
 **Automations** (owner's decisions 2026-12-09), later and step by step:
-heartbeats (at most every 30 minutes), heartbeat acknowledgements,
+heartbeats (at most every 30 minutes, counted also from a heartbeat sent on
+a click; owner's decision 2026-12-11), heartbeat acknowledgements,
 automatic replies (SNR?, INFO?, GRID?, STATUS?, HEARING?, QUERY CALL,
 QUERY MSGS), the mailbox (MSG, MSG TO:, "MSG ID n" after the addressee's
 heartbeat, handing out by QUERY MSG ID) and relay. Each needs its own key in

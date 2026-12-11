@@ -264,6 +264,12 @@ async def test_automations_only_with_their_keys(web: Any) -> None:  # noqa: F811
     # A heartbeat on the operator's click is not an automation.
     manual = {k: v for k, v in soon.items() if k != "auto"}
     assert (await ask(ws, "js8_transmit", lease=lease, **manual))["ok"]
+    while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
+        pass
+    # It starts the 30 minutes again (owner's decision 2026-12-11).
+    later = {**hb, "start_ms": CYCLE + 31 * 60 * 1000}
+    system.core.ft8_wall_clock.now = later["start_ms"] / 1000 - 1
+    assert (await ask(ws, "js8_transmit", lease=lease, **later))["error"] == "too_soon"
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()
 
