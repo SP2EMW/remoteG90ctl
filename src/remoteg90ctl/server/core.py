@@ -277,7 +277,8 @@ class ServerCore:
     # FT8/FT4 transmission being played (stage 7, D53), and the clock it is
     # timed by (replaced in tests).
     _ft8_task: "asyncio.Task[None] | None" = None
-    # UTC start (s) of the last automatic JS8 heartbeat (D68: at most every 30 min).
+    # UTC start (s) of the last JS8 heartbeat, automatic or on a click (D68: an
+    # automatic one at most every 30 min after it).
     _js8_last_auto_heartbeat: float | None = None
     # An automatic reply under way: its next frames (no first-frame flag) are
     # accepted as part of it until its last frame.
@@ -1284,6 +1285,10 @@ class ServerCore:
                 period = JS8_SUBMODES[signal.mode].period_s
                 last = signal.flags & JS8_FLAG_LAST
                 self._js8_reply = None if last else (session, signal.start_utc + 2 * period)
+        elif js8_frame_kind(signal.frame, signal.flags) == "heartbeat":
+            # A heartbeat on the operator's click starts the 30 minutes again:
+            # no automatic one right after it (owner's decision 2026-12-11).
+            self._js8_last_auto_heartbeat = signal.start_utc
         if auto != "reply" and signal.flags & JS8_FLAG_FIRST:
             self._js8_reply = None  # another message began
         return None

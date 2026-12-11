@@ -5150,6 +5150,10 @@ class Js8Window {
                     this.halt("JS8 transmission stopped: the server did not confirm the frame");
                 return;
             }
+            // A heartbeat on the operator's click starts the automatic one's 30
+            // minutes again (owner's decision 2026-12-11).
+            if (heartbeat && auto === undefined)
+                this.lastAutoHb = start;
             // Our own frame in the list, in orange, joined as the others' are.
             const line = addFrame(this.lines, { submode: mode.name, freq: tone, snr: 0, text: unpackFrame(frame.frame, frame.flags, reader).text, flags: frame.flags }, start);
             if (lineKey === null) {

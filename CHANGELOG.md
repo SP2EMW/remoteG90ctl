@@ -17,6 +17,9 @@ section 11:
 
 ### Safety
 
+- JS8: a heartbeat sent on the operator's click starts the 30 minutes of
+  the automatic heartbeat again, on the page and on the server; no automatic
+  heartbeat follows right after a manual one (owner's decision 2026-12-11).
 - JS8 (code review 2026-12-11): the window sends nothing off the band's
   JS8 frequency in U-D — checked before every frame, as FT8/FT4 — and then
   clears HB and AUTO; reception pauses there until the radio is back. The
