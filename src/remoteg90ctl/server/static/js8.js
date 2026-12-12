@@ -80,6 +80,7 @@ export function addFrame(lines, frame, startMs, kept = 200) {
             startMs,
             lastMs: startMs,
             snr: frame.snr,
+            firstSnr: frame.snr,
             text: first ? "" : "… ",
             open: true,
             fragment: !first,

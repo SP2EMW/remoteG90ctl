@@ -43,7 +43,7 @@ test("messages to a group chosen in the mailbox", () => {
   const groups = ["@SPEMCOMM"];
   assert.deepEqual(parseMail(heard("@SPEMCOMM", "MSG ALL WELL"), "SP2EMW", groups), { kind: "msg", from: "DL1ABC", to: "@SPEMCOMM", text: "ALL WELL" });
   assert.deepEqual(parseMail(heard("SP2EMW", "MSG TO:@SPEMCOMM NET AT 18"), "SP2EMW", groups), { kind: "msg_to", from: "DL1ABC", target: "@SPEMCOMM", text: "NET AT 18" });
-  assert.deepEqual(parseMail(heard("@SPEMCOMM", "QUERY MSGS"), "SP2EMW", groups), { kind: "query_msgs", from: "DL1ABC" });
+  assert.deepEqual(parseMail(heard("@SPEMCOMM", "QUERY MSGS"), "SP2EMW", groups), { kind: "query_msgs", from: "DL1ABC", to: "@SPEMCOMM" });
   // A group not chosen: nothing.
   assert.equal(parseMail(heard("@OTHER", "MSG HELLO"), "SP2EMW", groups), null);
   assert.equal(parseMail(heard("SP2EMW", "MSG TO:@OTHER HELLO"), "SP2EMW", groups), null);
@@ -52,9 +52,9 @@ test("messages to a group chosen in the mailbox", () => {
 });
 
 test("QUERY MSGS and QUERY MSG n", () => {
-  assert.deepEqual(parseMail(heard("SP2EMW", "QUERY MSGS"), "SP2EMW"), { kind: "query_msgs", from: "DL1ABC" });
-  assert.deepEqual(parseMail(heard("SP2EMW", "QUERY MSGS?"), "SP2EMW"), { kind: "query_msgs", from: "DL1ABC" });
-  assert.deepEqual(parseMail(heard("SP2EMW", "QUERY MSG 12"), "SP2EMW"), { kind: "query_msg", from: "DL1ABC", id: 12 });
+  assert.deepEqual(parseMail(heard("SP2EMW", "QUERY MSGS"), "SP2EMW"), { kind: "query_msgs", from: "DL1ABC", to: "SP2EMW" });
+  assert.deepEqual(parseMail(heard("SP2EMW", "QUERY MSGS?"), "SP2EMW"), { kind: "query_msgs", from: "DL1ABC", to: "SP2EMW" });
+  assert.deepEqual(parseMail(heard("SP2EMW", "QUERY MSG 12"), "SP2EMW"), { kind: "query_msg", from: "DL1ABC", to: "SP2EMW", id: 12 });
   assert.equal(parseMail(heard("SP2EMW", "QUERY CALL SP9ZZZ"), "SP2EMW"), null); // a js8-reply query
   assert.equal(parseMail(heard("SP2EMW", "QUERY MSG X"), "SP2EMW"), null);
 });
@@ -83,4 +83,21 @@ test("a group's message goes to every station that asks, each once", () => {
   assert.deepEqual(waitingFor(box, "SP1ABC/P").map((m) => m.id), [2]);
   // A heartbeat acknowledgement names only messages for the station itself.
   assert.deepEqual(waitingFor(box, "SP1ABC", false), []);
+});
+
+test("QUERY MSGS counts the station's own messages, then only the group it was asked as (as JS8Call)", () => {
+  const box = [stored(2, "@SPEMCOMM"), stored(3, "@OTHER"), stored(5, "SP9ZZZ"), stored(9, "SP9ZZZ")];
+  // To this station: its own only.
+  assert.equal(messageIds(waitingFor(box, "SP9ZZZ", false)), "MSG ID 5 +1");
+  // To @SPEMCOMM: its own first, then that group's.
+  assert.deepEqual(waitingFor(box, "SP9ZZZ", "@SPEMCOMM").map((m) => m.id), [5, 9, 2]);
+  assert.deepEqual(waitingFor(box, "SP1ABC", "@SPEMCOMM").map((m) => m.id), [2]);
+  // QUERY MSG n: any group's message may be handed out.
+  assert.deepEqual(waitingFor(box, "SP1ABC").map((m) => m.id), [2, 3]);
+});
+
+test("a message handed out names the next one waiting (JS8Call's NEXT MSG ID)", () => {
+  const box = [stored(5, "SP9ZZZ"), stored(7, "SP9ZZZ"), stored(8, "SP9ZZZ")];
+  assert.equal(deliveryText(box[0], waitingFor(box, "SP9ZZZ", false)), "MSG TEXT 5 FROM DL1ABC NEXT MSG ID 7 +1");
+  assert.equal(deliveryText(box[2], [box[2]]), "MSG TEXT 8 FROM DL1ABC");
 });
