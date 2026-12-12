@@ -509,9 +509,11 @@ operator's own callsign bold on yellow; a click on any of them puts it in
 "to". The "to" list has JS8Call's groups, @R1EMCOR and the groups the
 operator keeps on their account; a group JS8Call has no number for goes out
 as a compound callsign, as in JS8Call. Macros (SNR?, GRID?, INFO?, STATUS?,
-HEARING?, Answer with the SNR, the GRID reply, ACK, RR, 73) and CQ only put
+HEARING?, Answer with the SNR, HB ACK with "HEARTBEAT SNR" and the SNR, the
+GRID reply, ACK, RR, 73) and CQ only put
 their text in the text field; Send transmits it. HB alone sends at once,
-always to @HB, below 1000 Hz. As in JS8Call-improved (owner's decisions
+always to @HB, below 1000 Hz; a heartbeat acknowledgement sent by hand (HB
+ACK or typed) goes below 1000 Hz too, as the server requires (2026-12-12). As in JS8Call-improved (owner's decisions
 2026-12-10): the text field turns the text into capitals and keeps only the
 characters JS8 carries (NFKD, ASCII 32-127), and while JS8 receives a click
 on the waterfall sets the TX tone, which stays while a message is sent; the
@@ -545,7 +547,14 @@ checkbox; without it the reply only fills an empty text field with the
 asker in "to", and Send transmits it (owner's decisions 2026-12-10). The
 server accepts the frames of a reply after its first one only while that
 reply is under way: from the same page, in one of the two periods after its
-previous frame (code review 2026-12-11). Off the band's JS8 frequency in U-D
+previous frame (code review 2026-12-11). As in JS8Call-improved (code
+review 2026-12-12): nothing goes by itself while the operator has text in
+the text field or a message to this station is still coming in; heartbeat
+acknowledgements are not made while a callsign is in "to" (JS8Call's pause
+during a QSO) or any message is coming in; an answer to SNR? reports the
+SNR of the message's first frame. A message passed on or handed out by
+itself that cannot go (it waited a minute, was refused, or AUTO was
+cleared) waits for the operator's Forward or Deliver instead. Off the band's JS8 frequency in U-D
 the window sends nothing (before every frame, as FT8/FT4), clears HB and
 AUTO, and pauses reception until the radio is back (owner's decision
 2026-12-11). The automations answer only what looks like a callsign — a
@@ -571,10 +580,12 @@ is acknowledged (ACK); a MSG TO: is kept for the station or chosen group it
 names, for the whole station, only with `mailbox = true` and AUTO ticked,
 and is acknowledged; a group's message goes to every station that asks for
 it, each once; QUERY MSGS is answered "YES MSG ID n" (+k) when something
-waits for the asker, silence otherwise; with `mailbox = true` a heartbeat
+waits for the asker — its own messages, and asked as a group also that
+group's, as JS8Call (2026-12-12) — silence otherwise; with `mailbox = true` a heartbeat
 acknowledgement carries "MSG ID n" (+k) for a station something waits for
 (only messages for that station itself, not a group's).
-QUERY MSG n hands the message out as "MSG text FROM sender" on the
+QUERY MSG n hands the message out as "MSG text FROM sender" (with "NEXT
+MSG ID m" (+k) when more waits for the asker, as JS8Call) on the
 operator's Deliver in the window's mailbox, by itself only with
 `relay = "auto"` (the server refuses an automatic hand-out otherwise). The
 acknowledgements and answers go by themselves only as the other automatic

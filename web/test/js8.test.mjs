@@ -270,6 +270,14 @@ test("frames join into messages by submode and tone, from the first to the last"
   assert.deepEqual(view()[3], ["… X", true, true, false]); // its first frame was not decoded
 });
 
+test("a message keeps the SNR of its first frame, the one with the command (JS8Call's SNR? answer)", () => {
+  const lines = [];
+  addFrame(lines, { submode: "Normal", freq: 1000, snr: -15, text: "DL1ABC: SP2EMW ", flags: 1 }, 0);
+  const line = addFrame(lines, { submode: "Normal", freq: 1000, snr: -3, text: "SNR? ", flags: 2 }, 15000);
+  assert.equal(line.firstSnr, -15);
+  assert.equal(line.snr, -3);
+});
+
 test("a message whose last frame is lost: cut off by a new one, or closed when stale", () => {
   const lines = [];
   const f = (text, flags) => ({ submode: "Turbo", freq: 700, snr: -5, text, flags });

@@ -4884,7 +4884,7 @@ class Js8Window {
       this.answered.add(line.key);
       const relay = parseRelay(line.text, this.mycall);
       if (relay !== null) {
-        this.handleRelay(relay, line.snr, line.lastMs);
+        this.handleRelay(relay, line.firstSnr, line.lastMs);
         continue;
       }
       const mail = parseMail(line.text, this.mycall, this.stored.mailGroups);
@@ -4906,7 +4906,7 @@ class Js8Window {
         continue;
       }
       const text = replyText(query, {
-        snr: line.snr,
+        snr: line.firstSnr,
         grid: this.locator,
         info: this.stored.info,
         status: this.stored.status,
@@ -4934,7 +4934,7 @@ class Js8Window {
 
   // An answer back along a relay path (as JS8Call-improved): through others
   // it goes by itself only with relay "auto" as well (D68).
-  private answerPath(path: readonly string[], text: string, at: number, mailbox = false, onSent?: () => void): void {
+  private answerPath(path: readonly string[], text: string, at: number, mailbox = false, onSent?: () => void, fallback?: () => void): void {
     if (path.length <= 1 && onSent === undefined) {
       this.answer(path[0] ?? "", text, at, mailbox);
       return;
@@ -4950,8 +4950,10 @@ class Js8Window {
       isCallsign(out.to);
     if (auto) {
       const kind = relayed ? "relay" : "delivery";
-      if (!this.replies.some((r) => r.to === out.to && r.text === out.text)) this.replies.push({ to: out.to, text: out.text, at, auto: kind, onSent });
-    } else if (onSent === undefined && !this.sending && this.textInput.value.trim() === "") {
+      if (!this.replies.some((r) => r.to === out.to && r.text === out.text)) this.replies.push({ to: out.to, text: out.text, at, auto: kind, onSent, fallback });
+    } else if (onSent !== undefined) {
+      fallback?.();
+    } else if (!this.sending && this.textInput.value.trim() === "") {
       this.setTo(out.to);
       this.fillText(out.text);
     }
@@ -4969,15 +4971,12 @@ class Js8Window {
     }
     if (relay.kind === "forward") {
       const text = forwardText(relay);
+      const ask = (): void => this.askForward(relay, at);
       if (keys.relay === "auto" && this.autoBox.checked && isCallsign(relay.next)) {
-        if (!this.replies.some((r) => r.to === relay.next && r.text === text)) this.replies.push({ to: relay.next, text, at, auto: "relay" });
+        if (!this.replies.some((r) => r.to === relay.next && r.text === text)) this.replies.push({ to: relay.next, text, at, auto: "relay", fallback: ask });
         return;
       }
-      if (!this.relays.some((r) => r.from === relay.from && r.next === relay.next && r.text === relay.text)) {
-        this.relays.push({ from: relay.from, next: relay.next, text: relay.text, at });
-      }
-      this.showMailbox();
-      this.txState.textContent = `${relay.from} asks to pass a message to ${relay.next}: Forward in the mailbox sends it`;
+      ask();
       return;
     }
     // For this station: as if it had come straight from the one who wrote it.
@@ -4994,6 +4993,15 @@ class Js8Window {
         ? null
         : replyText(query, { snr, grid: this.locator, info: this.stored.info, status: this.stored.status, heard: [...this.heard.values()], now: this.serverNow() ?? Date.now() });
     this.answerPath(path, text ?? "ACK", at);
+  }
+
+  // A request to pass a message on, waiting for the operator's Forward.
+  private askForward(relay: { from: string; next: string; text: string }, at: number): void {
+    if (!this.relays.some((r) => r.from === relay.from && r.next === relay.next && r.text === relay.text)) {
+      this.relays.push({ from: relay.from, next: relay.next, text: relay.text, at });
+    }
+    this.showMailbox();
+    this.txState.textContent = `${relay.from} asks to pass a message to ${relay.next}: Forward in the mailbox sends it`;
   }
 
   private forward(relay: { from: string; next: string; text: string }): void {
@@ -5035,22 +5043,26 @@ class Js8Window {
         return;
       }
       case "query_msgs": {
-        const ids = messageIds(waitingFor(this.mailbox, mail.from));
+        // Only this station's messages, or the group's it was asked as (as JS8Call).
+        const ids = messageIds(waitingFor(this.mailbox, mail.from, isMailGroup(mail.to) ? mail.to : false));
         if (ids !== "") this.answerPath(path, `YES ${ids}`, at, true);
         return;
       }
       case "query_msg": {
         const message = waitingFor(this.mailbox, mail.from).find((m) => m.id === mail.id);
         if (message === undefined) return;
-        const text = deliveryText(message);
+        const text = this.deliveryOf(message, mail.from);
+        const ask = (): void => {
+          this.askedFor.set(message.id, path);
+          this.showMailbox();
+          this.txState.textContent = `${mail.from} asks for message ${message.id}: Deliver in the mailbox sends it`;
+        };
         // Other people's text: by itself only with relay "auto" (D68, Third parties).
         if (this.keys?.relay === "auto" && this.keys.mailbox && this.autoBox.checked && isCallsign(path[0])) {
-          this.answerPath(path, text, at, true, () => void this.delivered(message.id, mail.from));
+          this.answerPath(path, text, at, true, () => void this.delivered(message.id, mail.from), ask);
           return;
         }
-        this.askedFor.set(message.id, path);
-        this.showMailbox();
-        this.txState.textContent = `${mail.from} asks for message ${message.id}: Deliver in the mailbox sends it`;
+        ask();
       }
     }
   }
@@ -5092,11 +5104,17 @@ class Js8Window {
     });
   }
 
+  // A stored message handed out, with the next one waiting for the station
+  // (JS8Call's lookahead: its own, or for a group's message that group's).
+  private deliveryOf(message: Js8Kept, asker: string): string {
+    return deliveryText(message, waitingFor(this.mailbox, asker, isMailGroup(message.to_call) ? message.to_call : false));
+  }
+
   // The operator's Deliver: the stored message goes to the station that
   // asked, back along its path.
   private deliver(message: Js8Kept, path: string[]): void {
-    const out = alongPath(path, deliveryText(message));
     const asker = path[path.length - 1];
+    const out = alongPath(path, this.deliveryOf(message, asker));
     void this.send(out.to, out.text, undefined, false, () => void this.delivered(message.id, asker));
   }
 
@@ -5271,7 +5289,7 @@ class Js8Window {
     });
     this.autoBox.checked = false;
     this.autoBox.addEventListener("change", () => {
-      this.replies = [];
+      this.dropReplies();
       this.showAutomations();
       if (this.autoBox.checked && !this.running) this.txState.textContent = "AUTO: press Start; replies go while JS8 receives";
     });
@@ -5352,7 +5370,10 @@ class Js8Window {
   private readonly statusInput = el<HTMLInputElement>("js8-status");
   private answered = new Set<string>(); // keys of the lines looked at for a query
   // Automatic replies waiting; a stored message handed out is a "delivery".
-  private replies: { to: string; text: string; at: number; auto: "reply" | "delivery" | "relay"; onSent?: () => void }[] = [];
+  // fallback: where a message passed on or handed out goes when it cannot go
+  // by itself (waited too long, refused, AUTO cleared): to the operator's
+  // Forward or Deliver (code review 2026-12-12).
+  private replies: { to: string; text: string; at: number; auto: "reply" | "delivery" | "relay"; onSent?: () => void; fallback?: () => void }[] = [];
   private lastAutoHb: number | null = null; // server UTC ms
   private acks = new Map<string, { snr: number; at: number }>(); // heartbeats to answer
   private acked = new Map<string, number>(); // call -> server UTC ms of our acknowledgement
@@ -5441,6 +5462,9 @@ class Js8Window {
     if (!this.hbBox.checked || this.keys?.hb_ack !== true) return;
     // Not to a decoding error such as 5MURAVO5F (owner's decision 2026-12-11).
     if (!isCallsign(call)) return;
+    // As JS8Call (its HB pause during a QSO, on by default): not while a
+    // station is in "to" or a message is coming in.
+    if (isCallsign(baseCall(this.toInput.value.trim())) || this.lines.some((l) => l.open && !l.key.startsWith("tx:"))) return;
     const last = this.acked.get(call);
     if (last !== undefined && at - last < JS8_ACK_AGAIN_MS) return;
     this.acks.set(call, { snr, at });
@@ -5452,7 +5476,7 @@ class Js8Window {
     const now = this.serverNow();
     if (now === null) return;
     for (const [call, ack] of this.acks) if (now - ack.at > JS8_ACK_WAIT_MS) this.acks.delete(call);
-    this.replies = this.replies.filter((r) => now - r.at <= JS8_REPLY_WAIT_MS);
+    this.dropReplies((r) => now - r.at <= JS8_REPLY_WAIT_MS);
     const relays = this.relays.length;
     this.relays = this.relays.filter((r) => now - r.at <= JS8_RELAY_WAIT_MS);
     if (this.relays.length !== relays) this.showMailbox();
@@ -5472,9 +5496,14 @@ class Js8Window {
       this.txState.textContent = "HB and AUTO wait: 6 minutes without a click or key on the page";
       return;
     }
+    // As JS8Call: nothing goes by itself while the operator has text in the
+    // field or a message to this station is still coming in.
+    if (this.textInput.value.trim() !== "" || this.messageComing()) return;
     const reply = replying ? this.replies.shift() : undefined;
     if (reply !== undefined) {
-      void this.send(reply.to, reply.text, reply.auto, false, reply.onSent);
+      void this.send(reply.to, reply.text, reply.auto, false, reply.onSent).then((sent) => {
+        if (!sent) reply.fallback?.();
+      });
       return;
     }
     if (!this.hbBox.checked) return;
@@ -5546,14 +5575,15 @@ class Js8Window {
           return;
         }
         let text = button.dataset.text ?? "";
-        if (button.dataset.reply === "snr") {
-          // As JS8Call's SNR button: the SNR it was last heard at, "-05".
+        if (button.dataset.reply === "snr" || button.dataset.reply === "hb_ack") {
+          // As JS8Call's SNR button: the SNR it was last heard at, "-05"; HB ACK
+          // as a heartbeat's acknowledgement (owner's request 2026-12-12).
           const heard = this.heard.get(to);
           if (heard === undefined) {
             this.txState.textContent = `${to} has not been heard: no SNR to send`;
             return;
           }
-          text = `SNR ${formatJs8Snr(heard.lastSnr)}`;
+          text = `${button.dataset.reply === "hb_ack" ? "HEARTBEAT " : ""}SNR ${formatJs8Snr(heard.lastSnr)}`;
         } else if (button.dataset.reply === "grid") {
           const grid = this.locator.trim().toUpperCase();
           if (!/^[A-R]{2}\d{2}(?:[A-X]{2})?$/.test(grid)) {
@@ -5689,29 +5719,33 @@ class Js8Window {
     auto?: "heartbeat" | "hb_ack" | "reply" | "delivery" | "relay",
     fromFields = false,
     onSent?: () => void, // called once every frame has gone out
-  ): Promise<void> {
-    if (this.sending) return;
+  ): Promise<boolean> {
+    // true: every frame went out
+    if (this.sending) return false;
     if (!this.running) {
       this.txState.textContent = "press Start and let it receive first";
-      return;
+      return false;
     }
     const away = this.offFrequency();
     if (away !== null) {
       this.txState.textContent = `not sent: ${away}`;
-      return;
+      return false;
     }
     const { encoder, reader } = await this.wordList();
     text = normalizeText(text);
     const frames = this.framesOf(to, text, encoder);
     if (frames === null) {
       this.txState.textContent = "cannot be sent: a callsign or text JS8 does not carry";
-      return;
+      return false;
     }
     const mode = this.txSubmode();
     // A heartbeat and its acknowledgement go below 1000 Hz, as in
     // JS8Call-improved (owner's decision 2026-12-10): the operator's tone when
     // it is there, else a free place in 500-1000 Hz.
-    const heartbeat = auto === "heartbeat" || auto === "hb_ack" || (to.trim() === "" && /^\s*(HB|HEARTBEAT)\s*$/i.test(text));
+    // An acknowledgement typed or from the HB ACK macro too: the server takes
+    // it only below 1000 Hz (code review 2026-12-12).
+    const beat = auto === "heartbeat" || (to.trim() === "" && /^\s*(HB|HEARTBEAT)\s*$/i.test(text));
+    const heartbeat = beat || auto === "hb_ack" || (to.trim() !== "" && /^\s*HEARTBEAT SNR\b/i.test(text));
     const tone = heartbeat ? this.heartbeatTone() : this.stored.tone;
     this.sending = true;
     this.waitingFromFields = fromFields;
@@ -5736,7 +5770,7 @@ class Js8Window {
       const now = this.serverNow();
       if (now === null) {
         this.halt("JS8: the server's clock is not known yet");
-        return;
+        return false;
       }
       const start = Math.ceil((now + JS8_LEASE_AHEAD_MS + 200) / period) * period;
       this.txState.textContent = `frame ${i + 1}/${frames.length} at ${new Date(start).toISOString().slice(11, 19)} UTC`;
@@ -5747,16 +5781,16 @@ class Js8Window {
       if (off !== null) {
         this.endAutomations();
         this.halt(`JS8 transmission stopped: ${off}`);
-        return;
+        return false;
       }
       const granted = await this.connection.request("tx_request", { antenna_confirmed: true });
       if (this.sendRun !== run) {
         if (typeof granted.lease === "string") void this.connection.request("tx_release", { lease: granted.lease });
-        return; // another message has begun meanwhile
+        return false; // another message has begun meanwhile
       }
       if (granted.ok !== true || typeof granted.lease !== "string") {
         this.halt(`JS8 transmission refused: ${String(granted.message ?? granted.error)}`);
-        return;
+        return false;
       }
       if (stopped()) {
         void this.connection.request("tx_release", { lease: granted.lease });
@@ -5781,9 +5815,9 @@ class Js8Window {
         ...(auto === undefined ? {} : { auto }),
       });
       if (answer.ok !== true) {
-        if (stopped()) return; // stopped meanwhile: its lease is released already
+        if (stopped()) return false; // stopped meanwhile: its lease is released already
         this.halt(`JS8 transmission refused: ${String(answer.message ?? answer.error)}`);
-        return;
+        return false;
       }
       const duration = typeof answer.duration_s === "number" ? answer.duration_s : mode.seconds;
       const timeout = window.setTimeout(() => this.sentWaiter?.(false), start + mode.startDelayMs + duration * 1000 - (this.serverNow() ?? start) + JS8_SENT_GRACE_MS);
@@ -5797,11 +5831,11 @@ class Js8Window {
       }
       if (!ok) {
         if (!stopped()) this.halt("JS8 transmission stopped: the server did not confirm the frame");
-        return;
+        return false;
       }
       // A heartbeat on the operator's click starts the automatic one's 30
       // minutes again (owner's decision 2026-12-11).
-      if (heartbeat && auto === undefined) this.lastAutoHb = start;
+      if (beat && auto === undefined) this.lastAutoHb = start;
       // Our own frame in the list, in orange, joined as the others' are.
       const line = addFrame(this.lines, { submode: mode.name, freq: tone, snr: 0, text: unpackFrame(frame.frame, frame.flags, reader).text, flags: frame.flags }, start);
       if (lineKey === null) {
@@ -5816,8 +5850,10 @@ class Js8Window {
     }
     // The last message sent in full, for an AGN? (not a heartbeat or its acknowledgement).
     if (this.sendRun === run && !this.stopRequested && !heartbeat) this.lastSent = { to, text };
-    if (this.sendRun === run && !this.stopRequested) onSent?.();
+    const done = this.sendRun === run && !this.stopRequested;
+    if (done) onSent?.();
     if (this.sendRun === run) this.finishTx(this.stopRequested ? "stopped" : "");
+    return done;
   }
 
   private finishTx(state: string): void {
@@ -5834,8 +5870,23 @@ class Js8Window {
     this.hbBox.checked = false;
     this.acks.clear();
     this.autoBox.checked = false;
-    this.replies = [];
+    this.dropReplies();
     this.showAutomations();
+  }
+
+  // Automatic replies no longer going: a message passed on or handed out goes
+  // to the operator's Forward or Deliver, the rest are left.
+  private dropReplies(keep: (r: (typeof this.replies)[number]) => boolean = () => false): void {
+    const dropped = this.replies.filter((r) => !keep(r));
+    this.replies = this.replies.filter(keep);
+    for (const r of dropped) r.fallback?.();
+  }
+
+  // A message to this station still coming in (JS8Call's message buffer to
+  // me): automations wait for it.
+  private messageComing(): boolean {
+    const me = [this.mycall, baseCall(this.mycall)];
+    return this.lines.some((l) => l.open && !l.key.startsWith("tx:") && me.includes(/^\S+: ([^\s>]+)/.exec(l.text)?.[1] ?? ""));
   }
 
   // HB and AUTO on the JS8 button too, seen with the window closed (code

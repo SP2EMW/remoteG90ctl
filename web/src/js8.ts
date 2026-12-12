@@ -69,7 +69,8 @@ export interface Js8Line {
   freq: number;
   startMs: number; // UTC of its first period
   lastMs: number;
-  snr: number;
+  snr: number; // the strongest of its frames
+  firstSnr: number; // its first frame's, the one with the command (JS8Call's SNR? answer)
   text: string;
   open: boolean; // more frames may come
   fragment: boolean; // its first frame was not decoded
@@ -122,6 +123,7 @@ export function addFrame(
       startMs,
       lastMs: startMs,
       snr: frame.snr,
+      firstSnr: frame.snr,
       text: first ? "" : "… ",
       open: true,
       fragment: !first,

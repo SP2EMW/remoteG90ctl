@@ -19,8 +19,8 @@ import { checksum16 } from "./js8-pack.js";
 export type Js8Mail =
   | { kind: "msg"; from: string; to: string; text: string } // for this station's inbox
   | { kind: "msg_to"; from: string; target: string; text: string } // to keep for another station or a chosen group
-  | { kind: "query_msgs"; from: string } // "do you have messages for me?"
-  | { kind: "query_msg"; from: string; id: number }; // "hand me message n"
+  | { kind: "query_msgs"; from: string; to: string } // "do you have messages for me?" (to: this station or a group)
+  | { kind: "query_msg"; from: string; to: string; id: number }; // "hand me message n"
 
 // A message as the server keeps it (js8_mailbox_list).
 export interface Js8Kept {
@@ -69,7 +69,7 @@ export function parseMail(text: string, mycall: string, groups: readonly string[
   const [, from, to, command, rest] = match;
   if (from === "<....>" || from.startsWith("@") || baseCall(from) === baseCall(mycall)) return null;
   if (to !== mycall && to !== baseCall(mycall) && !(isMailGroup(to) && groups.includes(to))) return null;
-  if (command.startsWith("QUERY MSGS")) return { kind: "query_msgs", from };
+  if (command.startsWith("QUERY MSGS")) return { kind: "query_msgs", from, to };
   const body = withoutChecksum(rest);
   return body === null ? null : mailOf(from, to, command, body, groups);
 }
@@ -84,11 +84,11 @@ export function relayedMail(from: string, mycall: string, text: string, groups: 
 }
 
 function mailOf(from: string, to: string, command: string, body: string, groups: readonly string[]): Js8Mail | null {
-  if (command.startsWith("QUERY MSGS")) return { kind: "query_msgs", from };
+  if (command.startsWith("QUERY MSGS")) return { kind: "query_msgs", from, to };
   if (body === "") return null;
   if (command === "QUERY") {
     const asked = /^MSG (\d{1,9})$/.exec(body);
-    return asked === null ? null : { kind: "query_msg", from, id: Number(asked[1]) };
+    return asked === null ? null : { kind: "query_msg", from, to, id: Number(asked[1]) };
   }
   if (command === "MSG") return { kind: "msg", from, to, text: body };
   // MSG TO:X text: kept for a station, or for a chosen group.
@@ -100,15 +100,19 @@ function mailOf(from: string, to: string, command: string, body: string, groups:
   return { kind: "msg_to", from, target, text: message };
 }
 
-// The stored messages not handed out yet to a station, oldest first: those
-// for it, and with groups those for a group it has not had yet (any station
-// may take a group's message, as in JS8Call).
-export function waitingFor(messages: readonly Js8Kept[], call: string, groups = true): Js8Kept[] {
+// The stored messages not handed out yet to a station: those for it, oldest
+// first, then those for a group it has not had yet (any station may take a
+// group's message, as in JS8Call). groups: true any group (QUERY MSG n),
+// a group's name only that group (QUERY MSGS to the group), false none
+// (QUERY MSGS to this station, a heartbeat's acknowledgement), as JS8Call.
+export function waitingFor(messages: readonly Js8Kept[], call: string, groups: boolean | string = true): Js8Kept[] {
   const who = baseCall(call);
-  return messages
-    .filter((m) => m.kind === "store" && m.delivered === null)
-    .filter((m) => (m.to_call.startsWith("@") ? groups && !m.delivered_to.includes(who) : baseCall(m.to_call) === who))
-    .sort((a, b) => a.id - b.id);
+  const waiting = messages.filter((m) => m.kind === "store" && m.delivered === null);
+  const own = waiting.filter((m) => !m.to_call.startsWith("@") && baseCall(m.to_call) === who);
+  const group = waiting.filter(
+    (m) => m.to_call.startsWith("@") && (groups === true || m.to_call === groups) && !m.delivered_to.includes(who),
+  );
+  return [...own.sort((a, b) => a.id - b.id), ...group.sort((a, b) => a.id - b.id)];
 }
 
 // "MSG ID 3", or "MSG ID 3 +2" with two more waiting (as JS8Call, without its stray ")").
@@ -117,7 +121,9 @@ export function messageIds(waiting: readonly Js8Kept[]): string {
   return `MSG ID ${waiting[0].id}${waiting.length > 1 ? ` +${waiting.length - 1}` : ""}`;
 }
 
-// A stored message handed out: "MSG <text> FROM <its sender>", as JS8Call.
-export function deliveryText(message: Js8Kept): string {
-  return `MSG ${message.text} FROM ${message.from_call}`;
+// A stored message handed out: "MSG <text> FROM <its sender>", and with more
+// waiting "NEXT MSG ID n" (+k), as JS8Call.
+export function deliveryText(message: Js8Kept, more: readonly Js8Kept[] = []): string {
+  const next = messageIds(more.filter((m) => m.id !== message.id));
+  return `MSG ${message.text} FROM ${message.from_call}${next === "" ? "" : ` NEXT ${next}`}`;
 }

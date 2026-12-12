@@ -49,7 +49,7 @@ export function parseMail(text, mycall, groups = []) {
     if (to !== mycall && to !== baseCall(mycall) && !(isMailGroup(to) && groups.includes(to)))
         return null;
     if (command.startsWith("QUERY MSGS"))
-        return { kind: "query_msgs", from };
+        return { kind: "query_msgs", from, to };
     const body = withoutChecksum(rest);
     return body === null ? null : mailOf(from, to, command, body, groups);
 }
@@ -62,12 +62,12 @@ export function relayedMail(from, mycall, text, groups = []) {
 }
 function mailOf(from, to, command, body, groups) {
     if (command.startsWith("QUERY MSGS"))
-        return { kind: "query_msgs", from };
+        return { kind: "query_msgs", from, to };
     if (body === "")
         return null;
     if (command === "QUERY") {
         const asked = /^MSG (\d{1,9})$/.exec(body);
-        return asked === null ? null : { kind: "query_msg", from, id: Number(asked[1]) };
+        return asked === null ? null : { kind: "query_msg", from, to, id: Number(asked[1]) };
     }
     if (command === "MSG")
         return { kind: "msg", from, to, text: body };
@@ -81,15 +81,17 @@ function mailOf(from, to, command, body, groups) {
         return null;
     return { kind: "msg_to", from, target, text: message };
 }
-// The stored messages not handed out yet to a station, oldest first: those
-// for it, and with groups those for a group it has not had yet (any station
-// may take a group's message, as in JS8Call).
+// The stored messages not handed out yet to a station: those for it, oldest
+// first, then those for a group it has not had yet (any station may take a
+// group's message, as in JS8Call). groups: true any group (QUERY MSG n),
+// a group's name only that group (QUERY MSGS to the group), false none
+// (QUERY MSGS to this station, a heartbeat's acknowledgement), as JS8Call.
 export function waitingFor(messages, call, groups = true) {
     const who = baseCall(call);
-    return messages
-        .filter((m) => m.kind === "store" && m.delivered === null)
-        .filter((m) => (m.to_call.startsWith("@") ? groups && !m.delivered_to.includes(who) : baseCall(m.to_call) === who))
-        .sort((a, b) => a.id - b.id);
+    const waiting = messages.filter((m) => m.kind === "store" && m.delivered === null);
+    const own = waiting.filter((m) => !m.to_call.startsWith("@") && baseCall(m.to_call) === who);
+    const group = waiting.filter((m) => m.to_call.startsWith("@") && (groups === true || m.to_call === groups) && !m.delivered_to.includes(who));
+    return [...own.sort((a, b) => a.id - b.id), ...group.sort((a, b) => a.id - b.id)];
 }
 // "MSG ID 3", or "MSG ID 3 +2" with two more waiting (as JS8Call, without its stray ")").
 export function messageIds(waiting) {
@@ -97,7 +99,9 @@ export function messageIds(waiting) {
         return "";
     return `MSG ID ${waiting[0].id}${waiting.length > 1 ? ` +${waiting.length - 1}` : ""}`;
 }
-// A stored message handed out: "MSG <text> FROM <its sender>", as JS8Call.
-export function deliveryText(message) {
-    return `MSG ${message.text} FROM ${message.from_call}`;
+// A stored message handed out: "MSG <text> FROM <its sender>", and with more
+// waiting "NEXT MSG ID n" (+k), as JS8Call.
+export function deliveryText(message, more = []) {
+    const next = messageIds(more.filter((m) => m.id !== message.id));
+    return `MSG ${message.text} FROM ${message.from_call}${next === "" ? "" : ` NEXT ${next}`}`;
 }

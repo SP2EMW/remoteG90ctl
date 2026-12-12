@@ -49,7 +49,7 @@ test("a message that came here through others", () => {
 
 test("mailbox commands in a relayed message", () => {
   assert.deepEqual(relayedMail("DL1ABC", "SP2EMW/P", "MSG HELLO"), { kind: "msg", from: "DL1ABC", to: "SP2EMW", text: "HELLO" });
-  assert.deepEqual(relayedMail("DL1ABC", "SP2EMW", "QUERY MSGS"), { kind: "query_msgs", from: "DL1ABC" });
-  assert.deepEqual(relayedMail("DL1ABC", "SP2EMW", "QUERY MSG 4"), { kind: "query_msg", from: "DL1ABC", id: 4 });
+  assert.deepEqual(relayedMail("DL1ABC", "SP2EMW", "QUERY MSGS"), { kind: "query_msgs", from: "DL1ABC", to: "SP2EMW" });
+  assert.deepEqual(relayedMail("DL1ABC", "SP2EMW", "QUERY MSG 4"), { kind: "query_msg", from: "DL1ABC", to: "SP2EMW", id: 4 });
   assert.equal(relayedMail("DL1ABC", "SP2EMW", "HELLO"), null);
 });

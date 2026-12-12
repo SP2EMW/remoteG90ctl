@@ -17,6 +17,13 @@ section 11:
 
 ### Safety
 
+- JS8, as JS8Call-improved (code review 2026-12-12): automations wait while
+  the operator has text in the text field or a message to this station is
+  still coming in; heartbeat acknowledgements are not made while a callsign
+  is in "to" or a message is coming in. A message passed on or handed out
+  by itself that cannot go (waited a minute, refused, AUTO cleared) now
+  waits for the operator's Forward or Deliver instead of being lost.
+
 - JS8 relay (owner's decisions 2026-12-11): the administrator chooses
   `off`, `ask` or `auto` in the JS8 window for the whole station, never
   above `[js8] relay` (`auto` after a warning about ITU RR No. 25.3); the
@@ -146,6 +153,13 @@ section 11:
 
 ### Fixed
 
+- JS8, as JS8Call-improved (code review 2026-12-12): QUERY MSGS counts only
+  the asker's own messages, and asked as a group that group's (not every
+  group's); a message handed out names the next one waiting ("NEXT MSG ID
+  n"); SNR? is answered with the SNR of the message's first frame. A
+  heartbeat acknowledgement sent by hand goes below 1000 Hz, where the
+  server takes it (before it was refused at a higher tone); new macro HB
+  ACK.
 - JS8: editing the text of a message that waits for its first frame stops
   it; Send or Enter sends it as edited (owner's report and decision
   2026-12-11). Before, a corrected typo still went out uncorrected.
