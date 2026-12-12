@@ -97,6 +97,8 @@ section 11:
 
 ### Changed
 
+- JS8: our own transmissions show "-" in the dB column instead of 0
+  (owner's request 2026-12-12).
 - One test of what a callsign looks like for CW, RTTY and JS8 (owner's
   decision 2026-12-11): special event calls with several digits (HF100PZK,
   DR2026XMAS) and prefixes such as 3DA0 are highlighted everywhere, and

@@ -4915,7 +4915,9 @@ class Js8Window {
         ]
             .filter((t) => t !== "")
             .join("; ");
-        tr.append(cell(new Date(line.startMs).toISOString().slice(11, 19)), cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"), cell(signedDb(line.snr)), cell(String(line.freq)), this.messageCell(line.text.trim() + (line.note !== undefined ? ` [${line.note}]` : line.incomplete ? " …" : "")));
+        tr.append(cell(new Date(line.startMs).toISOString().slice(11, 19)), cell(JS8_SUBMODE_LETTER[line.submode] ?? "?"), 
+        // Our own transmission has no SNR: a dash (owner's request 2026-12-12).
+        cell(line.key.startsWith("tx:") ? "-" : signedDb(line.snr)), cell(String(line.freq)), this.messageCell(line.text.trim() + (line.note !== undefined ? ` [${line.note}]` : line.incomplete ? " …" : "")));
         return tr;
     }
     // The sender green, the addressee blue, groups violet, this station bold on
