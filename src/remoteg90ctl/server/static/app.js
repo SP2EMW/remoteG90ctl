@@ -4454,6 +4454,7 @@ class Js8Window {
         this.starting = true;
         this.run.textContent = "Stop";
         this.run.classList.add("active");
+        el("js8-open").classList.add("listening"); // as Start, seen with the window closed (owner's request 2026-12-12)
         await this.beforeStart();
         this.listening.setBitrateOverride(FT8_BITRATE);
         const listening = await this.listening.ensureListening();
@@ -4465,6 +4466,7 @@ class Js8Window {
             this.state.textContent = "listening could not start";
             this.run.textContent = "Start";
             this.run.classList.remove("active");
+            el("js8-open").classList.remove("listening"); // as Start, seen with the window closed (owner's request 2026-12-12)
             return;
         }
         this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode };
@@ -5620,6 +5622,7 @@ class Js8Window {
         this.endAutomations();
         this.run.textContent = "Start";
         this.run.classList.remove("active");
+        el("js8-open").classList.remove("listening"); // as Start, seen with the window closed (owner's request 2026-12-12)
         if (this.starting) {
             this.starting = false;
             this.listening?.setBitrateOverride(null);
@@ -5861,6 +5864,7 @@ class DigitalReceiver {
         this.startCollecting();
         this.run.textContent = "Stop";
         this.run.classList.add("active");
+        el("ft8-open").classList.add("listening"); // as Start, seen with the window closed (owner's request 2026-12-12)
     }
     stop() {
         this.halt("");
@@ -5898,6 +5902,7 @@ class DigitalReceiver {
         this.view.releaseRange();
         this.run.textContent = "Start";
         this.run.classList.remove("active");
+        el("ft8-open").classList.remove("listening"); // as Start, seen with the window closed (owner's request 2026-12-12)
         this.state.textContent = "";
         this.clockWarning.hidden = true;
     }

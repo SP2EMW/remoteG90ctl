@@ -99,6 +99,9 @@ section 11:
 
 - JS8: our own transmissions show "-" in the dB column instead of 0
   (owner's request 2026-12-12).
+- The FT8 and JS8 buttons turn green while FT8/FT4 or JS8 receives, as
+  their Start, also with the window closed (owner's request 2026-12-12);
+  JS8 with HB or AUTO stays orange.
 - One test of what a callsign looks like for CW, RTTY and JS8 (owner's
   decision 2026-12-11): special event calls with several digits (HF100PZK,
   DR2026XMAS) and prefixes such as 3DA0 are highlighted everywhere, and
