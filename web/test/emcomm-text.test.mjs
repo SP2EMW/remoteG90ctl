@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { carriesJs8, js8Clash, js8Message, js8Seconds, notReady, preamble, readReceived, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "../../src/remoteg90ctl/server/static/emcomm-text.js";
+import { carriesJs8, js8Clash, js8Message, js8Seconds, lastMessage, lastNumbered, notReady, preamble, readReceived, rttyClash, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "../../src/remoteg90ctl/server/static/emcomm-text.js";
 import { countWords } from "../../src/remoteg90ctl/server/static/emcomm.js";
 import { carriesRtty, sendable } from "../../src/remoteg90ctl/server/static/rtty.js";
 
@@ -125,6 +125,37 @@ test("what JS8 would take for something else is refused", () => {
   assert.notEqual(js8Clash({ ...C, text: "two + two" }), "");
   assert.notEqual(js8Clash({ ...C, form: "free", address: "", text: "To:SP2XYZ come" }), "");
   assert.equal(js8Clash({ ...C, form: "free", address: "", signature: "", text: "two + two" }), "");
+});
+
+test("BT and AR as words of the text: refused by RTTY, and AR read back whole from others", () => {
+  for (const text of ["wyslijcie zespol AR na miejsce", "nadajnik bt", "AR"]) assert.notEqual(rttyClash({ ...C, text }), "", text);
+  for (const text of ["bar, Artur, ART", "BTR"]) assert.equal(rttyClash({ ...C, text }), "", text);
+  assert.equal(rttyClash({ ...C, form: "free", address: "", signature: "", text: "AR" }), "");
+  for (const exercise of [false, true]) {
+    const sent = toPlain(rttyMessage({ ...C, exercise, text: "wyslijcie zespol AR na miejsce" }, "SP1ABC", "DL1ABC"), carriesRtty).text;
+    const { content } = readReceived(sent);
+    assert.deepEqual([content.text, content.signature, content.exercise], ["WYSLIJCIE ZESPOL AR NA MIEJSCE", "KAROL IKSINSKI OSP", exercise]);
+  }
+  // Two messages in what was selected: the first, whole.
+  const one = toPlain(rttyMessage(C, "SP1ABC", "DL1ABC"), carriesRtty).text;
+  assert.equal(readReceived(one + one).content.signature, "KAROL IKSINSKI OSP");
+});
+
+test("the last message heard is found by its preamble, not by the number of a house", () => {
+  const long = "potrzebne dwie karetki dla rannych z wypadku autobusu na skrzyzowaniu glownych ulic obok szkoly podstawowej i kosciola stop dojazd tylko od polnocy bo most jest zamkniety stop czekamy przy ulicy Portowej nr 5";
+  for (const c of [{ ...C, text: long }, { ...C, form: "quick", text: long }, { ...C, text: `${long} a takze nr 7` }]) {
+    const sent = toPlain(rttyMessage(c, "SP1ABC", "DL1ABC"), carriesRtty).text;
+    const found = lastMessage(`QRM NR 3\n${sent}`);
+    assert.ok(found.startsWith("DL1ABC DE SP1ABC"), found.slice(0, 40));
+    assert.equal(readReceived(found).content.number, 4);
+    assert.equal(readReceived(found).content.text, toPlain(c.text, carriesRtty).text);
+  }
+  assert.equal(lastMessage("ONLY NOISE"), "");
+  assert.ok(lastMessage("XX NR 4 R SP?ABC 7").startsWith("NR 4")); // spoilt
+  const lines = ["SP1ABC: DL1ABC MSG NR 4 R SP1ABC 7 X 1820 2026-12-13 = A = B +", "SP1ABC: DL1ABC I AM AT HARBOUR STREET NR 5"];
+  assert.equal(lastNumbered(lines), lines[0]);
+  assert.equal(lastNumbered([lines[1]]), lines[1]);
+  assert.equal(lastNumbered(["HELLO"]), "");
 });
 
 test("the time a JS8 message keys the transmitter", () => {

@@ -538,7 +538,8 @@ the operator uses the ordinary PTT, and marks the message as sent.
 exactly what goes out, the time on the air and the share of the duty cycle. A
 message too long for the limits is refused before it starts. RTTY (D61) has no
 "=" and "+", the procedure's separators, so "BT" and "AR" go out as words on
-lines of their own; letters a mode does not carry (Polish ones) are replaced
+lines of their own (a message with either as a word of its text is refused);
+letters a mode does not carry (Polish ones) are replaced
 by Latin ones, visibly; a sign with nothing to send for it is named and the
 message refused. JS8 goes as D68 says, to a station as MSG (with JS8Call's
 checksum). Sending is never repeated by the program. (Owner's approval of the

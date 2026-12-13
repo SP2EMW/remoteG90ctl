@@ -13,7 +13,7 @@ import { showGuide, SOURCES } from "./emcomm-guide.js";
 import { installHelp } from "./emcomm-help.js";
 import { Journal } from "./emcomm-journal.js";
 import { StationsPane } from "./emcomm-stations.js";
-import { carriesJs8, js8Clash, js8Message, notReady, readReceived, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "./emcomm-text.js";
+import { carriesJs8, js8Clash, js8Message, notReady, readReceived, rttyClash, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "./emcomm-text.js";
 import { typingTarget } from "./keys.js";
 import { carriesRtty } from "./rtty.js";
 const PANES = ["log", "message", "read", "stations", "frequencies", "guide"];
@@ -38,6 +38,9 @@ function make(tag, text, className = "") {
     if (className !== "")
         e.className = className;
     return e;
+}
+function sameMessage(a, b) {
+    return a.id === b.id && JSON.stringify(a.content) === JSON.stringify(b.content);
 }
 function duration(seconds) {
     const whole = Math.round(seconds);
@@ -430,6 +433,7 @@ export class EmcommView {
     // newly: opened by the operator, not only read again.
     fill(message, newly = true) {
         const another = this.message?.id !== message.id;
+        const same = !newly && this.message !== null && sameMessage(this.message, message);
         this.message = message;
         this.direction = message.direction;
         this.messageExercise = message.content.exercise;
@@ -439,7 +443,12 @@ export class EmcommView {
             el("emcomm-send-to").value = this.nextTo !== "" ? this.nextTo : (last?.station ?? "");
             this.nextTo = "";
         }
-        this.unprepare();
+        // Something else changed in the log: what is shown before "Transmit" stays.
+        if (!same) {
+            if (this.prepared !== null && !newly)
+                this.error.textContent = "The message was changed meanwhile: look at it, and at the preview, again.";
+            this.unprepare();
+        }
         this.put(message.content);
         if (newly) {
             this.clearEvent();
@@ -660,7 +669,13 @@ export class EmcommView {
             return;
         if (this.direction === "sent")
             this.deps.save(KEPT_KEY, JSON.stringify({ place: content.place, template: content.template }));
+        // A station chosen for "send to" is not for a message just received.
+        const next = this.nextTo;
+        if (open === null && this.direction === "received")
+            this.nextTo = "";
         this.fill(answer.message);
+        if (this.direction === "received")
+            this.nextTo = next;
         const lacks = this.direction === "sent" ? missing(content) : [];
         if (lacks.length > 0)
             this.error.textContent = `Saved. Before it is sent it still needs: ${lacks.join(", ")}.`;
@@ -740,11 +755,9 @@ export class EmcommView {
         if (busy !== "")
             return `${mode}: ${busy}.`;
         const otherwise = ours ? "write it in words" : "it must go on exactly as received, so pass it on by voice";
-        if (mode === "JS8") {
-            const clash = js8Clash(message.content);
-            if (clash !== "")
-                return `JS8: ${clash}: ${otherwise}.`;
-        }
+        const clash = mode === "JS8" ? js8Clash(message.content) : rttyClash(message.content);
+        if (clash !== "")
+            return `${mode}: ${clash}: ${otherwise}.`;
         const plain = mode === "RTTY"
             ? toPlain(rttyMessage(message.content, this.deps.callsign, to), carriesRtty)
             : toPlain(js8Message(message.content), carriesJs8);
@@ -757,7 +770,13 @@ export class EmcommView {
         if (mode === "RTTY")
             seconds = rttySeconds(plain.text);
         else {
-            const plan = await this.deps.js8.plan(to, plain.text);
+            let plan;
+            try {
+                plan = await this.deps.js8.plan(to, plain.text);
+            }
+            catch (err) {
+                return `JS8: ${err instanceof Error ? err.message : String(err)}.`;
+            }
             // What the stations will read must be the message, whole.
             if (plan === null || !plan.shown.includes(plain.text))
                 return `JS8 cannot send this message to ${to}.`;
@@ -771,7 +790,7 @@ export class EmcommView {
         if ((mode === "RTTY" && plain.text.length > 1000) || seconds + SPARE_S > room) {
             return `Too long now: ${Math.ceil(seconds)} s${how === "" ? "" : ` (${how})`}, and ${Math.max(0, Math.floor(room - SPARE_S))} s may be transmitted. Shorten it, or wait for the duty cycle.`;
         }
-        return { mode, message, text: plain.text, shown, changed: plain.changed, to, hz: this.carrier(mode).hz(), seconds, how };
+        return { mode, message, text: plain.text, shown, changed: plain.changed, to, hz: this.carrier(mode).hz(), power: this.deps.power(), seconds, how };
     }
     async prepare(mode) {
         const open = this.message;
@@ -780,7 +799,7 @@ export class EmcommView {
         this.unprepare();
         this.error.textContent = "";
         const prepared = await this.check(open, mode);
-        if (this.message !== open)
+        if (this.message === null || !sameMessage(this.message, open) || this.dirty || this.correcting)
             return;
         if (typeof prepared === "string") {
             this.error.textContent = prepared;
@@ -789,7 +808,7 @@ export class EmcommView {
         this.prepared = prepared;
         const share = Math.round((100 * prepared.seconds) / 300);
         el("emcomm-preview-facts").textContent =
-            `${mode} to ${prepared.to}, ${mode === "RTTY" ? "mark on" : "dial"} ${prepared.hz === null ? "?" : (prepared.hz / 1000).toFixed(3)} kHz, ${this.deps.power()}. ` +
+            `${mode} to ${prepared.to}, ${mode === "RTTY" ? "mark on" : "dial"} ${prepared.hz === null ? "?" : (prepared.hz / 1000).toFixed(3)} kHz, ${prepared.power}. ` +
                 (prepared.how === "" ? "" : `${prepared.how}. `) +
                 `About ${Math.ceil(prepared.seconds)} s on the air (${share} % of the 300 s allowed in 10 minutes).`;
         el("emcomm-preview-changed").textContent = prepared.changed.length === 0 ? "" : `Replaced for ${mode}: ${prepared.changed.join(", ")}`;
@@ -808,7 +827,7 @@ export class EmcommView {
         this.sending = shown; // a second click does nothing
         this.showForm(); // nor is the message changed from here on
         const again = await this.check(shown.message, shown.mode);
-        if (typeof again === "string" || again.shown !== shown.shown || again.hz !== shown.hz || again.how !== shown.how) {
+        if (typeof again === "string" || again.shown !== shown.shown || again.hz !== shown.hz || again.power !== shown.power || again.how !== shown.how) {
             this.sending = null;
             this.unprepare();
             this.error.textContent = typeof again === "string" ? again : "The radio or the message changed meanwhile: look at the preview again.";

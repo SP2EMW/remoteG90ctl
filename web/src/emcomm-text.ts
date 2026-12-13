@@ -134,6 +134,13 @@ export function js8Clash(c: Content): string {
   return alone ? "“=” or “+” standing alone separates the parts of a message" : "";
 }
 
+// The same for RTTY, whose separators are the words BT and AR.
+export function rttyClash(c: Content): string {
+  if (c.form === "free" && c.address === "" && c.signature === "") return "";
+  const alone = [c.form === "full" ? c.place : "", c.address, c.text, c.signature].some((part) => /(?:^|\s)(?:BT|AR)(?=\s|$)/i.test(part));
+  return alone ? "“BT” or “AR” as a word of its own separates the parts of a message" : "";
+}
+
 // Seconds the transmitter is keyed for a JS8 message: each frame is a lease of
 // its own, from a little before its period to a little after its signal.
 const JS8_KEYED_EXTRA_S = 0.8;
@@ -195,8 +202,7 @@ export function readReceived(raw: string): Received {
   const station = js8?.[1] ?? calls?.[1] ?? "";
   const start = text.search(/\bNR\s*\d/);
   const message = start < 0 ? text : text.slice(start);
-  // "+" or AR ends it; AR only as a word of its own.
-  const end = message.search(/(?:^|\s)(?:AR|\+)(?=\s|$)/);
+  const end = messageEnd(message);
   // The mark of an exercise: repeated (RTTY), or once outside the message
   // (JS8). Once inside, it is only a word of the text.
   const around = start < 0 ? null : /\b(EXERCISE|CWICZENIA)\b/.exec(text.slice(0, start)) ?? (end < 0 ? null : /^\s*(?:AR|\+)\s+(EXERCISE|CWICZENIA)\b/.exec(message.slice(end)));
@@ -212,7 +218,7 @@ export function readReceived(raw: string): Received {
     // when all three are there; the calls and the mark of an exercise before
     // the address are not a part of it.
     const from = js8 === null && calls !== null ? text.slice(calls.index + calls[0].length) : text;
-    const stop = from.search(/(?:^|\s)(?:AR|\+)(?=\s|$)/);
+    const stop = messageEnd(from);
     const three = stop < 0 ? [] : from.slice(0, stop).split(/(?:^|\s)(?:BT|=)(?=\s|$)/).map((p) => p.replace(/\s+/g, " ").trim());
     if (three.length === 3) {
       const address = three[0].replace(/^(?:(?:EXERCISE|CWICZENIA) ?){3}/, "");
@@ -254,10 +260,36 @@ export function readReceived(raw: string): Received {
   };
 }
 
+// Where "+" or AR ends a message, -1 when nothing does. AR may also be a word
+// of the text: the end is the one with nothing after it but the mark of an
+// exercise or the calls; without such a one (noise after it), the last.
+function messageEnd(text: string): number {
+  const ends = [...text.matchAll(/(?:^|\s)(?:AR|\+)(?=\s|$)/g)];
+  const proper = ends.find((m) => /^\s*(?:$|EXERCISE\b|CWICZENIA\b|K\b|SK\b|[A-Z0-9/]{3,20} DE )/.test(text.slice(m.index + m[0].length)));
+  return (proper ?? ends[ends.length - 1])?.index ?? -1;
+}
+
+// Where a message's preamble begins: "NR 4 R SP1ABC" or "NR 4 SP1ABC" rather
+// than the "NR 5" of an address, and rather at the beginning of a line.
+const NUMBERED = [
+  /(?<=^|\n)[^\S\n]*NR\s*\d+\s+(?:(?:E|P|R|EMERGENCY)\s|[A-Z0-9/]*\d[A-Z0-9/]*[A-Z]\b)/g,
+  /\bNR\s*\d+\s+(?:(?:E|P|R|EMERGENCY)\s|[A-Z0-9/]*\d[A-Z0-9/]*[A-Z]\b)/g,
+  /\bNR\s*\d/g,
+];
+
+// The last of several texts that is a message, else one with a number at all.
+export function lastNumbered(texts: readonly string[]): string {
+  for (const pattern of NUMBERED.slice(1)) {
+    const found = texts.filter((t) => t.search(pattern) >= 0);
+    if (found.length > 0) return found[found.length - 1].trim();
+  }
+  return "";
+}
+
 // The last message in a stretch of received text: from its "NR" on, with the
 // line of the calls before it when there is one; "" when there is none.
 export function lastMessage(text: string): string {
-  const starts = [...text.matchAll(/\bNR\s*\d/g)];
+  const starts = NUMBERED.map((pattern) => [...text.matchAll(pattern)]).find((found) => found.length > 0) ?? [];
   const last = starts[starts.length - 1]?.index;
   if (last === undefined) return "";
   const before = text.slice(0, last);
