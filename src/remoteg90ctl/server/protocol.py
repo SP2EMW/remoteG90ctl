@@ -122,6 +122,13 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "js8_mailbox_delivered": frozenset({"message_id", "to"}),
     "js8_mailbox_delete": frozenset({"message_id"}),
     "js8_relay_set": frozenset({"relay"}),
+    # The EmComm message log (D69): kept and listed, nothing is sent.
+    "emcomm_list": frozenset({"search", "limit"}),
+    "emcomm_get": frozenset({"message_id"}),
+    "emcomm_add": frozenset({"direction", "content", "event"}),
+    "emcomm_update": frozenset({"message_id", "content"}),
+    "emcomm_mark": frozenset({"message_id", "state", "event"}),
+    "emcomm_delete": frozenset({"message_id"}),
     "log_worked": frozenset({"call"}),
     "log_add": frozenset(
         {
@@ -243,6 +250,13 @@ REQUEST_PERMISSIONS: dict[str, Permission] = {
     "js8_mailbox_delivered": Permission.TRANSMIT,
     # Relay for the whole station: the administrator only (D68).
     "js8_relay_set": Permission.ADMIN,
+    # The station's EmComm message log (D69): as writing the station log.
+    "emcomm_list": Permission.LOG,
+    "emcomm_get": Permission.LOG,
+    "emcomm_add": Permission.LOG,
+    "emcomm_update": Permission.LOG,
+    "emcomm_mark": Permission.LOG,
+    "emcomm_delete": Permission.LOG,
     "log_worked": Permission.LOG,
     "log_add": Permission.LOG,
     "log_update": Permission.LOG,

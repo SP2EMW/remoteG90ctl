@@ -130,6 +130,7 @@ its value or a newer one.
 | `ft8_sent` | `lease`, `start_ms` | the owner, when the whole FT8/FT4 signal has been played (the page then releases the lease) |
 | `js8_sent` | `lease`, `start_ms` | the owner, when the whole JS8 signal of a period has been played (the page then releases the lease) |
 | `js8_mailbox_changed` | — | every logged-in page, after a change of the JS8 mailbox |
+| `emcomm_changed` | — | every logged-in page, after a change of the EmComm message log |
 | `js8_keys_changed` | `js8` (as in `status`) | all clients, after the administrator changed JS8 relay |
 | `rtty_sent` | `lease`, `sent` (characters of the text keyed out so far), `waiting` | the owner, whenever another RTTY character is out |
 | `rtty_done` | `lease`, `sent` | the owner, when the RTTY transmission ended as asked by `rtty_end` |
@@ -170,7 +171,7 @@ region, or the region is unknown, D54),
 needs), `iq_unavailable` (no `[iq]` section, the I/Q input is not running, or a
 recording is already in progress), `accounts_unavailable` (account requests from the CLI
 while the server runs without the web server, so without accounts), `unknown_message`
-(no JS8 mailbox message of this account or the station with this id). Guard codes are passed through unchanged (`tx_locked`,
+(no JS8 mailbox message of this account or the station, or no EmComm message, with this id). Guard codes are passed through unchanged (`tx_locked`,
 `tx_blocked`, `tx_active`, `port_unavailable`, `tx_log_failed`, …; see
 [guard-protocol.md](guard-protocol.md)).
 
@@ -184,7 +185,7 @@ in `server/protocol.py`); a request without it is answered with `forbidden`:
 | `receive` | `status`, `get_frequency`, `get_mode`, `get_power_meter`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete` |
 | `control` | `set_frequency`, `set_mode`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split` |
 | `accounts` | `account_list`, `account_password`, `account_delete` (CLI only, D48) |
-| `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50) |
+| `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete` (the station's EmComm log, D69) |
 | `tune` | `atu_tune` (an antenna tuning transmits a short carrier, decisions.md D43) |
 | `transmit` | `tx_request`, `tx_renew`, `tx_release`, `ft8_transmit`, `js8_transmit`, `js8_mailbox_delivered`, `rtty_start`, `rtty_text`, `rtty_end`, `tx_unlock`, `port_open`, `set_tx_output` |
 | `admin` | `server_restart`, `iq_record` (fills the disk), `log_subscribe`, `log_unsubscribe` (the server's log shows logins), `cluster_config`, `cluster_set` (which DX cluster, and with which callsign), `js8_relay_set` (relay for the whole station) — the administrator, i.e. the first account, and the CLI |
@@ -308,6 +309,45 @@ After a change every logged-in page gets a `js8_mailbox_changed` event.
 `js8_relay_set` (`relay`: `off`, `ask` or `auto`; administrator only) sets
 relay for the whole station, kept in the state directory; `forbidden` above
 the `[js8] relay` key; answers `js8` as in `status`.
+
+## EmComm message log (decisions.md D69)
+
+One log for the station (SQLite in the state directory), for any logged-in
+account; a client without an account (the CLI) gets `no_log`. The log only
+keeps and lists: saying that a message was sent keys nothing.
+
+A message: `id`, `direction` (`received` or `sent`), `account` (who made the
+entry), `created`, `state`, `versions` (how many), `content` (the latest
+version), `words` (of its text), `check_ok` (`null` without a check) and
+`last_event`. `emcomm_get`, `emcomm_add`, `emcomm_update` and `emcomm_mark`
+also give `history` (every version: `n`, `at`, `account`, `content`) and
+`events` (`state`, `at` when it happened, `recorded` when it was written down,
+`account`, `station`, `freq_hz`, `mode`, `note`). Times are UTC seconds.
+
+`content`: `form` (`full`, the default; `quick`: number, station, time;
+`free`: text only), `template` (`international`, the default, or `polish`),
+`exercise` (boolean), `number` (1–99999), `precedence` (`E`, `P` or `R`),
+`origin` (a callsign), `check` (0–999), `place` (≤ 60 characters), `time`
+(`HHMM` UTC), `date` (`YYYY-MM-DD`), `address` and `signature` (≤ 200), `text`
+(≤ 1000). What is left out is empty or `null`. Letters are kept as typed, with
+no control characters; only `address`, `text` and `signature` may have new lines.
+
+| Request | Fields | Answer |
+|---|---|---|
+| `emcomm_list` | `search` (a part of any field or of a station's call), `limit` (≤ 500) | `messages` (newest first), `total` |
+| `emcomm_get` | `message_id` | `message` |
+| `emcomm_add` | `direction`, `content`, `event` (for `received`: `station` it came from, optional `at`, `freq_hz`, `mode`, `note`) | `message`. A message of ours (`sent`) begins as a `draft`: without a number it gets the next one, and its check is counted |
+| `emcomm_update` | `message_id`, `content` (whole) | `message`. A draft is changed in place; otherwise the correction is a new version and the earlier ones stay |
+| `emcomm_mark` | `message_id`, `state` (ours: `sent`, `confirmed`, `undelivered`; received: `passed_on`, `delivered`), `event` (as above, all optional) | `message`. A draft is first `sent`, and only when complete (`invalid_value` names what is missing) |
+| `emcomm_delete` | `message_id` | —; only a draft (`invalid_value` otherwise) |
+
+`unknown_message`: no such message; `emcomm_full`: 10000 messages in the log, or
+100 versions or events of one message. After a change every logged-in page gets
+an `emcomm_changed` event. `GET /api/emcomm.txt` and `GET /api/emcomm.csv`
+download the whole log (in the CSV one line for each event; a cell that a
+spreadsheet would run as a formula gets a `'` in front).
+
+A request is one line of at most 4096 bytes, counted in UTF-8.
 
 ## DX cluster (decisions.md D63)
 

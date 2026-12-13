@@ -32,9 +32,9 @@ GUARD_STATE=/var/lib/remoteg90ctl
 SERVER_STATE=/var/lib/remoteg90ctl-server
 LOG_DIR=/var/log/remoteg90ctl
 # The files the guard and the server keep there (guard/state.py, accounts.py,
-# logbook.py, checklist_record.py, mixer.py).
+# logbook.py, emcomm.py, checklist_record.py, mixer.py).
 GUARD_FILES=(lockout.json running.json tx_history.json)
-SERVER_FILES=(accounts.json sessions.json logbook.sqlite hardware-checklist.json audio-output.json)
+SERVER_FILES=(accounts.json sessions.json logbook.sqlite emcomm.sqlite hardware-checklist.json audio-output.json)
 
 die() {
     printf 'ERROR: %s\n' "$*" >&2

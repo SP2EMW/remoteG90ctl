@@ -355,6 +355,14 @@ def test_restore_unpacks_only_the_files_a_backup_has(tmp_path: Path) -> None:
     assert found == ["config.toml", "guard/lockout.json", "manifest.txt", "server/accounts.json"]
 
 
+def test_the_emcomm_log_is_backed_up_and_restored() -> None:
+    backup = (ROOT / "deploy/backup.sh").read_text()
+    assert "for database in logbook.sqlite emcomm.sqlite; do" in backup
+    assert "! -name 'emcomm.sqlite*'" in backup  # never copied while it is written
+    files = (ROOT / "deploy/restore.sh").read_text().split("SERVER_FILES=(")[1].split(")")[0]
+    assert {"logbook.sqlite", "emcomm.sqlite"} <= set(files.split())
+
+
 def test_the_installer_updates_an_old_uv() -> None:
     """Dependency audit 2026-11-15: uv < 0.13.4 trusts a compromised CA."""
     text = (ROOT / "install.sh").read_text()
