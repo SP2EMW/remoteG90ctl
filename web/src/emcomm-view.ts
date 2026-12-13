@@ -5,7 +5,7 @@
 // waterfall and the setting blocks; the radio's bar and PTT stay.
 //
 // Nothing here transmits: the operator reads a message with the ordinary PTT,
-// and says here that it was sent. The radio changes only on a click on "Tune"
+// and says here that it was sent. The radio changes only on a click on "Set radio"
 // at an emergency frequency (D64 point 12). What the log holds is
 // shown as text only (textContent), never as HTML.
 
@@ -33,6 +33,7 @@ import {
   type Part,
   type Template,
 } from "./emcomm.js";
+import { installHelp } from "./emcomm-help.js";
 import { typingTarget } from "./keys.js";
 
 type Answer = Record<string, unknown>;
@@ -45,7 +46,7 @@ export interface EmcommDeps {
   callsign: string;
   admin: boolean;
   // The radio to an emergency frequency (D64 point 12): only from a click on
-  // "Tune"; nothing is transmitted.
+  // "Set radio"; nothing is transmitted.
   tune(frequency: Frequency): void;
   load(key: string): string | null;
   save(key: string, value: string): void;
@@ -165,6 +166,7 @@ export class EmcommView {
     for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>("#emcomm [data-mark]"))) {
       button.addEventListener("click", () => void this.mark(button.dataset.mark ?? ""));
     }
+    installHelp(el("emcomm"), el("emcomm-bubble"), () => this.direction === "received");
     el("emcomm-own").hidden = !deps.admin;
     el<HTMLFormElement>("emcomm-own").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -699,7 +701,7 @@ export class EmcommView {
     // Around a centre of activity; an own frequency is meant as it is (RTTY and
     // CW are tuned beside the signal, within OWN_SPAN_HZ).
     tr.dataset.span = String(f.id === null ? span : OWN_SPAN_HZ);
-    const tune = make("button", "Tune") as HTMLButtonElement;
+    const tune = make("button", "Set radio") as HTMLButtonElement;
     tune.type = "button";
     tune.title = "Sets the radio to this frequency and its mode; transmits nothing";
     tune.addEventListener("click", () => this.deps.tune(f));

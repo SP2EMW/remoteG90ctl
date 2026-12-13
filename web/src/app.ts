@@ -6784,7 +6784,7 @@ async function main(): Promise<void> {
   cluster.scanRunning = () => scan.running || beacons.running;
   new PropagationWindow(cluster, account.locator, scan, beacons);
   // The EmComm view (D69) keeps and shows messages; it gets no way to transmit,
-  // and changes the radio only by the operator's click on "Tune".
+  // and changes the radio only by the operator's click on "Set radio".
   new EmcommView({
     request: (type, fields) => connection.request(type, fields),
     onEvent: (handler) => void connection.eventHandlers.push(handler),

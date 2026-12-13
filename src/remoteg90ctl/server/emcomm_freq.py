@@ -7,7 +7,7 @@ within +-20 kHz of them. The IARU gives none for RTTY or JS8, so there is none
 here. The administrator keeps the station's own list (national nets, a local
 group), every entry with its mode and its source.
 
-Lists only: nothing here tunes the radio or scans. "Tune" is the operator's
+Lists only: nothing here tunes the radio or scans. "Set radio" is the operator's
 click on the page (D64 point 12).
 """
 

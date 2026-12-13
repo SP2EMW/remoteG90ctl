@@ -18,6 +18,7 @@ import {
   spell,
   tuneTarget,
 } from "../../src/remoteg90ctl/server/static/emcomm.js";
+import { HELP, helpFor } from "../../src/remoteg90ctl/server/static/emcomm-help.js";
 
 const FULL = {
   form: "full",
@@ -120,10 +121,11 @@ test("the log has the mode as it is on the air", () => {
   assert.deepEqual(["U-D", "L-D", "CW", "USB", null].map(onAirMode), ["USB", "LSB", "CW", "USB", ""]);
 });
 
-test("Tune sets the mode in which the page can send voice", () => {
+test("Set radio sets the mode in which the page can send voice", () => {
   const at = (freq_hz, mode) => tuneTarget({ freq_hz, mode }, 2125);
   assert.deepEqual(at(3_760_000, "SSB"), { hz: 3_760_000, mode: "L-D" });
   assert.deepEqual(at(14_300_000, "SSB"), { hz: 14_300_000, mode: "U-D" });
+  assert.deepEqual(at(5_357_000, "SSB"), { hz: 5_357_000, mode: "U-D" }); // 60 m: USB
   assert.deepEqual(at(7_078_000, "JS8"), { hz: 7_078_000, mode: "U-D" });
   assert.deepEqual(at(3_590_000, "RTTY"), { hz: 3_592_125, mode: "L-D" });
   assert.equal(at(7_032_000, "CW").mode, "L-D");
@@ -135,4 +137,17 @@ test("a centre of activity is a span, not a frequency", () => {
   assert.ok(isNear(3_745_000, 3_760_000, 20_000));
   assert.ok(!isNear(3_739_000, 3_760_000, 20_000));
   assert.ok(!isNear(null, 3_760_000, 20_000));
+});
+
+test("every field of the EmComm forms has a help text, and no text is left over", () => {
+  const page = readFileSync(new URL("../../src/remoteg90ctl/server/static/index.html", import.meta.url), "utf8");
+  const view = page.slice(page.indexOf('<section id="emcomm"'), page.indexOf('id="emcomm-bubble"'));
+  const fields = [...view.matchAll(/<(?:input|select|textarea) [^>]*id="([^"]+)"/g)].map((m) => m[1]);
+  const without = ["emcomm-exercise", "emcomm-search"]; // a switch and a search, with tooltips of their own
+  assert.deepEqual(fields.filter((id) => !without.includes(id)).sort(), Object.keys(HELP).sort());
+  for (const id of Object.keys(HELP)) {
+    for (const received of [true, false]) assert.ok(helpFor(id, received).length > 30, id);
+  }
+  // What is heard is written down as it is: the check is never the operator's own count.
+  assert.match(helpFor("emcomm-check", true), /not what you counted/);
 });

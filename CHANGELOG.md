@@ -37,9 +37,12 @@ section 11:
 - EmComm view: **emergency frequencies** (decisions.md D69, D64 point 12): the
   IARU's centres of activity for the region of your locator, with their
   source, and the station's own list kept by the administrator (frequency,
-  SSB, CW, RTTY or JS8, name, source). "Tune" sets the radio to one, voice in
-  L-D below 10 MHz and U-D above; the ones the radio is near are marked. It
+  SSB, CW, RTTY or JS8, name, source). "Set radio" tunes to one, voice in
+  L-D below 10 MHz, U-D above and on 60 m; the ones the radio is near are marked. It
   transmits nothing and scans nothing.
+- EmComm view: a "?" beside every field opens a bubble that says what to type
+  there, with examples, for somebody new to such messages; another text for a
+  message being written down as received (owner's request 2026-12-13).
 - Server: the EmComm **message log** (decisions.md D69). One log for the station, with
   the messages received and sent in the form of the IARU emergency procedure:
   numbers, the check counted, what happened to each message and which account

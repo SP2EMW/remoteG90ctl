@@ -350,7 +350,7 @@ spreadsheet would run as a formula gets a `'` in front).
 
 A request is one line of at most 4096 bytes, counted in UTF-8.
 
-**Emergency frequencies** (lists only; "Tune" on the page is `set_frequency`
+**Emergency frequencies** (lists only; "Set radio" on the page is `set_frequency`
 and `set_mode`, decisions.md D64 point 12):
 
 | Request | Fields | Answer |

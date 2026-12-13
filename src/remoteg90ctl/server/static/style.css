@@ -558,3 +558,9 @@ body.emcomm #controls { flex: none; overflow: visible; }
   body.printing > :not(#print-area) { display: none !important; }
   body.printing #print-area { display: block; color: #000; font: 12pt ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
+/* The "?" beside a field of the EmComm view, and its bubble (over everything,
+   fixed: app code puts it under the "?"). */
+.emcomm-help { font: bold 12px sans-serif; width: 1.6em; height: 1.6em; padding: 0; border: 1px solid #4a5d78; border-radius: 50%; background: #141d2b; color: #7fc8ff; cursor: help; }
+.emcomm-wide .emcomm-help { margin: 0 0 0.2em 0.3em; }
+#emcomm-bubble { position: fixed; z-index: 25; box-sizing: border-box; width: max-content; max-width: min(26em, calc(100vw - 16px)); padding: 0.6em 0.8em; background: #24324a; color: #fff; border: 1px solid #7fc8ff; border-radius: 6px; box-shadow: 0 2px 16px #000c; line-height: 1.4; }
+@media (pointer: coarse) { .emcomm-help { width: 2.2em; height: 2.2em; font-size: 14px; } }

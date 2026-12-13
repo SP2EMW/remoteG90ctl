@@ -313,11 +313,12 @@ export interface Frequency {
   source: string;
 }
 
-// Where "Tune" puts the radio (D64 point 12): voice on the frequency itself in
-// L-D below 10 MHz and U-D above; JS8 on its dial in U-D; CW and RTTY as a
+// Where "Set radio" puts the radio (D64 point 12): voice on the frequency itself
+// in L-D below 10 MHz and U-D above, on 60 m in U-D (USB is used there); JS8 on its dial in U-D; CW and RTTY as a
 // spot of the DX cluster, so that the signal is heard at the usual tone.
 export function tuneTarget(f: Pick<Frequency, "freq_hz" | "mode">, rttyMarkHz: number): { hz: number; mode: string } {
-  if (f.mode === "JS8") return { hz: f.freq_hz, mode: "U-D" };
+  const on60m = f.freq_hz >= 5_000_000 && f.freq_hz < 6_000_000;
+  if (f.mode === "JS8" || (f.mode === "SSB" && on60m)) return { hz: f.freq_hz, mode: "U-D" };
   return tuneFor({ freq_khz: f.freq_hz / 1000 }, f.mode, { FT8: [], FT4: [] }, rttyMarkHz);
 }
 

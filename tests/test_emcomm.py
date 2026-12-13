@@ -372,7 +372,7 @@ def test_the_iaru_centres_lie_in_the_bands_of_their_region() -> None:
     assert set(emcomm_freq.CENTRES_HZ) == {1, 2, 3}
     for region, centres in emcomm_freq.CENTRES_HZ.items():
         for hz in centres:
-            # The whole voice signal, as "Tune" sets it: L-D below 10 MHz, U-D above.
+            # The whole voice signal, as "Set radio" sets it: L-D below 10 MHz, U-D above.
             low, high = (hz - 3000, hz) if hz < 10_000_000 else (hz, hz + 3000)
             assert in_band(region, low, high), (region, hz)
 

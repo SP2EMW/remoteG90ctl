@@ -5,10 +5,11 @@
 // waterfall and the setting blocks; the radio's bar and PTT stay.
 //
 // Nothing here transmits: the operator reads a message with the ordinary PTT,
-// and says here that it was sent. The radio changes only on a click on "Tune"
+// and says here that it was sent. The radio changes only on a click on "Set radio"
 // at an emergency frequency (D64 point 12). What the log holds is
 // shown as text only (textContent), never as HTML.
 import { MAX_REQUEST_BYTES, STATE_NAMES, countWords, eventLine, isNear, missing, onAirMode, parseKhz, parseUtc, printable, readingParts, requestBytes, shownMode, spell, utc, } from "./emcomm.js";
+import { installHelp } from "./emcomm-help.js";
 import { typingTarget } from "./keys.js";
 const PANES = ["log", "message", "read", "frequencies"];
 const KEPT_KEY = "remoteg90ctl.emcomm"; // the place and the template used last
@@ -122,6 +123,7 @@ export class EmcommView {
         for (const button of Array.from(document.querySelectorAll("#emcomm [data-mark]"))) {
             button.addEventListener("click", () => void this.mark(button.dataset.mark ?? ""));
         }
+        installHelp(el("emcomm"), el("emcomm-bubble"), () => this.direction === "received");
         el("emcomm-own").hidden = !deps.admin;
         el("emcomm-own").addEventListener("submit", (e) => {
             e.preventDefault();
@@ -642,7 +644,7 @@ export class EmcommView {
         // Around a centre of activity; an own frequency is meant as it is (RTTY and
         // CW are tuned beside the signal, within OWN_SPAN_HZ).
         tr.dataset.span = String(f.id === null ? span : OWN_SPAN_HZ);
-        const tune = make("button", "Tune");
+        const tune = make("button", "Set radio");
         tune.type = "button";
         tune.title = "Sets the radio to this frequency and its mode; transmits nothing";
         tune.addEventListener("click", () => this.deps.tune(f));

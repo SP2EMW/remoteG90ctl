@@ -271,7 +271,7 @@ All rules of section 2 apply without exception, also in an emergency, and in add
 - **The message log has no path to transmitting.** Saving, importing, exporting or printing a message must never cause a `tx_request` or change the frequency or mode.
 - **Reading by voice keys nothing:** the operator transmits with the ordinary PTT.
 - **Sending by RTTY or JS8 only on the operator's click**, after a preview of exactly what goes out; the requirements for RTTY (D61) and JS8 (D68) transmission apply in full. A message too long for one transmission or for the duty cycle is refused before it starts. No queue, no automatic repetition, no automatic answer.
-- **"Tune" only on the operator's click** (D64 point 12); no scanning.
+- **"Set radio" at a frequency only on the operator's click** (D64 point 12); no scanning.
 - **One log for the station**, each entry with the account that made it; an entry sent or received is never changed silently and nothing is deleted automatically.
 - **Works without internet:** forms, frequencies and texts come with the program; the server still reaches only loopback.
 - **Frequencies, forms and templates with their source**; none are invented.

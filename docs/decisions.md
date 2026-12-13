@@ -548,11 +548,11 @@ or 3985, 7060, 7240 or 7275, 14300, 18160 and 21360 kHz; Region 3 3600, 7110,
 14300, 18160 and 21360 kHz (IARU Region 1's page, updated 2026-09-19). They
 are centres: traffic may be within ±20 kHz. The IARU gives none for RTTY or
 JS8, so none is built in. The administrator keeps the station's own list,
-each entry with its mode and source. "Tune" is D64 point 12. The view, the log
+each entry with its mode and source. "Set radio" is D64 point 12. The view, the log
 and the export say USB and LSB for the radio's U-D and L-D (owner's decision
 2026-12-13): that is what they are on the air.
 
-**Permissions:** seeing the view needs the receive permission, "Tune" the
+**Permissions:** seeing the view needs the receive permission, "Set radio" the
 control permission, the log and the messages the permission to write the
 station log, the station's frequencies and templates `admin`.
 
@@ -881,11 +881,12 @@ automatic change made so far is allowed):
     a band change while it receives moves to that band's JS8 frequency; its
     Stop (also when another decoding window opens) brings back the frequency
     and mode from before.
-12. "Tune" at a frequency in the EmComm view (D69, 13.12.2026): on the
+12. "Set radio" at a frequency in the EmComm view (D69, 13.12.2026; not
+    called "Tune", which is the antenna tuner's and transmits): on the
     operator's click only, it sets the frequency and, for voice, L-D below
-    10 MHz and U-D above, because voice from the browser is sent only in
-    those modes; for another mode in the station's own list, the mode usual
-    for it, as in points 3, 4 and 11. Nothing is brought back afterwards, and
+    10 MHz and U-D above (and on 60 m, where USB is used), because voice from
+    the browser is sent only in those modes; for another mode in the
+    station's own list, the mode usual for it, as in points 3, 4 and 11. Nothing is brought back afterwards, and
     nothing scans the list.
 
 Seek, tuning by a click on the waterfall and the SSB dialog's "This computer"
