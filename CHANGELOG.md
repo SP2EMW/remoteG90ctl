@@ -22,6 +22,16 @@ section 11:
   the operator's click, within the limits that already apply; no rule is
   loosened for an emergency. Nothing in the program has changed yet.
 
+### Added
+
+- Server: the EmComm **message log** (decisions.md D69), the first step of the
+  EmComm view; the page does not show it yet. One log for the station, with
+  the messages received and sent in the form of the IARU emergency procedure:
+  numbers, the check counted, what happened to each message and which account
+  wrote it. Corrections keep the first version, and only drafts can be
+  deleted. Export as text and CSV. The backup and restore scripts include it.
+  It transmits nothing.
+
 ### Fixed
 
 - README (EN and PL): JS8 was missing from the digital modes listed under

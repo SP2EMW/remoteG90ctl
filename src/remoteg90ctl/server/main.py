@@ -16,6 +16,7 @@ from remoteg90ctl.logging_setup import kv, setup_logging
 from remoteg90ctl.server import logbuffer
 from remoteg90ctl.server.accounts import AccountStore
 from remoteg90ctl.server.core import ServerCore
+from remoteg90ctl.server.emcomm import EmcommLog
 from remoteg90ctl.server.js8_mailbox import Mailbox
 from remoteg90ctl.server.logbook import Logbook
 from remoteg90ctl.server.unix_transport import UnixSocketTransport
@@ -57,6 +58,15 @@ def open_mailbox(state_dir: Path) -> Mailbox | None:
         return None
 
 
+def open_emcomm(state_dir: Path) -> EmcommLog | None:
+    """The EmComm message log (D69); if it cannot be opened the server runs without it."""
+    try:
+        return EmcommLog(state_dir)
+    except (OSError, sqlite3.Error) as exc:
+        logger.error("emcomm_unavailable", extra=kv(path=state_dir, error=exc))
+        return None
+
+
 async def run_server(config: Config, stop: asyncio.Event, core: ServerCore | None = None) -> bool:
     """Serve until ``stop`` is set or a restart is asked for, then release any
     transmission and exit. True: a restart was asked for (server_restart)."""
@@ -73,6 +83,7 @@ async def run_server(config: Config, stop: asyncio.Event, core: ServerCore | Non
             require_tailnet_identity=config.server.require_tailnet_identity,
             logbook=open_logbook(config.server.state_dir),
             js8_mailbox=open_mailbox(config.server.state_dir),
+            emcomm=open_emcomm(config.server.state_dir),
         )
         if config.server.listen
         else None

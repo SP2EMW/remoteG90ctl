@@ -69,8 +69,9 @@ if [[ -d $GUARD_DIR ]]; then
 fi
 if [[ -f $TX_LOG ]]; then cp -p "$TX_LOG" "$STAGE/tx.jsonl"; fi
 if [[ -d $SERVER_DIR ]]; then
-    find "$SERVER_DIR" -maxdepth 1 -type f ! -name 'logbook.sqlite*' -exec cp -p {} "$STAGE/server/" \;
-    if [[ -f $SERVER_DIR/logbook.sqlite ]]; then
+    find "$SERVER_DIR" -maxdepth 1 -type f ! -name 'logbook.sqlite*' ! -name 'emcomm.sqlite*' -exec cp -p {} "$STAGE/server/" \;
+    for database in logbook.sqlite emcomm.sqlite; do
+        [[ -f $SERVER_DIR/$database ]] || continue
         # SQLite's own backup: consistent although the server may be writing.
         "$VENV/bin/python" -I -c '
 import sqlite3, sys
@@ -79,8 +80,8 @@ target = sqlite3.connect(sys.argv[2])
 source.backup(target)
 target.close()
 source.close()
-' "$SERVER_DIR/logbook.sqlite" "$STAGE/server/logbook.sqlite"
-    fi
+' "$SERVER_DIR/$database" "$STAGE/server/$database"
+    done
 fi
 cat >"$STAGE/manifest.txt" <<EOF
 remoteG90ctl backup

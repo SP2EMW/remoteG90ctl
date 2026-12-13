@@ -854,8 +854,8 @@ into, save `journalctl` right away. Log level: `INFO`; `DEBUG` only briefly.
 ### 8.4. Moving the state from another computer
 
 `deploy/backup.sh` collects into one archive: the configuration, accounts,
-sessions, settings, the station log (a consistent SQLite copy), the guard's
-state (lockout, duty-cycle history) and the TX log — without I/Q recordings.
+sessions, settings, the station log and the EmComm message log (consistent
+SQLite copies; the latter may hold other people's data), the guard's state (lockout, duty-cycle history) and the TX log — without I/Q recordings.
 The archive holds passwords (as hashes) and sessions, so it is created
 readable only by you (0600). `deploy/restore.sh` unpacks it on the new
 machine into the services' state directories (`/var/lib/remoteg90ctl`,

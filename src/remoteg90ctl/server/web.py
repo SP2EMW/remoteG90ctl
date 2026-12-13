@@ -55,6 +55,7 @@ from remoteg90ctl.server.accounts import (
 )
 from remoteg90ctl.server.audio_service import AudioBusyError, Listener
 from remoteg90ctl.server.core import ClientContext, Message, ServerCore, Session
+from remoteg90ctl.server.emcomm import EmcommLog
 from remoteg90ctl.server.js8_mailbox import Mailbox
 from remoteg90ctl.server.logbook import MAX_IMPORT_BYTES, Logbook, LogbookError, Station
 from remoteg90ctl.server.logbuffer import LOG_BUFFER
@@ -168,6 +169,7 @@ class WebTransport:
         accounts: AccountStore,
         logbook: Logbook | None = None,
         js8_mailbox: Mailbox | None = None,
+        emcomm: EmcommLog | None = None,
         require_tailnet_identity: bool = True,
     ) -> None:
         self._core = core
@@ -175,6 +177,7 @@ class WebTransport:
         core.accounts = accounts
         core.logbook = logbook
         core.js8_mailbox = js8_mailbox
+        core.emcomm = emcomm
         core.close_pages = self._close_pages
         # Open pages: their callsign and session (token hash).
         self._pages: dict[web.WebSocketResponse, tuple[str, str]] = {}
@@ -206,6 +209,7 @@ class WebTransport:
         app.router.add_put("/api/settings", self._api_save_settings)
         app.router.add_get("/api/logbook.adi", self._api_export_log)
         app.router.add_post("/api/logbook/import", self._api_import_log)
+        app.router.add_get("/api/emcomm.{format:txt|csv}", self._api_export_emcomm)
         app.router.add_post("/api/sstv/picture", self._api_sstv_picture)
         app.router.add_static("/static/", STATIC_DIR, follow_symlinks=False)
         return app
@@ -568,6 +572,23 @@ class WebTransport:
         return web.Response(
             text=text,
             content_type="text/plain",
+            charset="utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
+
+    # The EmComm message log (D69): the station's, for any logged-in account.
+
+    async def _api_export_emcomm(self, request: web.Request) -> web.StreamResponse:
+        log = self._core.emcomm
+        if self._account_of(request) is None:
+            return self._api_error("not_logged_in", "log in first")
+        if log is None:
+            return self._api_error("no_log", "no EmComm log on this server")
+        kind = request.match_info["format"]
+        name = f"emcomm-{time.strftime('%Y%m%dT%H%MZ', time.gmtime())}.{kind}"
+        return web.Response(
+            text=await asyncio.to_thread(log.export, kind),
+            content_type="text/csv" if kind == "csv" else "text/plain",
             charset="utf-8",
             headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )

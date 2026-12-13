@@ -44,6 +44,7 @@ from remoteg90ctl.server.audio_service import HEADER as TX_HEADER
 from remoteg90ctl.server.callsign import looks_like_callsign
 from remoteg90ctl.server.cat import Cat, CatError
 from remoteg90ctl.server.cluster import CLUSTER_REQUESTS, ClusterHub, check_target
+from remoteg90ctl.server.emcomm import EMCOMM_REQUESTS, EmcommError, EmcommLog
 from remoteg90ctl.server.ft8_tx import (
     Ft8Error,
     Ft8Signal,
@@ -289,6 +290,7 @@ class ServerCore:
     accounts: AccountStore | None = None
     logbook: Logbook | None = None
     js8_mailbox: Mailbox | None = None
+    emcomm: EmcommLog | None = None  # the EmComm message log (D69)
     _js8_relay_chosen: str | None = None  # the administrator's choice, read once
     # FT8/FT4 transmission being played (stage 7, D53), and the clock it is
     # timed by (replaced in tests).
@@ -643,6 +645,51 @@ class ServerCore:
         logger.info("js8_mailbox_changed", extra=kv(account=account, type=request.type))
         return ok(request.id, message=result)
 
+    # The EmComm message log (D69; AGENTS.md section 10): one log for the
+    # station. Nothing here transmits or changes the radio.
+
+    def _emcomm_request(self, session: Session, request: Request) -> Message:
+        account = session.context.account
+        log = self.emcomm
+        if log is None or account is None:
+            return error(
+                request.id, NO_LOG, "the EmComm log belongs to a logged-in account (web page)"
+            )
+        fields = request.fields
+        try:
+            if request.type == "emcomm_list":
+                search = fields.get("search", "")
+                limit = fields.get("limit", 100)
+                messages, total = log.messages(
+                    search if isinstance(search, str) else "",
+                    limit if isinstance(limit, int) and not isinstance(limit, bool) else 100,
+                )
+                return ok(request.id, messages=messages, total=total)
+            if request.type == "emcomm_add":
+                result: dict[str, Any] | None = log.add(
+                    account, fields.get("direction"), fields.get("content"), fields.get("event")
+                )
+            else:
+                message_id = fields.get("message_id")
+                if isinstance(message_id, bool) or not isinstance(message_id, int):
+                    return error(request.id, INVALID_VALUE, "'message_id' must be an integer")
+                if request.type == "emcomm_get":
+                    return ok(request.id, message=log.get(message_id))
+                if request.type == "emcomm_update":
+                    result = log.update(account, message_id, fields.get("content"))
+                elif request.type == "emcomm_mark":
+                    result = log.mark(account, message_id, fields.get("state"), fields.get("event"))
+                else:
+                    log.delete(message_id)
+                    result = None
+        except EmcommError as exc:
+            return error(request.id, exc.code, exc.message)
+        for other in self._sessions:  # the pages refresh their log
+            if other.context.account is not None:
+                other.send(event("emcomm_changed"))
+        logger.info("emcomm_changed", extra=kv(account=account, type=request.type))
+        return ok(request.id, message=result)
+
     def _mailbox_add_refusal(self, account: str, fields: dict[str, Any]) -> tuple[str, str] | None:
         kind = fields.get("kind")
         to = fields.get("to")
@@ -830,6 +877,8 @@ class ServerCore:
             return self._cluster_request(session, request)
         if request.type in MAILBOX_REQUESTS:
             return self._mailbox_request(session, request)
+        if request.type in EMCOMM_REQUESTS:
+            return self._emcomm_request(session, request)
         if request.type == "js8_relay_set":
             return self._js8_relay_set(request)
         try:
