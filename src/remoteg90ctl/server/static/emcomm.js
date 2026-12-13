@@ -4,6 +4,7 @@
 // Emergency Operating Procedure, the words to say when a message is read by
 // voice, and the spelling alphabets. Pure functions; emcomm-view.ts shows
 // them. Nothing here transmits.
+import { tuneFor } from "./cluster.js";
 // The check: the words of the text as divided by spaces, as the server counts
 // them (server/emcomm.py count_words).
 export function countWords(text) {
@@ -232,4 +233,26 @@ export function parseUtc(text) {
 export const MAX_REQUEST_BYTES = 4000;
 export function requestBytes(fields) {
     return new TextEncoder().encode(JSON.stringify(fields)).length + 80; // v, id, type
+}
+// The radio's U-D and L-D are USB and LSB with the audio through the DE-19:
+// on the air, and for anyone who reads the log, plain USB and LSB (owner's
+// decision 2026-12-13).
+export function onAirMode(mode) {
+    return mode === "U-D" ? "USB" : mode === "L-D" ? "LSB" : (mode ?? "");
+}
+// Where "Tune" puts the radio (D64 point 12): voice on the frequency itself in
+// L-D below 10 MHz and U-D above; JS8 on its dial in U-D; CW and RTTY as a
+// spot of the DX cluster, so that the signal is heard at the usual tone.
+export function tuneTarget(f, rttyMarkHz) {
+    if (f.mode === "JS8")
+        return { hz: f.freq_hz, mode: "U-D" };
+    return tuneFor({ freq_khz: f.freq_hz / 1000 }, f.mode, { FT8: [], FT4: [] }, rttyMarkHz);
+}
+// As the list shows it: the sideband the others use.
+export function shownMode(f) {
+    return f.mode === "SSB" ? onAirMode(tuneTarget(f, 0).mode) : f.mode;
+}
+// The radio within the span of a centre of activity (or of an own frequency).
+export function isNear(radioHz, hz, spanHz) {
+    return radioHz !== null && Math.abs(radioHz - hz) <= spanHz;
 }

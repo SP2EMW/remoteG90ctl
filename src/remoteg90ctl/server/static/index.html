@@ -642,6 +642,7 @@
         <button id="emcomm-tab-log" type="button">Log</button>
         <button id="emcomm-tab-message" type="button">Message</button>
         <button id="emcomm-tab-read" type="button">Read</button>
+        <button id="emcomm-tab-frequencies" type="button">Frequencies</button>
       </span>
       <span id="emcomm-public">Everything sent by radio can be heard by anyone.</span>
     </div>
@@ -743,6 +744,26 @@
           <button type="button" data-mark="passed_on">Passed on</button>
         </div>
       </div>
+    </div>
+    <div id="emcomm-frequencies">
+      <h2>Emergency frequencies</h2>
+      <p id="emcomm-freq-state" role="status"></p>
+      <table><thead><tr><th>kHz</th><th>mode</th><th></th></tr></thead><tbody id="emcomm-iaru-rows"></tbody></table>
+      <p>Source: <a id="emcomm-freq-source" target="_blank" rel="noopener noreferrer"></a></p>
+      <h2>This station's own list</h2>
+      <p id="emcomm-own-empty">Nothing yet: national nets and local groups are added by the administrator.</p>
+      <table><tbody id="emcomm-own-rows"></tbody></table>
+      <form id="emcomm-own" autocomplete="off" hidden>
+        <div class="emcomm-line">
+          <label>kHz <input id="emcomm-own-khz" inputmode="decimal" maxlength="12" size="9" required></label>
+          <label title="SSB: LSB below 10 MHz, USB above. CW and RTTY: the frequency of the signal (RTTY: the mark). JS8: the dial">mode
+            <select id="emcomm-own-mode"><option>SSB</option><option>CW</option><option>RTTY</option><option>JS8</option></select></label>
+          <label>name <input id="emcomm-own-name" maxlength="40" size="16" required></label>
+          <label title="Where this frequency comes from, for example the net's rules and their year">source <input id="emcomm-own-source" maxlength="100" size="20" required></label>
+          <button type="submit">Add</button>
+        </div>
+      </form>
+      <div id="emcomm-own-state" role="alert"></div>
     </div>
   </section>
   <pre id="print-area"></pre>

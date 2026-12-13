@@ -15,7 +15,8 @@ from typing import Any
 
 import pytest
 
-from remoteg90ctl.server import emcomm
+from remoteg90ctl.bandplan import in_band
+from remoteg90ctl.server import emcomm, emcomm_freq
 from remoteg90ctl.server.emcomm import EMCOMM_REQUESTS, EmcommError, EmcommLog, count_words
 from remoteg90ctl.server.main import open_emcomm
 from remoteg90ctl.server.protocol import REQUEST_PERMISSIONS, Permission
@@ -362,3 +363,95 @@ async def test_the_pages_hear_of_a_change_and_a_stranger_gets_nothing(web: Any) 
     client.session.cookie_jar.clear()
     response = await client.get("/api/emcomm.txt", headers=OURS)
     assert response.status == 401
+
+
+# Emergency frequencies
+
+
+def test_the_iaru_centres_lie_in_the_bands_of_their_region() -> None:
+    assert set(emcomm_freq.CENTRES_HZ) == {1, 2, 3}
+    for region, centres in emcomm_freq.CENTRES_HZ.items():
+        for hz in centres:
+            # The whole voice signal, as "Tune" sets it: L-D below 10 MHz, U-D above.
+            low, high = (hz - 3000, hz) if hz < 10_000_000 else (hz, hz + 3000)
+            assert in_band(region, low, high), (region, hz)
+
+
+ENTRY = {"freq_hz": 3_740_000, "mode": "SSB", "name": "SP EmCom", "source": "exercise 2018"}
+
+
+def test_the_stations_own_frequencies(tmp_path: Path) -> None:
+    own = emcomm_freq.StationFrequencies(tmp_path)
+    own.add(ENTRY)
+    own.add({**ENTRY, "freq_hz": 3_595_000, "mode": "RTTY"})
+    assert [e["freq_hz"] for e in own.entries()] == [3_595_000, 3_740_000]
+    with pytest.raises(emcomm_freq.FrequencyError):
+        own.add(ENTRY)  # twice
+    again = emcomm_freq.StationFrequencies(tmp_path)
+    assert again.entries() == own.entries()
+    file = tmp_path / emcomm_freq.FREQUENCIES_FILE
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    again.delete(1)
+    assert [e["id"] for e in again.entries()] == [2]
+    with pytest.raises(emcomm_freq.FrequencyError):
+        again.delete(1)
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"freq_hz": 3740},
+        {"freq_hz": 3_740_000.5},
+        {"freq_hz": True},
+        {"freq_hz": 145_500_000},  # not a frequency of the G90
+        {"mode": "U-D"},
+        {"mode": ["SSB"]},
+        {"name": " "},
+        {"name": "a\nb"},
+        {"source": ""},  # never a frequency from nowhere
+        {"source": None},
+        {"source": "x" * 101},
+    ],
+)
+def test_frequencies_that_are_refused(tmp_path: Path, wrong: dict[str, object]) -> None:
+    own = emcomm_freq.StationFrequencies(tmp_path)
+    with pytest.raises(emcomm_freq.FrequencyError):
+        own.add({**ENTRY, **wrong})
+    assert own.entries() == []
+
+
+def test_a_list_that_cannot_be_read_is_not_written_over(tmp_path: Path) -> None:
+    file = tmp_path / emcomm_freq.FREQUENCIES_FILE
+    for text in ("{", "[]", '{"frequencies": [{"id": 1}]}', '{"frequencies": {}}'):
+        file.write_text(text)
+        own = emcomm_freq.StationFrequencies(tmp_path)
+        assert own.broken is not None, text
+        with pytest.raises(emcomm_freq.FrequencyError):
+            own.add(ENTRY)
+        assert file.read_text() == text
+
+
+async def test_the_frequency_requests(web: Any) -> None:  # noqa: F811
+    system, client, _, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    before = (await ask(ws, "get_frequency"))["hz"]
+    listed = await ask(ws, "emcomm_frequencies")
+    assert listed["region"] == 1  # the first account's locator
+    assert listed["iaru"] == [3_760_000, 7_110_000, 14_300_000, 18_160_000, 21_360_000]
+    assert (listed["station"], listed["station_error"]) == ([], None)
+    added = await ask(ws, "emcomm_frequency_add", **ENTRY)
+    assert [e["name"] for e in added["station"]] == ["SP EmCom"]
+    entry_id = added["station"][0]["id"]
+    refused = await ask(ws, "emcomm_frequency_delete", frequency_id="1")
+    assert refused["error"] == "invalid_value"
+    assert (await ask(ws, "emcomm_frequency_delete", frequency_id=entry_id))["station"] == []
+    # The lists tune nothing.
+    assert (await ask(ws, "get_frequency"))["hz"] == before
+    assert system.harness.tx_events("tx_start") == []
+    await ws.close()
+
+
+def test_only_the_administrator_changes_the_frequencies() -> None:
+    assert REQUEST_PERMISSIONS["emcomm_frequencies"] is Permission.RECEIVE
+    for kind in ("emcomm_frequency_add", "emcomm_frequency_delete"):
+        assert REQUEST_PERMISSIONS[kind] is Permission.ADMIN

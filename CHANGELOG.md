@@ -33,8 +33,13 @@ section 11:
   EXERCISE switch that marks every new message. "Read" shows a message in
   large type, part by part, in English or Polish, with callsigns and numbers
   spelled (a click spells any word) and the time on the air; the operator
-  transmits with the ordinary PTT. Emergency frequencies and sending by RTTY
-  and JS8 come later.
+  transmits with the ordinary PTT. Sending by RTTY and JS8 comes later.
+- EmComm view: **emergency frequencies** (decisions.md D69, D64 point 12): the
+  IARU's centres of activity for the region of your locator, with their
+  source, and the station's own list kept by the administrator (frequency,
+  SSB, CW, RTTY or JS8, name, source). "Tune" sets the radio to one, voice in
+  L-D below 10 MHz and U-D above; the ones the radio is near are marked. It
+  transmits nothing and scans nothing.
 - Server: the EmComm **message log** (decisions.md D69). One log for the station, with
   the messages received and sent in the form of the IARU emergency procedure:
   numbers, the check counted, what happened to each message and which account

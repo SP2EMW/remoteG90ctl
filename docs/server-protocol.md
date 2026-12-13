@@ -131,6 +131,7 @@ its value or a newer one.
 | `js8_sent` | `lease`, `start_ms` | the owner, when the whole JS8 signal of a period has been played (the page then releases the lease) |
 | `js8_mailbox_changed` | — | every logged-in page, after a change of the JS8 mailbox |
 | `emcomm_changed` | — | every logged-in page, after a change of the EmComm message log |
+| `emcomm_frequencies_changed` | — | all clients, after the administrator changed the station's emergency frequencies |
 | `js8_keys_changed` | `js8` (as in `status`) | all clients, after the administrator changed JS8 relay |
 | `rtty_sent` | `lease`, `sent` (characters of the text keyed out so far), `waiting` | the owner, whenever another RTTY character is out |
 | `rtty_done` | `lease`, `sent` | the owner, when the RTTY transmission ended as asked by `rtty_end` |
@@ -182,13 +183,13 @@ in `server/protocol.py`); a request without it is answered with `forbidden`:
 
 | Permission | Requests |
 |---|---|
-| `receive` | `status`, `get_frequency`, `get_mode`, `get_power_meter`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete` |
+| `receive` | `status`, `get_frequency`, `get_mode`, `get_power_meter`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete`, `emcomm_frequencies` |
 | `control` | `set_frequency`, `set_mode`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split` |
 | `accounts` | `account_list`, `account_password`, `account_delete` (CLI only, D48) |
 | `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete` (the station's EmComm log, D69) |
 | `tune` | `atu_tune` (an antenna tuning transmits a short carrier, decisions.md D43) |
 | `transmit` | `tx_request`, `tx_renew`, `tx_release`, `ft8_transmit`, `js8_transmit`, `js8_mailbox_delivered`, `rtty_start`, `rtty_text`, `rtty_end`, `tx_unlock`, `port_open`, `set_tx_output` |
-| `admin` | `server_restart`, `iq_record` (fills the disk), `log_subscribe`, `log_unsubscribe` (the server's log shows logins), `cluster_config`, `cluster_set` (which DX cluster, and with which callsign), `js8_relay_set` (relay for the whole station) — the administrator, i.e. the first account, and the CLI |
+| `admin` | `server_restart`, `iq_record` (fills the disk), `log_subscribe`, `log_unsubscribe` (the server's log shows logins), `cluster_config`, `cluster_set` (which DX cluster, and with which callsign), `js8_relay_set` (relay for the whole station), `emcomm_frequency_add`, `emcomm_frequency_delete` (the station's emergency frequencies, D69) — the administrator, i.e. the first account, and the CLI |
 
 Clients of the Unix socket (members of group `remoteg90ctl`) have every
 permission, `accounts` included (decisions.md D24.11). A browser has none until
@@ -348,6 +349,17 @@ download the whole log (in the CSV one line for each event; a cell that a
 spreadsheet would run as a formula gets a `'` in front).
 
 A request is one line of at most 4096 bytes, counted in UTF-8.
+
+**Emergency frequencies** (lists only; "Tune" on the page is `set_frequency`
+and `set_mode`, decisions.md D64 point 12):
+
+| Request | Fields | Answer |
+|---|---|---|
+| `emcomm_frequencies` | — | `region` (of the account's locator, or `null`), `iaru` (the IARU's emergency centres of activity there, Hz), `span_hz` (how far around them), `source`, `source_date`, `station` (the station's own list: `id`, `freq_hz`, `mode`, `name`, `source`), `station_error` (`null`, or why the list cannot be read; it is then not changed either) |
+| `emcomm_frequency_add` | `freq_hz` (500 kHz–30 MHz), `mode` (`SSB`, `CW`, `RTTY`, `JS8`), `name` (≤ 40 characters), `source` (≤ 100, required) | as `emcomm_frequencies`; administrator only; at most 50 |
+| `emcomm_frequency_delete` | `frequency_id` | as `emcomm_frequencies`; administrator only |
+
+After a change all clients get an `emcomm_frequencies_changed` event.
 
 ## DX cluster (decisions.md D63)
 

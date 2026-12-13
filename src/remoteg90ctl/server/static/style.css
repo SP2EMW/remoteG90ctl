@@ -476,10 +476,11 @@ body.emcomm #controls { flex: none; overflow: visible; }
 #emcomm.exercise #emcomm-exercise-label, .emcomm-exercise-mark { background: #ffb070; color: #1a1000; }
 .emcomm-exercise-mark { font-size: 0.8em; padding: 0.1em 0.5em; border-radius: 3px; }
 #emcomm-log { grid-row: 2; grid-column: 1; display: flex; flex-direction: column; min-height: 0; }
-#emcomm-message, #emcomm-read { grid-row: 2; grid-column: 2; overflow: auto; min-height: 0; border-left: 1px solid #2c3a50; padding-left: 1em; }
+#emcomm-message, #emcomm-read, #emcomm-frequencies { grid-row: 2; grid-column: 2; overflow: auto; min-height: 0; border-left: 1px solid #2c3a50; padding-left: 1em; }
 /* Wide: the log always, and beside it the message or the reading. */
 #emcomm-tab-log { display: none; }
-#emcomm[data-pane="read"] #emcomm-message, #emcomm:not([data-pane="read"]) #emcomm-read { display: none; }
+#emcomm[data-pane="read"] #emcomm-message, #emcomm[data-pane="frequencies"] #emcomm-message,
+#emcomm:not([data-pane="read"]) #emcomm-read, #emcomm:not([data-pane="frequencies"]) #emcomm-frequencies { display: none; }
 #emcomm-log-tools { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-bottom: 0.4em; }
 #emcomm-search { width: 10em; }
 #emcomm-export { margin-left: auto; display: inline-flex; gap: 0.7em; align-items: center; }
@@ -495,7 +496,7 @@ body.emcomm #controls { flex: none; overflow: visible; }
 #emcomm-table tr.exercise td.emcomm-words { color: #ffb070; }
 #emcomm-table td.precedence-E { color: #ff6060; font-weight: bold; }
 #emcomm-table td.precedence-P { color: #ffb070; font-weight: bold; }
-#emcomm-message h2, #emcomm-message h3 { font-size: 1.1em; margin: 0 0 0.5em; color: #fff; }
+#emcomm-message h2, #emcomm-message h3, #emcomm-frequencies h2 { font-size: 1.1em; margin: 0 0 0.5em; color: #fff; }
 #emcomm-message h3 { margin-top: 0.8em; color: #8fa3bb; }
 .emcomm-line { display: flex; flex-wrap: wrap; gap: 0.5em 1em; align-items: center; margin-bottom: 0.5em; }
 .emcomm-line label { display: inline-flex; align-items: center; gap: 0.3em; color: #8fa3bb; }
@@ -508,6 +509,19 @@ body.emcomm #controls { flex: none; overflow: visible; }
 #emcomm-event-title { color: #8fa3bb; margin-bottom: 0.4em; }
 #emcomm-error { color: #ffb070; min-height: 1.3em; }
 #emcomm-history { margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+#emcomm-frequencies table { border-collapse: collapse; margin-bottom: 0.6em; }
+#emcomm-frequencies th { text-align: left; color: #8fa3bb; font-weight: normal; }
+#emcomm-frequencies th, #emcomm-frequencies td { padding: 0.25em 1em 0.25em 0.4em; }
+#emcomm-frequencies td:nth-child(-n+3) { white-space: nowrap; }
+#emcomm-frequencies td:nth-child(n+4) { overflow-wrap: anywhere; }
+#emcomm-frequencies td:first-child { font-size: 1.2em; color: #fff; font-variant-numeric: tabular-nums; }
+/* The radio is there now. */
+#emcomm-frequencies tr.near { background: #24324a; }
+#emcomm-frequencies tr.near td:first-child { color: #6fd08c; }
+#emcomm-frequencies p, .emcomm-source { color: #8fa3bb; }
+#emcomm-frequencies h2:not(:first-child) { margin-top: 1.2em; }
+#emcomm-frequencies a { color: #7fc8ff; }
+#emcomm-own-state { color: #ffb070; min-height: 1.3em; }
 /* Reading: to be read at arm's length, one part at a time; the box keeps its
    height, so that Next stays where it is. */
 #emcomm-tx { font-size: 1.2em; font-variant-numeric: tabular-nums; color: #8fa3bb; }
@@ -532,8 +546,9 @@ body.emcomm #controls { flex: none; overflow: visible; }
   body.emcomm #main-row > button, body.emcomm #audio-info, #emcomm-public { display: none; }
   body.emcomm #main-row > #ptt-group { margin-left: 0; }
   #emcomm-now { min-height: 9em; }
+  #emcomm-frequencies th, #emcomm-frequencies td { padding-right: 0.5em; }
   #emcomm-tabs button { padding: 0.5em 1em; }
-  #emcomm-log, #emcomm-message, #emcomm-read { grid-column: 1; border-left: none; padding-left: 0; }
+  #emcomm-log, #emcomm-message, #emcomm-read, #emcomm-frequencies { grid-column: 1; border-left: none; padding-left: 0; }
   #emcomm:not([data-pane="log"]) #emcomm-log, #emcomm:not([data-pane="message"]) #emcomm-message { display: none; }
 }
 /* Printing a message or the log: black on white, nothing else of the page. */

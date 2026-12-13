@@ -32,13 +32,13 @@ GUARD_STATE=/var/lib/remoteg90ctl
 SERVER_STATE=/var/lib/remoteg90ctl-server
 LOG_DIR=/var/log/remoteg90ctl
 # The files the guard and the server keep there (guard/state.py, accounts.py,
-# logbook.py, emcomm.py, js8_mailbox.py, js8_relay.py, cluster.py,
+# logbook.py, emcomm.py, emcomm_freq.py, js8_mailbox.py, js8_relay.py, cluster.py,
 # checklist_record.py, mixer.py); not the cluster's last spots and solar
 # figures, which come again by themselves.
 GUARD_FILES=(lockout.json running.json tx_history.json)
 SERVER_FILES=(
     accounts.json sessions.json logbook.sqlite emcomm.sqlite js8-mailbox.sqlite
-    js8-relay.json cluster.json hardware-checklist.json audio-output.json
+    emcomm-frequencies.json js8-relay.json cluster.json hardware-checklist.json audio-output.json
 )
 
 die() {
