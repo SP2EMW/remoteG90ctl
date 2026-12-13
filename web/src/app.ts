@@ -150,7 +150,8 @@ import {
   typingTarget,
 } from "./keys.js";
 import { tuneTarget } from "./emcomm.js";
-import { EmcommView } from "./emcomm-view.js";
+import { lastMessage } from "./emcomm-text.js";
+import { EmcommView, type SendResult } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
 import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
 import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
@@ -6785,7 +6786,7 @@ async function main(): Promise<void> {
   new PropagationWindow(cluster, account.locator, scan, beacons);
   // The EmComm view (D69) keeps and shows messages; it gets no way to transmit,
   // and changes the radio only by the operator's click on "Set radio".
-  new EmcommView({
+  const emcomm = new EmcommView({
     request: (type, fields) => connection.request(type, fields),
     onEvent: (handler) => void connection.eventHandlers.push(handler),
     frequencyHz: () => radio.frequencyHz,
@@ -6805,7 +6806,17 @@ async function main(): Promise<void> {
     load: loadSetting,
     save: saveSetting,
     shown: (on) => connection.slowWaterfall("emcomm", on),
+    power: () => el<HTMLElement>("power").textContent ?? "",
+    // Sending a message uses the mode's own window, with its lease, limits and
+    // Stop; the view only gives it the text, on the operator's click.
+    rtty: {
+      notReady: () => rtty.notReady,
+      hz: () => rtty.markOnAirHz,
+      send: (text, progress) => rtty.sendMessage(text, progress),
+      stop: () => rtty.stopMessage(),
+    },
   });
+  rtty.onMessageReceived = (raw, hz) => emcomm.receive(raw, "RTTY", hz);
   installResizeHandle();
   installColumnHandles();
   const paused = installPause(connection, listening, digital, js8);
@@ -6885,6 +6896,53 @@ class RttyReceiver {
   get markHz(): number {
     return this.stored.mark;
   }
+  // ---- A message of the EmComm view (D69). It goes out as any text typed here:
+  // one lease of this page, renewed by it, with every limit and Stop.
+
+  // Why a message cannot go now, or "" when it can. The window is opened and
+  // the radio tuned by the operator, not by the message.
+  get notReady(): string {
+    if (!this.running) return "open the RTTY window first (in the Radio view) and tune to the net's frequency";
+    if (this.lease !== null || this.starting || this.messageDone !== null) return "an RTTY transmission is under way";
+    if (this.radio.modeName !== "L-D") return "the radio must be in L-D for RTTY";
+    return "";
+  }
+
+  // The frequency of the mark on the air (L-D: below the dial).
+  get markOnAirHz(): number | null {
+    const dial = this.radio.frequencyHz;
+    return dial === null ? null : dial - this.stored.mark;
+  }
+
+  private messageDone: ((result: SendResult) => void) | null = null;
+  private messageProgress: (sent: number) => void = () => {};
+  // Received text for the EmComm view (set in main).
+  onMessageReceived: (raw: string, hz: number | null) => void = () => {};
+
+  // Sends `text` (Baudot characters only) and says how it ended: in full, or
+  // where and why it was cut.
+  async sendMessage(text: string, progress: (sent: number) => void): Promise<SendResult> {
+    const why = this.notReady;
+    if (why !== "") return { complete: false, onAir: false, why };
+    const result = new Promise<SendResult>((resolve) => (this.messageDone = resolve));
+    this.messageProgress = progress;
+    await this.transmit(text, false);
+    // Not begun: the question about the antenna answered with Cancel.
+    if (this.lease === null && !this.starting) this.finishMessage({ complete: false, onAir: false, why: "not started" });
+    return result;
+  }
+
+  stopMessage(): void {
+    if (this.messageDone !== null) this.stopTx("");
+  }
+
+  private finishMessage(result: SendResult): void {
+    const done = this.messageDone;
+    this.messageDone = null;
+    this.messageProgress = () => {};
+    done?.(result);
+  }
+
   // A DX cluster spot (D63): the window opens and reception starts.
   open(): Promise<void> {
     return this.start();
@@ -6976,6 +7034,25 @@ class RttyReceiver {
     el<HTMLButtonElement>("rtty-rx").addEventListener("click", () => this.endTx());
     el<HTMLButtonElement>("rtty-stop").addEventListener("click", () => this.stopTx(""));
     el<HTMLButtonElement>("rtty-log").addEventListener("click", () => this.logQso());
+    // The selected text, or the last message heard ("NR 4 ..."), to the EmComm
+    // view as a message received; the operator checks and saves it there.
+    const toEmcomm = el<HTMLButtonElement>("rtty-emcomm");
+    let selected = "";
+    toEmcomm.addEventListener("pointerdown", () => {
+      const selection = window.getSelection();
+      const inside = selection !== null && selection.rangeCount > 0 && this.text.contains(selection.getRangeAt(0).commonAncestorContainer);
+      selected = inside ? selection.toString().trim() : "";
+    });
+    toEmcomm.addEventListener("click", () => {
+      const heard = Array.from(this.text.childNodes)
+        .filter((n) => !(n instanceof HTMLElement && n.classList.contains("rtty-sent"))) // not what this page sent
+        .map((n) => n.textContent ?? "")
+        .join("");
+      const raw = selected !== "" ? selected : lastMessage(heard);
+      selected = "";
+      if (raw === "") errorBox.show("RTTY: select the message in the received text first");
+      else this.onMessageReceived(raw, this.markOnAirHz);
+    });
     el<HTMLButtonElement>("rtty-macro-defaults").addEventListener("click", () => {
       this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
       this.keep();
@@ -7367,6 +7444,9 @@ class RttyReceiver {
     this.lease = null;
     this.ending = false;
     this.typed = "";
+    // An EmComm message cut short (one sent in full is finished before this).
+    // `given`: the server took the text, so some of it may have been on the air.
+    this.finishMessage({ complete: false, onAir: this.given !== "", why: why === "" ? "stopped by the operator" : why });
     this.given = "";
     this.keyed = 0;
     this.txButton.classList.remove("transmitting");
@@ -7381,10 +7461,12 @@ class RttyReceiver {
       const out = this.given.slice(this.keyed, message.sent);
       this.keyed = message.sent;
       this.append(out, true);
+      this.messageProgress(this.keyed);
     } else if (message.event === "rtty_done") {
       const lease = this.lease;
       void this.connection.request("tx_release", { lease });
       this.append(this.given.slice(this.keyed), true);
+      this.finishMessage({ complete: true, onAir: true, why: "" });
       this.cleanup("");
     } else if (message.event === "tx_ended") {
       this.lease = null;

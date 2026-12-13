@@ -17,10 +17,16 @@ section 11:
 
 ### Safety
 
-- Rules for the planned EmComm view (decisions.md D69, D64 point 12,
-  AGENTS.md section 10): emergency messages by RTTY and JS8 go out only on
-  the operator's click, within the limits that already apply; no rule is
-  loosened for an emergency. Nothing in the program has changed yet.
+- EmComm messages by RTTY (decisions.md D69, owner's approval 2026-12-13): a
+  message goes out only on the operator's click on "Transmit", after a preview
+  of the exact text, the time on the air and the share of the duty cycle,
+  through the RTTY window with its lease, its limits and its Stop. Refused
+  before it starts: an incomplete message, one longer than the guard's limits
+  leave room for, signs RTTY does not carry, the RTTY window not running or the
+  radio not in L-D. Nothing is queued or repeated. The guard and the server's
+  transmit path are unchanged.
+- Rules for the EmComm view (decisions.md D69, D64 point 12, AGENTS.md section
+  10): no rule is loosened for an emergency.
 
 ### Added
 
@@ -33,7 +39,14 @@ section 11:
   EXERCISE switch that marks every new message. "Read" shows a message in
   large type, part by part, in English or Polish, with callsigns and numbers
   spelled (a click spells any word) and the time on the air; the operator
-  transmits with the ordinary PTT. Sending by RTTY and JS8 comes later.
+  transmits with the ordinary PTT. Sending by JS8 comes later.
+- EmComm view: **sending a message by RTTY** ("Send by RTTY…"): Polish and
+  other letters RTTY has no code for are replaced, visibly. A message sent in
+  full is written to the log as sent; one cut short as "interrupted", with the
+  reason, also when the connection broke. A message received can be passed on
+  the same way. "To EmComm" in the RTTY window puts the selected text, or the
+  last message heard, into the form of a message received, its fields filled in
+  as far as they can be told; you check and save it.
 - EmComm view: **emergency frequencies** (decisions.md D69, D64 point 12): the
   IARU's centres of activity for the region of your locator, with their
   source, and the station's own list kept by the administrator (frequency,

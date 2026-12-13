@@ -112,7 +112,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   polski) z liczeniem słów oraz depeszą pokazaną dużymi literami, część po
   części z literowaniem, do czytania fonią zwykłym PTT. Częstotliwości
   awaryjne IARU dla Twojego regionu i własna lista stacji, z przyciskiem, który
-  stroi radio. Działa bez internetu. Wysyłanie przez RTTY i JS8 dopiero powstanie.
+  stroi radio. Działa bez internetu. Depesze idą przez RTTY po podglądzie, na
+  Twoje kliknięcie; przez JS8 później.
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
   przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.

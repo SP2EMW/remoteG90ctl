@@ -216,6 +216,20 @@ def test_states_that_are_refused(log: EmcommLog) -> None:
         log.add(ME, "sent", FULL, HEARD)  # sent only by marking it
 
 
+def test_a_transmission_that_was_cut_is_not_sent(log: EmcommLog) -> None:
+    draft = log.add(ME, "sent", FULL)
+    cut = log.mark(ME, draft["id"], "interrupted", {**HEARD, "note": "stopped by the operator"})
+    assert cut["state"] == "interrupted"
+    with pytest.raises(EmcommError):
+        log.delete(draft["id"])  # a part of it was on the air
+    assert log.mark(ME, draft["id"], "sent", HEARD)["state"] == "sent"
+    got = log.add(ME, "received", {"text": "x"}, HEARD)
+    assert log.mark(ME, got["id"], "interrupted")["state"] == "interrupted"
+    incomplete = log.add(ME, "sent", {"text": "x"})
+    with pytest.raises(EmcommError):
+        log.mark(ME, incomplete["id"], "interrupted")
+
+
 def test_the_list_and_its_search(log: EmcommLog, clock: Clock) -> None:
     for i in range(3):
         clock.now += 1

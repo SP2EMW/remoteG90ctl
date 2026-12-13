@@ -501,7 +501,8 @@ them by RTTY and JS8.
 
 **The message log** holds the messages received and sent, in order of time:
 UTC, direction, from and to, frequency and mode, the message and its state
-(draft, sent, confirmed, not delivered; received, passed on, delivered). It
+(draft, sent, interrupted, confirmed, not delivered; received, passed on,
+delivered). It
 is **one log for the station**, so that operators can take over from each
 other; each entry records the account that made it. An entry sent or received
 is never changed silently: a correction is kept next to the first version.
@@ -538,8 +539,19 @@ exactly what goes out, the time on the air and the share of the duty cycle. A
 message too long for the limits is refused before it starts. RTTY (D61) has no
 "=" and "+", the procedure's separators, so "BT" and "AR" go out as words on
 lines of their own; letters a mode does not carry (Polish ones) are replaced
-by Latin ones, visibly. JS8 goes as D68 says. Sending is never repeated by
-the program.
+by Latin ones, visibly; a sign with nothing to send for it is named and the
+message refused. JS8 goes as D68 says, to a station as MSG (with JS8Call's
+checksum). Sending is never repeated by the program. (Owner's approval of the
+course and the text, 2026-12-13:) the mode's own window must already run, on
+the frequency the message is to go out on: the view tunes nothing and opens
+nothing. The transmission begins and ends with both callsigns; an exercise has
+"EXERCISE" (or "CWICZENIA") three times before and after the message. A
+message sent in full is written to the log as sent by itself; one cut short
+(Stop, a limit, the connection lost) as "interrupted", with the reason, and
+does not count as sent. Whether it was confirmed is said by the operator. A
+message received is passed on in the same way, with its own preamble and text
+unchanged. "To EmComm" in the mode's window puts received text into the form of
+a message received; the operator checks it and saves it.
 
 **Frequencies:** the built-in list is only the IARU's emergency centres of
 activity for the region of the account's locator (rule 17), with the source

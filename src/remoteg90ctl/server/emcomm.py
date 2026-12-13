@@ -41,8 +41,10 @@ FORMS = ("full", "quick", "free")
 TEMPLATES = ("international", "polish")
 PRECEDENCES = ("E", "P", "R")  # emergency, priority, routine
 # The states a message goes through; the last event gives the present one.
-SENT_STATES = ("sent", "confirmed", "undelivered")
-RECEIVED_STATES = ("passed_on", "delivered")
+# "interrupted": a transmission of it by RTTY or JS8 was cut, so the other
+# station has at most a part (owner's decision 2026-12-13).
+SENT_STATES = ("sent", "interrupted", "confirmed", "undelivered")
+RECEIVED_STATES = ("passed_on", "interrupted", "delivered")
 # A request is one line of at most 4096 bytes (protocol.MAX_LINE_BYTES); 1000
 # characters are also about what RTTY sends within the guard's 180 s.
 MAX_TEXT = 1000
@@ -445,7 +447,7 @@ class EmcommLog:
             states = SENT_STATES if row["direction"] == "sent" else RECEIVED_STATES
             wanted = _choice(state, "state", states)
             if row["state"] == "draft":
-                if wanted != "sent":
+                if wanted not in ("sent", "interrupted"):
                     raise _invalid("state: a draft is first sent")
                 self._refuse_incomplete(self._summary(row)["content"])
             count = self._db.execute(

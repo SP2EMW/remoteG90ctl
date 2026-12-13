@@ -236,6 +236,7 @@
       <button id="rtty-rx" type="button" title="Send what is still waiting, then stop transmitting">RX</button>
       <button id="rtty-stop" type="button" title="Stop transmitting at once; what is waiting is dropped">Stop</button>
       <button id="rtty-log" type="button" title="Log this QSO (opens the station log with the call and RTTY)">log</button>
+      <button id="rtty-emcomm" type="button" title="The selected text, or the last message heard (from its NR on), to the EmComm view as a message received; you check and save it there">To EmComm</button>
       <span id="rtty-txstate" role="status"></span>
     </div>
     <div id="rtty-macros" title="Macros: a click in reception transmits the macro and goes back to reception; during a transmission it adds the macro to it"></div>
@@ -644,6 +645,7 @@
         <button id="emcomm-tab-read" type="button">Read</button>
         <button id="emcomm-tab-frequencies" type="button">Frequencies</button>
       </span>
+      <span id="emcomm-onair" role="status" hidden><span id="emcomm-onair-text"></span> <button id="emcomm-onair-stop" type="button" title="Stop transmitting at once; the message then counts as interrupted">Stop</button></span>
       <span id="emcomm-public">Everything sent by radio can be heard by anyone.</span>
     </div>
     <div id="emcomm-log">
@@ -709,6 +711,22 @@
             <button type="button" data-mark="undelivered">Not delivered</button>
             <button type="button" data-mark="passed_on">Passed on</button>
             <button type="button" data-mark="delivered">Delivered</button>
+          </div>
+        </div>
+        <div id="emcomm-send">
+          <div class="emcomm-line">
+            <label>send to <input id="emcomm-send-to" maxlength="20" size="9" autocapitalize="characters"></label>
+            <button id="emcomm-send-rtty" type="button" title="Shows what would go on the air; nothing is transmitted before “Transmit”">Send by RTTY…</button>
+          </div>
+          <div id="emcomm-preview" hidden>
+            <div id="emcomm-preview-facts"></div>
+            <div id="emcomm-preview-changed"></div>
+            <div id="emcomm-preview-third">This message is from somebody else and goes out under your callsign. Across a border such traffic is allowed only in emergencies and disaster relief (ITU Radio Regulations No. 25.3).</div>
+            <pre id="emcomm-preview-text"></pre>
+            <div class="emcomm-line">
+              <button id="emcomm-transmit" type="button" title="Transmits the text above on the antenna, once">Transmit</button>
+              <button id="emcomm-send-cancel" type="button">Cancel</button>
+            </div>
           </div>
         </div>
         <div id="emcomm-error" role="alert"></div>
