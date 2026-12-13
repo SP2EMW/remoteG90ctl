@@ -339,7 +339,7 @@ no control characters; only `address`, `text` and `signature` may have new lines
 | `emcomm_get` | `message_id` | `message` |
 | `emcomm_add` | `direction`, `content`, `event` (for `received`: `station` it came from, optional `at`, `freq_hz`, `mode`, `note`) | `message`. A message of ours (`sent`) begins as a `draft`: without a number it gets the next one, and its check is counted |
 | `emcomm_update` | `message_id`, `content` (whole) | `message`. A draft is changed in place; otherwise the correction is a new version and the earlier ones stay |
-| `emcomm_mark` | `message_id`, `state` (ours: `sent`, `confirmed`, `undelivered`; received: `passed_on`, `delivered`), `event` (as above, all optional) | `message`. A draft is first `sent`, and only when complete (`invalid_value` names what is missing) |
+| `emcomm_mark` | `message_id`, `state` (ours: `sent`, `interrupted` — a transmission of it was cut —, `confirmed`, `undelivered`; received: `passed_on`, `interrupted`, `delivered`), `event` (as above, all optional) | `message`. A draft is first `sent` or `interrupted`, and only when complete (`invalid_value` names what is missing) |
 | `emcomm_delete` | `message_id` | —; only a draft (`invalid_value` otherwise) |
 
 `unknown_message`: no such message; `emcomm_full`: 10000 messages in the log, or

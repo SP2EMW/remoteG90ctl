@@ -79,7 +79,7 @@ const SPELLING: Readonly<Record<Template, { letters: string; digits: string; sla
 
 // A letter without its marks: ą is spelled as a, ł as l.
 function plain(text: string): string {
-  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ł/g, "l").replace(/Ł/g, "L");
+  return text.normalize("NFD").replace(/\p{M}/gu, "").replace(/ł/g, "l").replace(/Ł/g, "L");
 }
 
 // "SP1A" -> "Sierra Papa one Alfa"; what has no name (a comma) is left out.
@@ -219,6 +219,7 @@ export function missing(content: Content): string[] {
 export const STATE_NAMES: Readonly<Record<string, string>> = {
   draft: "draft",
   sent: "sent",
+  interrupted: "interrupted",
   confirmed: "confirmed",
   undelivered: "not delivered",
   received: "received",

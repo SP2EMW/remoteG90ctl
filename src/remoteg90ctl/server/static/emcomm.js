@@ -28,7 +28,7 @@ const SPELLING = {
 };
 // A letter without its marks: ą is spelled as a, ł as l.
 function plain(text) {
-    return text.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ł/g, "l").replace(/Ł/g, "L");
+    return text.normalize("NFD").replace(/\p{M}/gu, "").replace(/ł/g, "l").replace(/Ł/g, "L");
 }
 // "SP1A" -> "Sierra Papa one Alfa"; what has no name (a comma) is left out.
 export function spell(text, template) {
@@ -164,6 +164,7 @@ export function missing(content) {
 export const STATE_NAMES = {
     draft: "draft",
     sent: "sent",
+    interrupted: "interrupted",
     confirmed: "confirmed",
     undelivered: "not delivered",
     received: "received",

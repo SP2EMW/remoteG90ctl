@@ -310,6 +310,10 @@ for (let code = 0; code < 32; code++) {
             SENDABLE.add(c);
     }
 }
+// Whether Baudot has a code for a capital letter, a figure or a sign.
+export function carriesRtty(char) {
+    return SENDABLE.has(char);
+}
 export function sendable(text) {
     let out = "";
     for (const c of text.toUpperCase().replace(/\r\n?/g, "\n")) {

@@ -187,6 +187,14 @@ export const HELP: Readonly<Record<string, Help>> = {
         "Wszystko, co warto zapamiętać, a nie należy do depeszy: „druga próba”, „słaby sygnał”, „przekazana oficerowi dyżurnemu telefonicznie”.",
     },
   },
+  "emcomm-send-to": {
+    text:
+      "The callsign of the station that is to write the message down, for example DL1ABC. Agree with it first that it is ready. " +
+      "It is said at the beginning and at the end of the transmission, and written in the log.",
+    polish: {
+      text: "Znak stacji, która ma zapisać depeszę, na przykład DL1ABC. Najpierw upewnij się, że jest gotowa do odbioru. Znak idzie na początku i na końcu nadawania, zapisuje się też w dzienniku.",
+    },
+  },
   "emcomm-read-station": {
     text: "The callsign of the station you are reading to. It is written in the log when you press the button.",
     polish: {

@@ -34,9 +34,45 @@ import {
   type Template,
 } from "./emcomm.js";
 import { installHelp } from "./emcomm-help.js";
+import { notReady, readReceived, rttyMessage, rttySeconds, toPlain } from "./emcomm-text.js";
 import { typingTarget } from "./keys.js";
+import { carriesRtty } from "./rtty.js";
 
 type Answer = Record<string, unknown>;
+
+// How a transmission of a message ended.
+export interface SendResult {
+  complete: boolean;
+  onAir: boolean; // some of it may have been sent
+  why: string; // why it was cut or did not begin
+}
+
+// A digital mode's own window, which transmits: a lease of this page, renewed
+// by it, with all the limits (D61). The view gives it a text, only on the
+// operator's click on "Transmit".
+export interface Carrier {
+  notReady(): string; // why a message cannot go now; "" when it can
+  hz(): number | null; // where it is on the air
+  send(text: string, progress: (sent: number) => void): Promise<SendResult>;
+  stop(): void;
+}
+
+// A message ready to go, as shown to the operator before "Transmit".
+interface Prepared {
+  message: Message;
+  text: string;
+  to: string;
+  hz: number | null;
+  seconds: number;
+}
+
+// What happened to a message, not written down yet: the connection that broke
+// a transmission also keeps its end from the log, until it is back.
+interface Pending {
+  id: number;
+  state: string;
+  event: Record<string, unknown>;
+}
 
 export interface EmcommDeps {
   request(type: string, fields?: Record<string, unknown>): Promise<Answer>;
@@ -52,6 +88,8 @@ export interface EmcommDeps {
   save(key: string, value: string): void;
   // The view came or went: the waterfall is hidden, so its data can slow down.
   shown(on: boolean): void;
+  power(): string; // as the header shows it
+  rtty: Carrier;
 }
 
 type Pane = "log" | "message" | "read" | "frequencies";
@@ -63,6 +101,7 @@ const LIST_LIMIT = 200;
 const HARD_LIMIT_S = 180; // AGENTS.md rule 4; the guard's own limit is read when it is lower
 const WARN_BEFORE_S = 30;
 const OWN_SPAN_HZ = 3000;
+const SPARE_S = 5; // a message ends at least this long before a limit
 
 function el<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -117,6 +156,11 @@ export class EmcommView {
   private parts: Part[] = [];
   private part = 0;
   private txSince: number | null = null;
+
+  private prepared: Prepared | null = null;
+  private sending: Prepared | null = null;
+  private readonly unwritten: Pending[] = [];
+  private writing = false;
   private limitS = HARD_LIMIT_S;
 
   constructor(private readonly deps: EmcommDeps) {
@@ -176,6 +220,11 @@ export class EmcommView {
     el("emcomm-radio-now").addEventListener("click", () => this.fromRadio());
     el("emcomm-back").addEventListener("click", () => this.step(-1));
     el("emcomm-next").addEventListener("click", () => this.step(1));
+    el("emcomm-send-rtty").addEventListener("click", () => void this.prepare());
+    el("emcomm-send-cancel").addEventListener("click", () => this.unprepare());
+    el("emcomm-transmit").addEventListener("click", () => void this.transmit());
+    el("emcomm-onair-stop").addEventListener("click", () => this.deps.rtty.stop());
+    el<HTMLInputElement>("emcomm-send-to").addEventListener("input", () => this.unprepare());
     this.readStation.addEventListener("input", () => (this.station.value = this.readStation.value));
     // While reading, the arrows turn the parts over: elsewhere they tune the
     // radio (keys.ts), which must not happen in the middle of a message.
@@ -191,7 +240,7 @@ export class EmcommView {
       true,
     );
     window.addEventListener("beforeunload", (e) => {
-      if (this.dirty) e.preventDefault();
+      if (this.dirty || this.unwritten.length > 0) e.preventDefault();
     });
     window.setInterval(() => this.tick(), 500);
     deps.onEvent((message) => {
@@ -237,6 +286,7 @@ export class EmcommView {
   }
 
   private tick(): void {
+    if (this.unwritten.length > 0) void this.writePending();
     if (!this.active) return;
     this.markNear();
     const now = new Date();
@@ -321,6 +371,38 @@ export class EmcommView {
     this.openPane("message");
   }
 
+  // Text received by a digital mode, put into the form of a message received;
+  // the operator checks it against what was received and saves it.
+  receive(raw: string, mode: string, hz: number | null): void {
+    if (!this.mayLeave()) return;
+    this.dirty = false;
+    this.show(true);
+    this.begin("received");
+    const { content, station } = readReceived(raw);
+    this.messageExercise = this.messageExercise || content.exercise === true;
+    this.put({
+      form: "full",
+      number: null,
+      precedence: "",
+      origin: "",
+      check: null,
+      place: "",
+      time: "",
+      date: "",
+      address: "",
+      signature: "",
+      ...content,
+      template: content.template ?? this.kept().template,
+      exercise: this.messageExercise,
+    });
+    this.station.value = station;
+    this.mode.value = mode;
+    this.freq.value = hz === null ? "" : String(hz / 1000);
+    this.dirty = true;
+    this.showForm();
+    this.error.textContent = "Check every field against the received text, then save.";
+  }
+
   private mayLeave(): boolean {
     return !this.dirty || window.confirm("What you typed here is not saved. Drop it?");
   }
@@ -382,10 +464,16 @@ export class EmcommView {
 
   // newly: opened by the operator, not only read again.
   private fill(message: Message, newly = true): void {
+    const another = this.message?.id !== message.id;
     this.message = message;
     this.direction = message.direction;
     this.messageExercise = message.content.exercise;
     this.correcting = this.dirty = false;
+    if (another) {
+      const last = [...(message.events ?? [])].reverse().find((e) => e.state !== "received" && e.station !== "");
+      el<HTMLInputElement>("emcomm-send-to").value = last?.station ?? "";
+    }
+    this.unprepare();
     this.put(message.content);
     if (newly) {
       this.clearEvent();
@@ -490,9 +578,12 @@ export class EmcommView {
     for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>("#emcomm [data-mark]"))) {
       const sentState = ["sent", "confirmed", "undelivered"].includes(button.dataset.mark ?? "");
       button.hidden = isNew || sentState !== ours || (draft && button.dataset.mark !== "sent");
-      button.disabled = this.dirty || this.correcting;
+      button.disabled = this.dirty || this.correcting || this.sending !== null;
       button.title = button.disabled ? "Save the message first" : "Only a note in the log: nothing is transmitted";
     }
+    el("emcomm-send").hidden = isNew;
+    el<HTMLButtonElement>("emcomm-send-rtty").disabled = this.dirty || this.correcting || this.sending !== null;
+    if (this.dirty || this.correcting) this.unprepare();
     this.showHistory();
   }
 
@@ -606,6 +697,136 @@ export class EmcommView {
     if ((await this.change("emcomm_delete", { message_id: open.id })) !== null) {
       this.close();
       void this.refresh();
+    }
+  }
+
+  // ---- Sending by RTTY (D69, D61)
+
+  private unprepare(): void {
+    this.prepared = null;
+    el("emcomm-preview").hidden = true;
+  }
+
+  // Seconds that may still be transmitted at once: the guard's limit of one
+  // transmission and what is left of its duty cycle.
+  private async room(): Promise<number | null> {
+    const answer = await this.deps.request("status");
+    const guard = answer.guard as { limits?: Record<string, unknown>; duty?: Record<string, unknown> } | null | undefined;
+    const hard = guard?.limits?.hard_limit_s;
+    const most = guard?.limits?.duty_max_tx_s;
+    const used = guard?.duty?.used_s;
+    if (typeof hard !== "number" || typeof most !== "number" || typeof used !== "number") return null;
+    return Math.min(hard, most - used);
+  }
+
+  // What would go on the air, with every reason not to send it; nothing is
+  // transmitted by this.
+  private async check(message: Message): Promise<Prepared | string> {
+    const ours = message.direction === "sent";
+    const lacking = notReady(message.content, ours);
+    if (lacking !== "") return `The message cannot go: ${lacking}.`;
+    const to = el<HTMLInputElement>("emcomm-send-to").value.trim().toUpperCase();
+    if (!/^(?=.*[0-9A-Z])[A-Z0-9/]{1,20}$/.test(to)) return "To which station? Type its callsign.";
+    const busy = this.deps.rtty.notReady();
+    if (busy !== "") return `RTTY: ${busy}.`;
+    const plain = toPlain(rttyMessage(message.content, this.deps.callsign, to), carriesRtty);
+    if (plain.unknown.length > 0) {
+      return `RTTY cannot send ${plain.unknown.map((c) => `“${c}”`).join(" ")}: ${ours ? "write it in words" : "it must go on exactly as received, so pass it on by voice"}.`;
+    }
+    const seconds = rttySeconds(plain.text);
+    const room = await this.room();
+    if (room === null) return "The limits of the transmitter cannot be read; nothing was sent.";
+    if (plain.text.length > 1000 || seconds + SPARE_S > room) {
+      return `Too long now: ${Math.ceil(seconds)} s, and ${Math.max(0, Math.floor(room - SPARE_S))} s may be transmitted. Shorten it, or wait for the duty cycle.`;
+    }
+    el("emcomm-preview-changed").textContent = plain.changed.length === 0 ? "" : `Replaced for RTTY: ${plain.changed.join(", ")}`;
+    return { message, text: plain.text, to, hz: this.deps.rtty.hz(), seconds };
+  }
+
+  private async prepare(): Promise<void> {
+    const open = this.message;
+    if (open === null || this.dirty || this.correcting || this.sending !== null) return;
+    this.unprepare();
+    this.error.textContent = "";
+    const prepared = await this.check(open);
+    if (this.message !== open) return;
+    if (typeof prepared === "string") {
+      this.error.textContent = prepared;
+      return;
+    }
+    this.prepared = prepared;
+    const share = Math.round((100 * prepared.seconds) / 300);
+    el("emcomm-preview-facts").textContent =
+      `RTTY to ${prepared.to}, mark on ${prepared.hz === null ? "?" : (prepared.hz / 1000).toFixed(3)} kHz, ${this.deps.power()}. ` +
+      `About ${Math.ceil(prepared.seconds)} s on the air (${share} % of the 300 s allowed in 10 minutes).`;
+    // Somebody else's words under the operator's callsign (D68, Third parties).
+    el("emcomm-preview-third").hidden = open.direction === "sent";
+    el("emcomm-preview-text").textContent = prepared.text.trim();
+    el("emcomm-preview").hidden = false;
+    el("emcomm-transmit").scrollIntoView({ block: "nearest" });
+  }
+
+  // The operator's click on "Transmit": the text shown, and no other.
+  private async transmit(): Promise<void> {
+    const shown = this.prepared;
+    if (shown === null || this.sending !== null || this.message?.id !== shown.message.id) return;
+    this.sending = shown; // a second click does nothing
+    const again = await this.check(shown.message);
+    if (typeof again === "string" || again.text !== shown.text || again.hz !== shown.hz) {
+      this.sending = null;
+      this.unprepare();
+      this.error.textContent = typeof again === "string" ? again : "The radio or the message changed meanwhile: look at the preview again.";
+      this.showForm();
+      return;
+    }
+    this.unprepare();
+    this.showForm();
+    const name = shown.message.content.number === null ? "the message" : `No. ${shown.message.content.number}`;
+    const bar = el("emcomm-onair");
+    const progress = (sent: number): void => {
+      el("emcomm-onair-text").textContent = `Sending ${name} to ${shown.to} by RTTY: ${Math.round((100 * sent) / shown.text.length)} %`;
+    };
+    progress(0);
+    bar.hidden = false;
+    const began = Date.now() / 1000;
+    const result = await this.deps.rtty.send(shown.text, progress);
+    bar.hidden = true;
+    this.sending = null;
+    if (result.complete || result.onAir) {
+      const took = Math.round(Date.now() / 1000 - began);
+      const passing = shown.message.direction === "received";
+      this.unwritten.push({
+        id: shown.message.id,
+        state: result.complete ? (passing ? "passed_on" : "sent") : "interrupted",
+        event: {
+          station: shown.to,
+          freq_hz: shown.hz === null ? null : Math.round(shown.hz),
+          mode: "RTTY",
+          at: began,
+          note: (result.complete ? `sent in full, ${took} s` : `cut after ${took} s: ${result.why}`).slice(0, 200),
+        },
+      });
+      await this.writePending();
+    }
+    if (!result.complete) this.error.textContent = result.onAir ? `Interrupted: ${result.why}. The message does not count as sent.` : `Nothing was sent: ${result.why}.`;
+    this.showForm();
+  }
+
+  // What was on the air goes to the log, also after the connection broke.
+  private async writePending(): Promise<void> {
+    if (this.writing || this.busy) return;
+    this.writing = true;
+    try {
+      while (this.unwritten.length > 0) {
+        const { id, state, event } = this.unwritten[0];
+        const answer = await this.deps.request("emcomm_mark", { message_id: id, state, event });
+        if (answer.ok !== true && answer.error === "disconnected") return; // again at the next tick
+        this.unwritten.shift();
+        if (answer.ok !== true) this.error.textContent = `Not written to the log: ${String(answer.message ?? answer.error)}`;
+        else if (this.message?.id === id && !this.dirty && !this.correcting) this.fill(answer.message as Message, false);
+      }
+    } finally {
+      this.writing = false;
     }
   }
 
