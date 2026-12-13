@@ -61,7 +61,7 @@ test("the JS8 message: one line, an exercise marked once before and once after",
   assert.equal(plain(C), `MSG ${body}`);
   assert.equal(plain({ ...C, exercise: true }), `MSG CWICZENIA ${body} CWICZENIA`);
   assert.equal(plain({ ...C, exercise: true, template: "international" }), `MSG EXERCISE ${body} EXERCISE`);
-  assert.equal(plain({ ...C, form: "free", text: "two\n lines" }), "MSG TWO LINES");
+  assert.equal(plain({ ...C, form: "free", address: "", signature: "", text: "two\n lines" }), "MSG TWO LINES");
   assert.deepEqual(toPlain("a=b + x@y 🙂", carriesJs8).unknown, ["🙂"]);
 });
 
@@ -76,7 +76,7 @@ test("a JS8 message is read back into the same fields, its checksum checked", ()
       for (const name of ["number", "precedence", "origin", "check", "time", "date", "exercise"]) assert.equal(content[name], c[name], name);
       for (const name of ["place", "address", "text", "signature"]) assert.equal(content[name], toPlain(c[name], carriesJs8).text, name);
     }
-    const free = readReceived(overJs8({ ...C, form: "free", exercise: true, text: "All well" }, fast).text);
+    const free = readReceived(overJs8({ ...C, form: "free", address: "", signature: "", exercise: true, text: "All well" }, fast).text);
     assert.deepEqual([free.content.form, free.content.text, free.content.exercise, free.content.template], ["free", "ALL WELL", true, "polish"]);
   }
   const spoilt = readReceived(overJs8(C).text.replace("AMBULANSE", "AMBULANCE"));
@@ -98,12 +98,33 @@ test("a message to a group: in JS8 only, and one whose stations keep it", () => 
   for (const to of ["", "@", "@ALLCALL", "@HB", "A B"]) assert.notEqual(wrongAddressee(to, true), "", to);
 });
 
+test("free text takes its address and signature along", () => {
+  const free = { ...C, form: "free", address: "Wszystkie stacje", text: "Koniec ćwiczeń", signature: "SP1ABC" };
+  const plain = (c) => toPlain(js8Message(c), carriesJs8).text;
+  assert.equal(plain(free), "MSG WSZYSTKIE STACJE = KONIEC CWICZEN = SP1ABC +");
+  assert.equal(plain({ ...free, address: "" }), "MSG KONIEC CWICZEN = SP1ABC +");
+  assert.equal(plain({ ...free, address: "", signature: "" }), "MSG KONIEC CWICZEN");
+  assert.match(toPlain(rttyMessage(free, "SP1ABC", "DL1ABC"), carriesRtty).text, /\nWSZYSTKIE STACJE\nBT\nKONIEC CWICZEN\nBT\nSP1ABC\nAR\n/);
+  for (const exercise of [false, true]) {
+    const c = { ...free, exercise };
+    for (const text of [overJs8(c).text, toPlain(rttyMessage(c, "SP1ABC", "DL1ABC"), carriesRtty).text]) {
+      const { content, station } = readReceived(text);
+      assert.deepEqual(
+        [station, content.form, content.address, content.text, content.signature, content.exercise],
+        ["SP1ABC", "free", "WSZYSTKIE STACJE", "KONIEC CWICZEN", "SP1ABC", exercise],
+      );
+    }
+  }
+  assert.notEqual(js8Clash({ ...free, text: "two + two" }), "");
+  assert.notEqual(js8Clash({ ...free, address: "To: all" }), "");
+});
+
 test("what JS8 would take for something else is refused", () => {
   assert.equal(js8Clash(C), "");
   assert.equal(js8Clash({ ...C, text: "phone +48 123, a=b" }), "");
   assert.notEqual(js8Clash({ ...C, text: "two + two" }), "");
-  assert.notEqual(js8Clash({ ...C, form: "free", text: "To:SP2XYZ come" }), "");
-  assert.equal(js8Clash({ ...C, form: "free", text: "two + two" }), "");
+  assert.notEqual(js8Clash({ ...C, form: "free", address: "", text: "To:SP2XYZ come" }), "");
+  assert.equal(js8Clash({ ...C, form: "free", address: "", signature: "", text: "two + two" }), "");
 });
 
 test("the time a JS8 message keys the transmitter", () => {

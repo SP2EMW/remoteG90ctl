@@ -551,7 +551,9 @@ and after the message. In JS8 the word goes once before and once after it
 checksum. A JS8 message is one line with "=" and "+"; the whole of it must fit
 in what is left of the duty cycle before its first frame goes. Refused as well:
 "=" or "+" standing alone in a field, and a free text beginning with "TO:",
-which JS8Call takes as mail for another station. JS8 also sends a message to a
+which JS8Call takes as mail for another station. Free text goes without a
+preamble; its address and signature go with it when they are filled in, with
+the same separators (owner's decision 2026-12-13). JS8 also sends a message to a
 group (owner's decision 2026-12-13), never to @ALLCALL, @HB and the like: the
 IARU's procedure speaks only of one receiving station that confirms, so the
 preview says that a group's message has no single addressee and that the

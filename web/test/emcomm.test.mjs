@@ -62,7 +62,7 @@ test("a message is read in the order of the procedure", () => {
   const polish = readingParts({ ...FULL, template: "polish", form: "quick", exercise: true });
   assert.deepEqual(
     polish.map((p) => p.say),
-    ["ćwiczenia, ćwiczenia, ćwiczenia", "nadaję wiadomość", "numer", "stacja nadania", "czas UTC", "adres", "tekst", "podpis", "ćwiczenia, ćwiczenia, ćwiczenia", "koniec wiadomości, odbiór"],
+    ["ćwiczenia, ćwiczenia, ćwiczenia", "nadaję wiadomość", "numer", "stacja nadania", "czas UTC", "adresat", "tekst", "podpis", "ćwiczenia, ćwiczenia, ćwiczenia", "koniec wiadomości, odbiór"],
   );
   // What was not received is left out, never guessed.
   assert.equal(readingParts({ ...FULL, number: null, place: "" }).some((p) => ["number", "place"].includes(p.say)), false);
