@@ -224,7 +224,7 @@ Szczegóły i liczby: [docs/g90-measurements.md](docs/g90-measurements.md) i
   słabe lustrzane odbicie (ok. 31–37 dB niżej).
 - Przez internet dźwięk zawsze ma jakieś opóźnienie; ile — zależy od łącza.
 - Tylko G90 i tylko Linux. Bez nadawania CW (odbiór CW działa), bez innych
-  emisji cyfrowych niż FT8/FT4, RTTY i SSTV, bez integracji
+  emisji cyfrowych niż FT8/FT4, JS8, RTTY i SSTV, bez integracji
   z WSJT-X/`rigctld` — to świadome wybory.
 - Listę kontrolną sprzętu przeszedłem na Futro S740 w testowej stacji
   zdalnej; docelowa stacja zasilana energią słoneczną jest jeszcze w budowie.
