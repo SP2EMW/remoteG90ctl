@@ -15,6 +15,18 @@ section 11:
 
 ## [Unreleased]
 
+### Safety
+
+- Rules for the planned EmComm view (decisions.md D69, D64 point 12,
+  AGENTS.md section 10): emergency messages by RTTY and JS8 go out only on
+  the operator's click, within the limits that already apply; no rule is
+  loosened for an emergency. Nothing in the program has changed yet.
+
+### Fixed
+
+- README (EN and PL): JS8 was missing from the digital modes listed under
+  what the program can't do.
+
 ## [0.12.0rc1] — 2026-12-13
 
 A release candidate with JS8, received and transmitted in its own window:

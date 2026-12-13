@@ -222,7 +222,7 @@ numbers are in [docs/g90-measurements.md](docs/g90-measurements.md) and
 - Over the internet there is always some audio delay; how much depends on
   your link.
 - G90 only, Linux only. No CW transmitting (CW can be received), no digital
-  modes other than FT8/FT4, RTTY and SSTV, no
+  modes other than FT8/FT4, JS8, RTTY and SSTV, no
   WSJT-X/`rigctld` integration — all by choice.
 - I have passed the hardware checklist on the Futro S740 at a remote test
   station; the final solar-powered station is still being built.

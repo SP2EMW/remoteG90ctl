@@ -490,6 +490,82 @@ outside. No locator or no frequency reading means refusal.
 - Accepted risk: a locator that does not match the transmitter's location
   gives the region of another place.
 
+## D69. Emergency communication: the EmComm view
+
+The page gets an EmComm view for an operator in an emergency net (owner's
+decisions 2026-12-10, 2026-12-11 and 2026-12-13): a view of the same page
+next to the radio's, not a window or a browser tab of its own, with the
+radio's bar and PTT always in sight. It is built in stages: first the message
+log, the messages, reading them by voice and the frequencies; then sending
+them by RTTY and JS8.
+
+**The message log** holds the messages received and sent, in order of time:
+UTC, direction, from and to, frequency and mode, the message and its state
+(draft, sent, confirmed, not delivered; received, passed on, delivered). It
+is **one log for the station**, so that operators can take over from each
+other; each entry records the account that made it. An entry sent or received
+is never changed silently: a correction is kept next to the first version.
+The program deletes nothing by itself. Export (text, CSV) and printing happen
+on a click. These are messages, not QSOs: they do not go to the station log
+(D30), and no ADIF is made of them.
+
+**The message form** is that of the "IARU HF International Emergency
+Operating Procedure", adopted by all three IARU regions: a preamble (number,
+precedence, station of origin, check, place of origin, filing time and date
+in UTC), address, text, signature.
+
+- The check is the number of words of the text alone, without address and
+  signature, as divided by spaces: a number, a hyphenated word, "stop" and
+  "X" count as one word each. The page counts them and warns when a message
+  received does not agree with its check.
+- Filing time and date are those of writing the message, not of sending it.
+  The station of origin is the first one that sent it over the air. A message
+  passed on keeps its preamble and text exactly.
+- Two templates are built in, chosen for each message: international
+  (English, the international spelling alphabet) and Polish (Polish phrases
+  and spelling alphabet; "stop" between sentences, "X" as a choice). Both
+  announce the signature when read by voice. The administrator may add
+  templates of local groups, each with its source.
+- The fields and the rules are taken from the procedure and from its Polish
+  versions (EmCom Polska); their texts are not copied.
+
+**Reading by voice:** the message is shown in large type, part by part, with
+the words to say, spelling and the time on the air. The view keys nothing:
+the operator uses the ordinary PTT, and marks the message as sent.
+
+**Sending by RTTY and JS8:** only on the operator's click, after a preview of
+exactly what goes out, the time on the air and the share of the duty cycle. A
+message too long for the limits is refused before it starts. RTTY (D61) has no
+"=" and "+", the procedure's separators, so "BT" and "AR" go out as words on
+lines of their own; letters a mode does not carry (Polish ones) are replaced
+by Latin ones, visibly. JS8 goes as D68 says. Sending is never repeated by
+the program.
+
+**Frequencies:** the built-in list is only the IARU's emergency centres of
+activity for the region of the account's locator (rule 17), with the source
+and its date: Region 1 3760, 7110, 14300, 18160 and 21360 kHz; Region 2 3750
+or 3985, 7060, 7240 or 7275, 14300, 18160 and 21360 kHz; Region 3 3600, 7110,
+14300, 18160 and 21360 kHz (IARU Region 1's page, updated 2026-09-19). They
+are centres: traffic may be within ±20 kHz. The IARU gives none for RTTY or
+JS8, so none is built in. The administrator keeps the station's own list,
+each entry with its mode and source. "Tune" is D64 point 12.
+
+**Permissions:** seeing the view needs the receive permission, "Tune" the
+control permission, the log and the messages the permission to write the
+station log, the station's frequencies and templates `admin`.
+
+**Why:** in an emergency the operator needs the traffic, the frequencies and
+the form of a message in one place, on one screen with PTT, and working
+without internet.
+
+**Consequences:** nothing is loosened for an emergency: the lease, 180 s, the
+duty cycle, the bands, the operator watchdog and the clock check stay as they
+are. Without internet and a synchronised clock JS8 is refused, while RTTY and
+voice still work. Messages may carry other people's data and text: they are
+seen only after logging in, everything sent is public, and for third-party
+traffic the note in D68 applies. Reading messages aloud by the program (text
+to speech) is a possible later step and needs its own decision.
+
 ## D68. JS8 transmission from the server
 
 The page transmits JS8 from its JS8 window (owner's decisions 2026-12-09):
@@ -803,6 +879,12 @@ automatic change made so far is allowed):
     a band change while it receives moves to that band's JS8 frequency; its
     Stop (also when another decoding window opens) brings back the frequency
     and mode from before.
+12. "Tune" at a frequency in the EmComm view (D69, 13.12.2026): on the
+    operator's click only, it sets the frequency and, for voice, L-D below
+    10 MHz and U-D above, because voice from the browser is sent only in
+    those modes; for another mode in the station's own list, the mode usual
+    for it, as in points 3, 4 and 11. Nothing is brought back afterwards, and
+    nothing scans the list.
 
 Seek, tuning by a click on the waterfall and the SSB dialog's "This computer"
 are the operator's own actions.

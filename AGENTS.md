@@ -34,6 +34,7 @@ private network (e.g. Tailscale), with a browser interface:
 - reading CW in the browser (a skimmer: several signals at once in the U-D/L-D passband),
 - SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36),
 - DX cluster spots (telnet) in a browser window and over the waterfall; read only,
+- an EmComm view for emergency nets: a message log, messages in the IARU form, reading them by voice, sending them by RTTY and JS8, emergency frequencies (D69; being built),
 - audio processing in the browser (filters, notch, noise reduction, compressor),
 - a station log per account (SQLite, ADIF); the operator uploads its ADIF export to LoTW with TQSL on their own computer.
 
@@ -196,6 +197,7 @@ The hardware checklist before connecting a radio is in
 - Windows, macOS or Android as the server platform.
 - Exposing the server directly to the internet — remote access goes through a VPN and HTTPS.
 - Unattended operation: there is no mode that transmits without an operator's open session.
+- An "emergency mode" that loosens any rule of section 2, scanning of emergency frequencies, and Winlink, VARA or other message networks (D69).
 
 ## 10. Roadmap
 
@@ -261,6 +263,19 @@ All rules of section 2 apply without exception, and in addition:
 - **Identification:** the operator's callsign is always on the picture.
 - **Audio to the radio only during a lease** (section 3).
 - **No automation:** a picture is sent only on the operator's click; no queue of pictures, no CQ in a loop, no automatic answer.
+
+### Requirements for the EmComm view (D69; being built)
+
+All rules of section 2 apply without exception, also in an emergency, and in addition:
+
+- **The message log has no path to transmitting.** Saving, importing, exporting or printing a message must never cause a `tx_request` or change the frequency or mode.
+- **Reading by voice keys nothing:** the operator transmits with the ordinary PTT.
+- **Sending by RTTY or JS8 only on the operator's click**, after a preview of exactly what goes out; the requirements for RTTY (D61) and JS8 (D68) transmission apply in full. A message too long for one transmission or for the duty cycle is refused before it starts. No queue, no automatic repetition, no automatic answer.
+- **"Tune" only on the operator's click** (D64 point 12); no scanning.
+- **One log for the station**, each entry with the account that made it; an entry sent or received is never changed silently and nothing is deleted automatically.
+- **Works without internet:** forms, frequencies and texts come with the program; the server still reaches only loopback.
+- **Frequencies, forms and templates with their source**; none are invented.
+- **Messages received are untrusted:** length-limited, shown as text (never HTML).
 
 ### Requirements for the DX cluster (D63)
 
