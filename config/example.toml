@@ -7,7 +7,15 @@
 # Confirm them on your own radio before switching to backend = "hardware".
 #
 # An invalid configuration is a refusal to start, never a silent fallback.
+#
+# The file is read when the services start. After a change:
+#   sudo systemctl restart remoteg90ctl-guard remoteg90ctl-server
+# For [server], [cluster], [js8], [audio] and [iq] the server alone is enough:
+#   sudo systemctl restart remoteg90ctl-server
+# A setting behind "#" is off or has the default shown: to change it, take the
+# "#" away, also from the [section] line above it.
 
+# The radio and its interface.
 [radio]
 # "simulator" (default for development and tests) or "hardware".
 # Working with the real radio requires setting "hardware" explicitly.
@@ -18,7 +26,8 @@ backend = "simulator"
 # Not used by the simulator.
 # port = "/dev/serial/by-id/usb-REPLACE_WITH_YOUR_DE-19-if00-port0"
 
-# Required for "hardware".
+# Required for "hardware". Speed of the CI-V port: 4800, 9600, 19200, 38400, 57600
+# or 115200, the same as in the radio.
 # 19200 8N1 reported by AetherSDR RFC #5972 and G90SDR; works on the owner's G90
 # (firmware 1.81, 2026-11-02).
 baudrate = 19200
@@ -35,6 +44,7 @@ baudrate = 19200
 radio_address = 0x70
 
 # CI-V address of this program (controller). 0xE0 is the usual Icom convention.
+# Must differ from radio_address.
 controller_address = 0xE0
 
 # Radio identity (decisions.md D32): the body of the radio's answer to "1D 19"
@@ -73,6 +83,7 @@ ssb_data_mode = false
 # 2 W can be calibrated (AGENTS.md section 8, item 5). Left out: no watts.
 power_meter_watts = [[0, 0], [171, 1], [241, 2]]
 
+# Transmit limits, kept by the guard (max_rf_power_w: by the server).
 [safety]
 # Transmitting on hardware additionally requires this to be true.
 # The simulator only simulates transmission and ignores this switch.
@@ -100,7 +111,9 @@ hard_limit_s = 180             # one transmission never lasts longer; then locke
 duty_window_s = 600
 duty_max_tx_s = 300
 
+# The guard: the only process that opens the radio's port.
 [guard]
+# Unix socket between the guard and the server, its only client.
 socket_path = "/run/remoteg90ctl/guard.sock"
 # The TX log (AGENTS.md rule 7) lives with the guard's state, on persistent
 # storage: some systems keep /var/log in RAM (DietPi), and install.sh refuses a
@@ -109,6 +122,7 @@ tx_log_path = "/var/lib/remoteg90ctl/tx.jsonl"
 # Persistent lockout state; under systemd this is StateDirectory=remoteg90ctl.
 state_dir = "/var/lib/remoteg90ctl"
 
+# The server: the web page, the accounts and the CLI.
 [server]
 # Unix socket used by the remoteg90ctl CLI.
 socket_path = "/run/remoteg90ctl/server.sock"
@@ -138,28 +152,52 @@ listen = ["127.0.0.1:8078"]
 
 # [js8]
 # JS8 automations (decisions.md D68, AGENTS.md section 10), each off by
-# default; the page shows them and cannot go beyond them. Heartbeats (at most
-# every 30 minutes) and heartbeat acknowledgements go out only while the HB
-# checkbox in the JS8 window is ticked and JS8 reception is on; automatic
-# replies (SNR?, GRID?, INFO?, STATUS?, HEARING?, QUERY CALL) only while its
-# AUTO checkbox is. The mailbox: keeping MSG TO: for other stations (with
-# AUTO ticked) and "MSG ID n" in heartbeat acknowledgements; a kept message
-# is handed out on the operator's Deliver, by itself only with relay "auto".
+# default; the JS8 window shows them and cannot go beyond them. None of them
+# works without an operator's open page, and all stop after 6 minutes without a
+# click or a key there. The HB and AUTO checkboxes named below are in the JS8
+# window; they count only while JS8 reception is on (Start), and are off after
+# every page load. Messages to your callsign, or to a group in the window's
+# "Mailbox groups", are kept in your mailbox without any of these keys.
+#
+# Your heartbeat to @HB, at most every 30 minutes, while HB is ticked.
 # heartbeat = false
+#
+# An acknowledgement with the SNR to stations whose heartbeat is heard, while
+# HB is ticked.
 # hb_ack = false
+#
+# Answers to SNR?, GRID?, INFO?, STATUS?, HEARING? and QUERY CALL, and the ACK
+# of a message received, while AUTO is ticked. With false AUTO cannot be ticked:
+# an answer only fills the text field and Send transmits it.
 # auto_reply = false
+#
+# Keeping messages that others leave here for a third station (MSG TO:), for 7
+# days, and telling that station about them ("MSG ID n"). Works only with AUTO
+# ticked, so auto_reply must be true as well, and with relay other than off. A
+# kept message is handed out on the operator's Deliver, by itself only with
+# relay "auto".
 # mailbox = false
-# relay = "ask"        # "ask" or "auto": the highest the administrator may
-#                      # choose in the JS8 window (off, ask, auto)
+#
+# Passing other stations' messages on: "ask" or "auto", the highest the
+# administrator may choose in the JS8 window (off, ask, auto). "ask": each waits
+# for the operator's Forward. "auto": they go by themselves while AUTO is
+# ticked; other people's text then goes out under your callsign (ITU Radio
+# Regulations No. 25.3: across a border only in emergencies and disaster relief).
+# relay = "ask"
 
+# The log of the guard and the server (journalctl -u remoteg90ctl-server).
 [logging]
+# The least important entries still written: "DEBUG" (everything), "INFO",
+# "WARNING", "ERROR" or "CRITICAL".
 level = "INFO"
 
+# The sound card of the DE-19. Remove the whole section to run without audio.
 [audio]
 # Receive audio for the browser from the DE-19's own sound card,
 # opened for capture only. The G90 sends audio to it only in U-D/L-D, see
 # radio.ssb_data_mode. "synthetic" (a 1 kHz tone) needs no card.
 source = "alsa"
+# For source = "alsa": the card by NAME, never by number (AGENTS.md rule 8).
 device = "hw:CARD=G90AUDIO,DEV=0"     # deploy/udev/92-remoteg90ctl-audio.rules
 # Capture gain set when the card is opened, with the card's own AGC switched off
 # (0 to 23 dB). +23 dB with AGC clipped the audio; +14 dB measured right.
@@ -195,14 +233,17 @@ sample_bits = 24             # 16 or 24 (WAV recordings)
 # I/Q mapping and calibration. They depend on the radio and on the wiring
 # (AGENTS.md section 8, items 2 to 2c). Measured on the owner's G90 (2026-11-02):
 # Z = L - jR, i.e. invert_q = true, as AetherSDR RFC #5972 reports.
-swap_channels = false
-invert_q = true
-dc_removal = true
-amplitude_balance = 1.0      # gain applied to Q
-phase_correction_deg = 0.0
+swap_channels = false        # true: I is on the right channel, Q on the left
+# Wrong values of these two show the spectrum mirrored around the centre.
+invert_q = true              # Q with its sign changed
+dc_removal = true            # removes the constant line in the middle
+# Against a weaker mirror image of a strong signal on the other side of the centre:
+amplitude_balance = 1.0      # gain applied to Q (0.5 to 2)
+phase_correction_deg = 0.0   # phase error between I and Q, degrees (-20 to 20)
 
-fft_size = 8192              # bins per line (power of two); 8192 at 96 kHz = 11.7 Hz
-line_rate = 20               # waterfall lines per second
+# More bins: finer lines, more work for the processor.
+fft_size = 8192              # bins per line (power of two, 256 to 16384); 8192 at 96 kHz = 11.7 Hz
+line_rate = 20               # waterfall lines per second (1 to 30)
 # Where `remoteg90ctl iq record` saves WAV files (readable by group remoteg90ctl).
 recordings_dir = "/var/lib/remoteg90ctl-server/recordings"
 
