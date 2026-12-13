@@ -476,11 +476,12 @@ body.emcomm #controls { flex: none; overflow: visible; }
 #emcomm.exercise #emcomm-exercise-label, .emcomm-exercise-mark { background: #ffb070; color: #1a1000; }
 .emcomm-exercise-mark { font-size: 0.8em; padding: 0.1em 0.5em; border-radius: 3px; }
 #emcomm-log { grid-row: 2; grid-column: 1; display: flex; flex-direction: column; min-height: 0; }
-#emcomm-message, #emcomm-read, #emcomm-stations, #emcomm-frequencies { grid-row: 2; grid-column: 2; overflow: auto; min-height: 0; border-left: 1px solid #2c3a50; padding-left: 1em; }
+#emcomm-message, #emcomm-read, #emcomm-stations, #emcomm-frequencies, #emcomm-guide { grid-row: 2; grid-column: 2; overflow: auto; min-height: 0; border-left: 1px solid #2c3a50; padding-left: 1em; }
 /* Wide: the log always, and beside it the message or the reading. */
 #emcomm-tab-log { display: none; }
 #emcomm[data-pane="read"] #emcomm-message, #emcomm[data-pane="stations"] #emcomm-message, #emcomm[data-pane="frequencies"] #emcomm-message,
 #emcomm:not([data-pane="stations"]) #emcomm-stations,
+#emcomm[data-pane="guide"] #emcomm-message, #emcomm:not([data-pane="guide"]) #emcomm-guide,
 #emcomm:not([data-pane="read"]) #emcomm-read, #emcomm:not([data-pane="frequencies"]) #emcomm-frequencies { display: none; }
 #emcomm-log-tools { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-bottom: 0.4em; }
 #emcomm-search { width: 10em; }
@@ -541,6 +542,19 @@ body.emcomm #controls { flex: none; overflow: visible; }
 #emcomm-net-silence[aria-pressed="true"] { background: #2a6a3a; color: #fff; }
 #emcomm-stations h2:not(:first-child) { margin-top: 1.2em; }
 #emcomm-duty-list { margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+/* The guide: text to read, a part opened at a time. */
+#emcomm-guide button[aria-pressed="true"] { background: #2a6a3a; color: #fff; }
+#emcomm-guide-text { max-width: 46em; line-height: 1.45; }
+#emcomm-guide details { border-top: 1px solid #2c3a50; padding: 0.3em 0; }
+#emcomm-guide summary { cursor: pointer; padding: 0.3em 0; font-size: 1.15em; font-weight: bold; color: #fff; }
+#emcomm-guide p { margin: 0.4em 0; }
+#emcomm-guide ol, #emcomm-guide ul { margin: 0.3em 0; padding-left: 1.6em; }
+#emcomm-guide li { margin: 0.25em 0; }
+#emcomm-guide table { border-collapse: collapse; margin: 0.4em 0; }
+#emcomm-guide td { padding: 0.2em 1.2em 0.2em 0; vertical-align: top; }
+#emcomm-guide td:first-child { color: #ffb070; font-weight: bold; white-space: nowrap; }
+#emcomm-guide-from { color: #8fa3bb; margin-top: 1em; }
+#emcomm-guide a { color: #7fc8ff; }
 /* Reading: to be read at arm's length, one part at a time; the box keeps its
    height, so that Next stays where it is. */
 #emcomm-tx { font-size: 1.2em; font-variant-numeric: tabular-nums; color: #8fa3bb; }
@@ -567,7 +581,7 @@ body.emcomm #controls { flex: none; overflow: visible; }
   #emcomm-now { min-height: 9em; }
   #emcomm-frequencies th, #emcomm-frequencies td { padding-right: 0.5em; }
   #emcomm-tabs button { padding: 0.5em 1em; }
-  #emcomm-log, #emcomm-message, #emcomm-read, #emcomm-stations, #emcomm-frequencies { grid-column: 1; border-left: none; padding-left: 0; }
+  #emcomm-log, #emcomm-message, #emcomm-read, #emcomm-stations, #emcomm-frequencies, #emcomm-guide { grid-column: 1; border-left: none; padding-left: 0; }
   /* A station in two or three lines instead of a row wider than the screen. */
   #emcomm-net-table, #emcomm-net-table thead, #emcomm-net-rows { display: block; }
   #emcomm-net-table thead th:not(:nth-child(5)) { display: none; }
