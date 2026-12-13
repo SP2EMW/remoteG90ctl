@@ -2,7 +2,9 @@
 """Server: CAT, lease relay, client and guard disconnects (simulator, real guard)."""
 
 import asyncio
+import logging
 import stat
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -233,6 +235,51 @@ async def test_silent_client_is_not_renewed(client: AsyncClient, system: System)
     assert system.core.guard_renewals == 0
     ended = await client.next_event("tx_ended")
     assert ended["reason"] in ("client_silent", "lease_expired")
+
+
+def _logged(caplog: pytest.LogCaptureFixture, name: str) -> list[dict[str, Any]]:
+    return [r.__dict__.get("kv_fields", {}) for r in caplog.records if r.getMessage() == name]
+
+
+async def test_renewals_are_logged_at_the_end(
+    client: AsyncClient, system: System, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Diagnostics for a lease_expired (2026-12-12): what the client's renewals did.
+    with caplog.at_level(logging.INFO):
+        lease = (await client.request("tx_request"))["lease"]
+        for _ in range(3):
+            await asyncio.sleep(RENEW_S)
+            assert (await client.request("tx_renew", lease=lease))["ok"]
+        assert (await client.request("tx_release", lease=lease))["ok"]
+    (fields,) = _logged(caplog, "tx_renewals")
+    assert fields["renewals"] == 3
+    assert RENEW_S * 0.8 <= fields["max_client_gap_s"] < TIMEOUT_S
+    assert fields["since_last_renew_s"] < TIMEOUT_S
+    assert 0 <= fields["max_guard_renew_s"] < TIMEOUT_S
+
+
+async def test_renewals_are_logged_when_the_client_goes_silent(
+    client: AsyncClient, system: System, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO):
+        assert (await client.request("tx_request"))["ok"]
+        await async_wait_for(lambda: not system.ptt_active, timeout=TIMEOUT_S + 1.0)
+        await async_wait_for(lambda: bool(_logged(caplog, "tx_renewals")))
+    (fields,) = _logged(caplog, "tx_renewals")
+    assert fields["renewals"] == 0
+    assert fields["since_last_renew_s"] >= TIMEOUT_S * 0.9
+
+
+async def test_a_blocked_event_loop_is_logged(
+    system: System, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        await asyncio.sleep(0.2)  # the watcher is waiting
+        time.sleep(0.8)  # blocks the loop the server runs in
+        await async_wait_for(lambda: bool(_logged(caplog, "loop_stall")))
+    (fields,) = _logged(caplog, "loop_stall")
+    assert fields["late_s"] > 0.5
+    assert fields["tx_active"] is False
 
 
 async def test_client_disconnect_releases_immediately(system: System) -> None:

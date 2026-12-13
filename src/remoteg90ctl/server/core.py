@@ -129,6 +129,11 @@ logger = logging.getLogger(__name__)
 Clock = Callable[[], float]
 Message = dict[str, object]
 SILENCE_CHECK_INTERVAL_S = 0.1
+# Diagnostics only (lease_expired cut a JS8 frame on 2026-12-12): the event
+# loop is checked this often and logged when it was blocked longer than
+# LOOP_STALL_S, which delays both the client's renewals and their forwarding.
+LOOP_CHECK_INTERVAL_S = 0.1
+LOOP_STALL_S = 0.5
 # While a browser is connected (with or without the waterfall), the radio's
 # frequency, mode and tuner are read this often so the page follows the VFO
 # (the G90 sends no transceive frames).
@@ -238,6 +243,11 @@ class _Transmission:
     session: Session
     last_client_renew: float
     limits: dict[str, Any] = field(default_factory=dict)
+    # Diagnostics only: renewals from the client, the longest pause between
+    # them and the slowest forwarding to the guard (logged at the end).
+    renewals: int = 0
+    max_client_gap_s: float = 0.0
+    max_guard_renew_s: float = 0.0
 
 
 def mode_name(mode: Mode) -> str:
@@ -401,6 +411,8 @@ class ServerCore:
     @_tx.setter
     def _tx(self, tx: "_Transmission | None") -> None:
         old, self._tx_state = self._tx_state, tx
+        if old is not None and old is not tx:
+            self._log_renewals(old)
         if (old is None) != (tx is None):
             if tx is None:
                 # What the meter shows next is the tail of this lease (LEASE_TAIL_S).
@@ -459,6 +471,7 @@ class ServerCore:
         async with asyncio.TaskGroup() as group:
             group.create_task(self.guard.run())
             group.create_task(self._watch_silent_clients())
+            group.create_task(self._watch_loop())
             group.create_task(self._watch_power())
             if self._config.radio.mute_speaker:
                 group.create_task(self._watch_speaker())
@@ -1222,8 +1235,12 @@ class ServerCore:
         tx = self._owned(session, request)
         if tx is None:
             return error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
-        tx.last_client_renew = self._clock()
+        now = self._clock()
+        tx.max_client_gap_s = max(tx.max_client_gap_s, now - tx.last_client_renew)
+        tx.renewals += 1
+        tx.last_client_renew = now
         response = await self._forward_client_renewal(tx, request)
+        tx.max_guard_renew_s = max(tx.max_guard_renew_s, self._clock() - now)
         if not response.get("ok"):
             if self._tx is tx:
                 self._tx = None
@@ -1233,6 +1250,20 @@ class ServerCore:
             # The voice path's state, shown next to PTT (2026-11-21).
             return ok(request.id, remaining_s=response.get("remaining_s"), audio=audio.stats())
         return ok(request.id, remaining_s=response.get("remaining_s"))
+
+    def _log_renewals(self, tx: _Transmission) -> None:
+        """Diagnostics: how the client's renewals went, logged at every end of a lease."""
+        now = self._clock()
+        logger.info(
+            "tx_renewals",
+            extra=kv(
+                source=tx.session.context.source,
+                renewals=tx.renewals,
+                max_client_gap_s=round(max(tx.max_client_gap_s, now - tx.last_client_renew), 3),
+                since_last_renew_s=round(now - tx.last_client_renew, 3),
+                max_guard_renew_s=round(tx.max_guard_renew_s, 3),
+            ),
+        )
 
     async def _forward_client_renewal(self, tx: _Transmission, client_request: Request) -> Message:
         """The only place that renews the guard lease; ``client_request`` is the cause."""
@@ -1780,6 +1811,18 @@ class ServerCore:
         if notify_reason is not None and not tx.session.closed:
             tx.session.send(event("tx_ended", lease=tx.token, reason=notify_reason))
         logger.info("tx_released", extra=kv(source=tx.session.context.source, reason=notify_reason))
+
+    async def _watch_loop(self) -> None:
+        """Diagnostics only: log when the event loop was blocked (loop_stall)."""
+        loop = asyncio.get_running_loop()
+        while True:
+            before = loop.time()
+            await asyncio.sleep(LOOP_CHECK_INTERVAL_S)
+            late = loop.time() - before - LOOP_CHECK_INTERVAL_S
+            if late > LOOP_STALL_S:
+                logger.warning(
+                    "loop_stall", extra=kv(late_s=round(late, 3), tx_active=self._tx is not None)
+                )
 
     async def _watch_silent_clients(self) -> None:
         timeout = self._config.safety.lease_timeout_s
