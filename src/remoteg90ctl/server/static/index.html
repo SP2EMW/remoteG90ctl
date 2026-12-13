@@ -32,6 +32,7 @@
     <span id="agc-badge" class="badge" data-state="unknown" title="AGC: state unknown">AGC</span>
     <span id="nb-badge" class="badge" data-state="unknown" title="Noise blanker: state unknown">NB</span>
     <span id="split-badge" class="badge" data-state="unknown" title="Split: state unknown">SPLIT</span>
+    <span id="view-switch" role="group" aria-label="View"><button id="view-radio" type="button" aria-pressed="true" title="The waterfall and the radio's settings">Radio</button><button id="view-emcomm" type="button" aria-pressed="false" title="Emergency communication: the station's message log, messages in the IARU form, reading them by voice (decisions.md D69)">EmComm</button></span>
     <button id="account-open" type="button" hidden title="Your station: change the password, add accounts, log out"></button>
     <button id="pause" type="button" title="Pause: stops listening and the waterfall, so no audio or spectrum crosses the link; press again to go on. Not during FT8/FT4 reception">pause</button>
     <button id="resources-open" type="button" title="CPU and memory of the radio processes">resources</button>
@@ -630,6 +631,121 @@
     </fieldset>
     <!-- Room for further CI-V controls. -->
   </section>
+  <!-- The EmComm view (decisions.md D69): shown by the switch in the header in
+       place of the waterfall and the blocks; PTT stays above it. -->
+  <section id="emcomm" data-pane="log" hidden>
+    <div id="emcomm-head">
+      <span id="emcomm-utc" title="UTC, by this device's clock"></span>
+      <span id="emcomm-local"></span>
+      <label id="emcomm-exercise-label" title="Marks every new message as an exercise: on the screen, in the words to read, in the export and in print"><input type="checkbox" id="emcomm-exercise"> EXERCISE</label>
+      <span id="emcomm-tabs" role="group" aria-label="Part of the view">
+        <button id="emcomm-tab-log" type="button">Log</button>
+        <button id="emcomm-tab-message" type="button">Message</button>
+        <button id="emcomm-tab-read" type="button">Read</button>
+      </span>
+      <span id="emcomm-public">Everything sent by radio can be heard by anyone.</span>
+    </div>
+    <div id="emcomm-log">
+      <div id="emcomm-log-tools">
+        <button id="emcomm-new" type="button" title="Write a message to send">New message</button>
+        <button id="emcomm-received" type="button" title="Write down a message you received">Received</button>
+        <input id="emcomm-search" type="search" placeholder="search" aria-label="Search the message log" maxlength="60">
+        <span id="emcomm-total" role="status"></span>
+        <span id="emcomm-export">
+          <a href="/api/emcomm.txt" download>TXT</a>
+          <a href="/api/emcomm.csv" download>CSV</a>
+          <button id="emcomm-print-log" type="button" title="Print the whole log">Print</button>
+        </span>
+      </div>
+      <div id="emcomm-table-wrap">
+        <table id="emcomm-table">
+          <thead><tr><th>UTC</th><th title="→ to send, ← received"></th><th>No.</th><th title="Precedence: E emergency, P priority, R routine">Pr.</th><th>Station</th><th>Text</th><th>State</th></tr></thead>
+          <tbody id="emcomm-rows"></tbody>
+        </table>
+      </div>
+    </div>
+    <div id="emcomm-message">
+      <p id="emcomm-empty">Open a message from the log, or begin one with “New message” or “Received”.</p>
+      <div id="emcomm-open" hidden>
+        <h2><span id="emcomm-heading"></span> <span id="emcomm-message-exercise" class="emcomm-exercise-mark" hidden>EXERCISE</span></h2>
+        <form id="emcomm-form" autocomplete="off">
+          <div class="emcomm-line">
+            <label title="Full: the whole preamble of the IARU procedure. Quick: number, station and time, for VHF FM nets. Free: text only">form
+              <select id="emcomm-kind"><option value="full">full preamble</option><option value="quick">quick preamble</option><option value="free">free text</option></select></label>
+            <label title="The words and the spelling alphabet for reading it by voice">template
+              <select id="emcomm-template"><option value="international">international</option><option value="polish">Polish</option></select></label>
+          </div>
+          <div class="emcomm-line" data-forms="full quick">
+            <label title="Serial number; left empty in a message of yours, the next one is given">number <input id="emcomm-number" inputmode="numeric" maxlength="5" size="5"></label>
+            <label data-forms="full">precedence
+              <select id="emcomm-precedence"><option value=""></option><option value="E">E emergency</option><option value="P">P priority</option><option value="R">R routine</option></select></label>
+            <label title="The station that first sent the message over the air">station of origin <input id="emcomm-origin" maxlength="20" size="9" autocapitalize="characters"></label>
+            <label data-forms="full" title="The number of words of the text, without address and signature">check <input id="emcomm-check" inputmode="numeric" maxlength="3" size="4"></label>
+          </div>
+          <div class="emcomm-line" data-forms="full quick">
+            <label data-forms="full" title="Where the sender of the message is">place of origin <input id="emcomm-place" maxlength="60" size="16"></label>
+            <label title="When the message was written (not sent), HHMM in UTC">filing time <input id="emcomm-time" inputmode="numeric" maxlength="5" size="5" placeholder="HHMM"></label>
+            <label data-forms="full" title="When the message was written, in UTC">date <input id="emcomm-date" maxlength="10" size="10" placeholder="YYYY-MM-DD"></label>
+          </div>
+          <label class="emcomm-wide">address <textarea id="emcomm-address" rows="2" maxlength="200"></textarea></label>
+          <label class="emcomm-wide">text <textarea id="emcomm-text" rows="5" maxlength="1000" title="Telegram style; “stop” (or X in Polish messages) between sentences"></textarea></label>
+          <div id="emcomm-count" role="status"></div>
+          <label class="emcomm-wide">signature <textarea id="emcomm-signature" rows="2" maxlength="200"></textarea></label>
+        </form>
+        <div id="emcomm-event">
+          <div id="emcomm-event-title"></div>
+          <div class="emcomm-line">
+            <label title="The other station">station <input id="emcomm-station" maxlength="20" size="9" autocapitalize="characters"></label>
+            <label>kHz <input id="emcomm-freq" inputmode="decimal" maxlength="12" size="9"></label>
+            <label>mode <input id="emcomm-mode" maxlength="12" size="6"></label>
+            <button id="emcomm-radio-now" type="button" title="Frequency and mode as the radio has them now">from radio</button>
+            <label title="UTC; empty: now">time <input id="emcomm-at" maxlength="16" size="16" placeholder="now"></label>
+            <label>note <input id="emcomm-note" maxlength="200" size="16"></label>
+          </div>
+          <div class="emcomm-line">
+            <button type="button" data-mark="sent">Mark as sent</button>
+            <button type="button" data-mark="confirmed">Confirmed</button>
+            <button type="button" data-mark="undelivered">Not delivered</button>
+            <button type="button" data-mark="passed_on">Passed on</button>
+            <button type="button" data-mark="delivered">Delivered</button>
+          </div>
+        </div>
+        <div id="emcomm-error" role="alert"></div>
+        <div class="emcomm-line">
+          <button id="emcomm-save" type="submit" form="emcomm-form"></button>
+          <button id="emcomm-discard" type="button">Cancel</button>
+          <button id="emcomm-correct" type="button" title="The first version stays in the log">Correct</button>
+          <button id="emcomm-print" type="button">Print</button>
+          <button id="emcomm-delete" type="button" title="Only a draft can be deleted">Delete draft</button>
+        </div>
+        <h3 id="emcomm-history-title">History</h3>
+        <ul id="emcomm-history"></ul>
+      </div>
+    </div>
+    <div id="emcomm-read">
+      <p id="emcomm-read-empty"></p>
+      <div id="emcomm-reading">
+        <div id="emcomm-tx" role="status" title="Hold PTT to transmit; nothing is sent by this view"></div>
+        <div id="emcomm-now" aria-live="polite">
+          <div id="emcomm-say"></div>
+          <div id="emcomm-words"></div>
+          <div id="emcomm-spelled"></div>
+        </div>
+        <div id="emcomm-steps">
+          <button id="emcomm-back" type="button" title="Also the ← key">Back</button>
+          <span id="emcomm-step"></span>
+          <button id="emcomm-next" type="button" title="Also the → key">Next</button>
+        </div>
+        <ol id="emcomm-parts"></ol>
+        <div class="emcomm-line">
+          <label>to station <input id="emcomm-read-station" maxlength="20" size="9" autocapitalize="characters"></label>
+          <button type="button" data-mark="sent">Mark as sent</button>
+          <button type="button" data-mark="passed_on">Passed on</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <pre id="print-area"></pre>
   <script type="module" src="/static/app.js"></script>
 </body>
 </html>

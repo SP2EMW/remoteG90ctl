@@ -105,6 +105,12 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   heartbeats and their acknowledgements (HB checkbox, below 1000 Hz) and
   automatic replies to queries for your station or its groups (AUTO
   checkbox); both checkboxes are cleared by Stop and on every page load.
+- **EmComm** (emergency nets; being built): a view with the station's log of
+  messages received and sent, messages in the IARU form (international and
+  Polish templates) with the words counted, and a message shown in large type,
+  part by part with spelling, to read it by voice with the ordinary PTT.
+  Works without internet. Emergency frequencies and sending by RTTY and JS8
+  are still to come.
 - **RTTY** (45.45 baud, 170 Hz): reception in the browser, with a right click on
   the waterfall setting the tones (a left click tunes); transmitting what you type and macros for
   ordinary contacts and contests, keyed by the server within the page's lease.

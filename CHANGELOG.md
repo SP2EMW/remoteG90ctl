@@ -24,8 +24,18 @@ section 11:
 
 ### Added
 
-- Server: the EmComm **message log** (decisions.md D69), the first step of the
-  EmComm view; the page does not show it yet. One log for the station, with
+- **EmComm view** (decisions.md D69), for emergency nets: the "Radio / EmComm"
+  switch in the header puts it in place of the waterfall and the setting
+  blocks; the radio's bar and PTT stay. A large UTC clock; the station's
+  message log with search, print and export; messages in the form of the IARU
+  emergency procedure (full or quick preamble, or free text), written, or
+  written down as received, with the words counted against the check; an
+  EXERCISE switch that marks every new message. "Read" shows a message in
+  large type, part by part, in English or Polish, with callsigns and numbers
+  spelled (a click spells any word) and the time on the air; the operator
+  transmits with the ordinary PTT. Emergency frequencies and sending by RTTY
+  and JS8 come later.
+- Server: the EmComm **message log** (decisions.md D69). One log for the station, with
   the messages received and sent in the form of the IARU emergency procedure:
   numbers, the check counted, what happened to each message and which account
   wrote it. Corrections keep the first version, and only drafts can be

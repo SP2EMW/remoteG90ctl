@@ -459,3 +459,87 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #resources.floating, #errors.floating, #about.floating { overflow: auto; }
 /* The volume keeps its width in the Receive audio block (its other sliders are narrower). */
 #controls #rx-dsp input#audio-volume[type=range]:not(#rx-eq input) { width: 8em; }
+/* The EmComm view (decisions.md D69). The waterfall keeps its size and is only
+   invisible (a resized canvas loses its picture); the warnings stay in sight. */
+#view-switch { display: inline-flex; }
+#view-switch button[aria-pressed="true"], #emcomm-tabs button[aria-pressed="true"] { background: #2a6a3a; color: #fff; }
+body.emcomm #display { cursor: default; }
+body.emcomm #display > :not(#alerts) { position: absolute; left: 0; right: 0; visibility: hidden; pointer-events: none; }
+body.emcomm #alerts { position: static; min-height: 0.6em; }
+body.emcomm #resize-handle, body.emcomm #controls > fieldset, body.emcomm .col-handle { display: none; }
+body.emcomm #controls { flex: none; overflow: visible; }
+#emcomm { flex: 1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(22em, 1fr) minmax(28em, 1.2fr); gap: 0.6em 1em; padding: 0.4em 0.8em 0.8em; background: #0b1018; border-top: 1px solid #2c3a50; }
+#emcomm-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 1.2em; }
+#emcomm-utc { font-size: 2em; color: #fff; font-variant-numeric: tabular-nums; }
+#emcomm-local, #emcomm-public, #emcomm-total { color: #8fa3bb; font-variant-numeric: tabular-nums; }
+#emcomm-exercise-label { display: flex; align-items: center; gap: 0.3em; font-weight: bold; padding: 0.2em 0.6em; border: 1px solid #2c3a50; border-radius: 4px; }
+#emcomm.exercise #emcomm-exercise-label, .emcomm-exercise-mark { background: #ffb070; color: #1a1000; }
+.emcomm-exercise-mark { font-size: 0.8em; padding: 0.1em 0.5em; border-radius: 3px; }
+#emcomm-log { grid-row: 2; grid-column: 1; display: flex; flex-direction: column; min-height: 0; }
+#emcomm-message, #emcomm-read { grid-row: 2; grid-column: 2; overflow: auto; min-height: 0; border-left: 1px solid #2c3a50; padding-left: 1em; }
+/* Wide: the log always, and beside it the message or the reading. */
+#emcomm-tab-log { display: none; }
+#emcomm[data-pane="read"] #emcomm-message, #emcomm:not([data-pane="read"]) #emcomm-read { display: none; }
+#emcomm-log-tools { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-bottom: 0.4em; }
+#emcomm-search { width: 10em; }
+#emcomm-export { margin-left: auto; display: inline-flex; gap: 0.7em; align-items: center; }
+#emcomm-export a { color: #7fc8ff; }
+#emcomm-table-wrap { flex: 1; overflow: auto; min-height: 4em; }
+#emcomm-table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+#emcomm-table th { position: sticky; top: 0; background: #0b1018; text-align: left; color: #8fa3bb; font-weight: normal; }
+#emcomm-table th, #emcomm-table td { padding: 0.25em 0.6em 0.25em 0; white-space: nowrap; }
+#emcomm-table td.emcomm-words { max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; }
+#emcomm-table tbody tr { cursor: pointer; }
+#emcomm-table tbody tr:hover { background: #1b2636; }
+#emcomm-table tbody tr.open { background: #24324a; }
+#emcomm-table tr.exercise td.emcomm-words { color: #ffb070; }
+#emcomm-table td.precedence-E { color: #ff6060; font-weight: bold; }
+#emcomm-table td.precedence-P { color: #ffb070; font-weight: bold; }
+#emcomm-message h2, #emcomm-message h3 { font-size: 1.1em; margin: 0 0 0.5em; color: #fff; }
+#emcomm-message h3 { margin-top: 0.8em; color: #8fa3bb; }
+.emcomm-line { display: flex; flex-wrap: wrap; gap: 0.5em 1em; align-items: center; margin-bottom: 0.5em; }
+.emcomm-line label { display: inline-flex; align-items: center; gap: 0.3em; color: #8fa3bb; }
+.emcomm-wide { display: block; color: #8fa3bb; margin-bottom: 0.4em; }
+.emcomm-wide textarea { display: block; box-sizing: border-box; width: 100%; font: 15px ui-monospace, monospace; resize: vertical; }
+#emcomm input:disabled, #emcomm select:disabled, #emcomm textarea:disabled { color: #fff; background: #141d2b; border: 1px solid #2c3a50; opacity: 1; }
+#emcomm-count { color: #8fa3bb; margin: -0.2em 0 0.5em; }
+#emcomm-count.warn { color: #ffb070; font-weight: bold; }
+#emcomm-event { border: 1px solid #2c3a50; border-radius: 4px; padding: 0.4em 0.6em 0; margin: 0.6em 0; }
+#emcomm-event-title { color: #8fa3bb; margin-bottom: 0.4em; }
+#emcomm-error { color: #ffb070; min-height: 1.3em; }
+#emcomm-history { margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+/* Reading: to be read at arm's length, one part at a time; the box keeps its
+   height, so that Next stays where it is. */
+#emcomm-tx { font-size: 1.2em; font-variant-numeric: tabular-nums; color: #8fa3bb; }
+#emcomm-tx.on { color: #fff; }
+#emcomm-tx.warn { color: #fff; background: #c01010; padding: 0 0.4em; }
+#emcomm-now { min-height: 13em; margin: 0.5em 0; padding: 0.6em 0.8em; background: #141d2b; border-radius: 4px; overflow-wrap: anywhere; }
+#emcomm-say { font-size: 1.5em; color: #ffb070; min-height: 1.3em; }
+#emcomm-words { margin-left: -0.33em; }
+#emcomm-words button { font: bold 2.2em sans-serif; line-height: 1.25; color: #fff; background: none; border: none; padding: 0 0.15em; cursor: pointer; }
+#emcomm-words button:hover { background: #24324a; }
+#emcomm-spelled { font-size: 1.4em; color: #7fc8ff; min-height: 1.3em; margin-top: 0.3em; }
+#emcomm-steps { display: flex; align-items: center; justify-content: space-between; gap: 1em; }
+#emcomm-steps button { font-size: 1.3em; padding: 0.4em 1.5em; }
+#emcomm-parts { position: relative; padding-left: 2em; max-height: 14em; overflow: auto; }
+#emcomm-parts li { cursor: pointer; padding: 0.1em 0.3em; }
+#emcomm-parts li.done { color: #6b7a90; }
+#emcomm-parts li.now { background: #24324a; color: #fff; }
+@media (max-width: 900px) {
+  #emcomm { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  #emcomm-tab-log { display: inline-block; }
+  /* Room for the message: only PTT of the buttons above; the others are in the Radio view. */
+  body.emcomm #main-row > button, body.emcomm #audio-info, #emcomm-public { display: none; }
+  body.emcomm #main-row > #ptt-group { margin-left: 0; }
+  #emcomm-now { min-height: 9em; }
+  #emcomm-tabs button { padding: 0.5em 1em; }
+  #emcomm-log, #emcomm-message, #emcomm-read { grid-column: 1; border-left: none; padding-left: 0; }
+  #emcomm:not([data-pane="log"]) #emcomm-log, #emcomm:not([data-pane="message"]) #emcomm-message { display: none; }
+}
+/* Printing a message or the log: black on white, nothing else of the page. */
+#print-area { display: none; }
+@media print {
+  html, body { height: auto; overflow: visible; background: #fff; }
+  body.printing > :not(#print-area) { display: none !important; }
+  body.printing #print-area { display: block; color: #000; font: 12pt ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+}
