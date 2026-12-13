@@ -684,7 +684,13 @@ class ServerCore:
                 if request.type == "emcomm_update":
                     result = log.update(account, message_id, fields.get("content"))
                 elif request.type == "emcomm_mark":
-                    result = log.mark(account, message_id, fields.get("state"), fields.get("event"))
+                    result = log.mark(
+                        account,
+                        message_id,
+                        fields.get("state"),
+                        fields.get("event"),
+                        fields.get("content"),
+                    )
                 else:
                     log.delete(message_id)
                     result = None

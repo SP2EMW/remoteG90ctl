@@ -338,9 +338,9 @@ no control characters; only `address`, `text` and `signature` may have new lines
 |---|---|---|
 | `emcomm_list` | `search` (a part of any field or of a station's call), `limit` (≤ 500) | `messages` (newest first), `total` |
 | `emcomm_get` | `message_id` | `message` |
-| `emcomm_add` | `direction`, `content`, `event` (for `received`: `station` it came from, optional `at`, `freq_hz`, `mode`, `note`) | `message`. A message of ours (`sent`) begins as a `draft`: without a number it gets the next one, and its check is counted |
+| `emcomm_add` | `direction`, `content`, `event` (for `received`: `station` it came from, optional `at` or `ago_s` (seconds since it happened: by the server's clock, whatever the page's says), `freq_hz`, `mode`, `note`) | `message`. A message of ours (`sent`) begins as a `draft`: without a number it gets the next one, and its check is counted |
 | `emcomm_update` | `message_id`, `content` (whole) | `message`. A draft is changed in place; otherwise the correction is a new version and the earlier ones stay |
-| `emcomm_mark` | `message_id`, `state` (ours: `sent`, `interrupted` — a transmission of it was cut —, `confirmed`, `undelivered`; received: `passed_on`, `interrupted`, `delivered`), `event` (as above, all optional) | `message`. A draft is first `sent` or `interrupted`, and only when complete (`invalid_value` names what is missing) |
+| `emcomm_mark` | `message_id`, `state` (ours: `sent`, `interrupted` — a transmission of it was cut —, `confirmed`, `undelivered`; received: `passed_on`, `interrupted`, `delivered`), `event` (as above, all optional), optional `content`: what was sent, when the page sent it | `message`. A draft changed since then keeps `content` as its first version and the change as a later one. The same entry again within 10 s of the time it names is kept once. A draft is first `sent` or `interrupted`, and only when complete (`invalid_value` names what is missing) |
 | `emcomm_delete` | `message_id` | —; only a draft (`invalid_value` otherwise) |
 
 `unknown_message`: no such message; `emcomm_full`: 10000 messages in the log, or
@@ -353,7 +353,7 @@ net (in the CSV with `net` as the direction and the kind of entry as the state).
 A request is one line of at most 4096 bytes, counted in UTF-8.
 
 **Stations in the net** and the duty (the same permission and database). Each
-request answers like `emcomm_stations`: `stations` (`call`, `place`, `power`,
+request answers like `emcomm_stations`: `now` (the server's clock, UTC seconds), `stations` (`call`, `place`, `power`,
 `note`, `account`, `checked_in`, `last_contact`, `mode` of the last contact,
 `checked_out` or `null`; those checked out are listed for a day) and `duty` (the
 latest 20 hand-overs, newest first: `at`, `operator`, `account`, `note`,
@@ -362,7 +362,7 @@ latest 20 hand-overs, newest first: `at`, `operator`, `account`, `note`,
 | Request | Fields |
 |---|---|
 | `emcomm_stations` | — |
-| `emcomm_station_in` | `call`, optional `place` (≤ 60 characters), `power` (≤ 40), `note` (≤ 200), `at`, `freq_hz`, `mode`, `exercise`. A station already in the net: its details change to those given; with the same details it counts as heard |
+| `emcomm_station_in` | `call`, optional `place` (≤ 60 characters), `power` (≤ 40), `note` (≤ 200), `at` or `ago_s`, `freq_hz`, `mode`, `exercise`. A station already in the net: its details change to those given; with the same details it counts as heard |
 | `emcomm_station_heard`, `emcomm_station_out` | `call`, optional `freq_hz`, `mode`, `exercise`; `unknown_station` when it is not checked in |
 | `emcomm_hand_over` | `operator` (≤ 40, who takes over), optional `note` (≤ 200), `exercise` |
 

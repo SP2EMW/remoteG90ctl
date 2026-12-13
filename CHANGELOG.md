@@ -98,6 +98,12 @@ section 11:
 - Backup and restore: `restore.sh` also brings back the JS8 mailbox, the JS8
   relay choice and the DX cluster's settings, which it left out, and
   `backup.sh` copies the JS8 mailbox consistently while the server runs.
+- EmComm log, after a review: a message can no longer be changed or deleted
+  while it is being sent, and the log keeps the text that went out; a page
+  closed or reloaded in the middle leaves an "interrupted" entry; "Mark as
+  sent" takes the radio's frequency and mode at the click, not those from when
+  the message was opened; the times of entries are the server's, so a wrong
+  clock of the phone does not matter.
 - EmComm messages of the type "free text": the address and the signature, when
   filled in, now go out by RTTY and JS8 too; only the text went before, while
   "Read" showed all three. "To EmComm" puts them back into their fields.

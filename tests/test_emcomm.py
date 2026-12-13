@@ -256,7 +256,7 @@ def test_the_log_cannot_fill_the_disk(log: EmcommLog, monkeypatch: pytest.Monkey
     for attempt in (
         lambda: log.add(ME, "received", {"text": "y"}, HEARD),
         lambda: [log.update(ME, got["id"], {"text": str(i)}) for i in range(3)],
-        lambda: [log.mark(ME, got["id"], "delivered") for _ in range(3)],
+        lambda: [log.mark(ME, got["id"], "delivered", {"note": str(i)}) for i in range(3)],
     ):
         with pytest.raises(EmcommError) as full:
             attempt()
@@ -330,6 +330,57 @@ def test_the_log_has_no_path_to_transmitting() -> None:
         [sys.executable, "-c", code], check=True, capture_output=True, text=True
     ).stdout
     assert loaded.strip() == "['remoteg90ctl', 'remoteg90ctl.server', 'remoteg90ctl.server.emcomm']"
+
+
+def test_the_log_keeps_what_was_sent(log: EmcommLog, clock: Clock) -> None:
+    draft = log.add(ME, "sent", {**FULL, "text": "old text"})
+    gone_out = draft["content"]
+    clock.now += 30
+    log.update("SP2XYZ", draft["id"], {**gone_out, "text": "new text never sent"})
+    clock.now += 30
+    log.mark(ME, draft["id"], "sent", {"station": "DL1ABC", "ago_s": 50}, gone_out)
+    kept = log.get(draft["id"])
+    assert [(v["n"], v["account"], v["content"]["text"]) for v in kept["history"]] == [
+        (1, ME, "old text"),
+        (2, "SP2XYZ", "new text never sent"),  # a correction made later
+    ]
+    assert kept["events"][0]["at"] == clock.now - 50
+    # Unchanged: one version. A change that is not complete is no correction.
+    same = log.add(ME, "sent", FULL)
+    assert log.mark(ME, same["id"], "sent", None, same["content"])["versions"] == 1
+    half = log.add(ME, "sent", FULL)
+    log.update(ME, half["id"], {**half["content"], "text": ""})
+    marked = log.mark(ME, half["id"], "interrupted", None, half["content"])
+    assert (marked["versions"], marked["content"]["text"]) == (1, IARU)
+    # A message already sent keeps its versions as they are.
+    assert log.mark(ME, half["id"], "sent", None, gone_out)["content"]["text"] == IARU
+    with pytest.raises(EmcommError):
+        log.mark(ME, half["id"], "sent", None, {"text": 5})
+
+
+def test_an_entry_sent_again_is_kept_once(log: EmcommLog, clock: Clock) -> None:
+    draft = log.add(ME, "sent", FULL)["id"]
+    cut = {**HEARD, "note": "cut after 4 s"}
+    log.mark(ME, draft, "interrupted", {**cut, "ago_s": 1})
+    clock.now += 60  # the page was loaded again and did not know
+    assert len(log.mark(ME, draft, "interrupted", {**cut, "ago_s": 62})["events"]) == 1
+    assert len(log.mark(ME, draft, "interrupted", {**cut, "ago_s": 5})["events"]) == 2  # another
+    assert len(log.mark(ME, draft, "sent", {**cut, "ago_s": 5})["events"]) == 3
+
+
+def test_when_it_happened_by_the_servers_clock(log: EmcommLog, clock: Clock) -> None:
+    draft = log.add(ME, "sent", FULL)["id"]
+    log.mark(ME, draft, "sent", {"ago_s": 12.5})
+    assert log.get(draft)["events"][0]["at"] == clock.now - 12.5
+    log.station_in(ME, {"call": "SP1ABC", "ago_s": 60})
+    assert log.stations()["stations"][0]["checked_in"] == clock.now - 60
+    assert log.stations()["now"] == clock.now
+    wrong: object
+    for wrong in (-1, "5", True, float("nan"), 31 * 86400):
+        with pytest.raises(EmcommError, match="ago_s"):
+            log.mark(ME, draft, "sent", {"ago_s": wrong})
+    with pytest.raises(EmcommError, match="ago_s"):
+        log.mark(ME, draft, "sent", {"ago_s": 5, "at": clock.now})
 
 
 def test_stations_check_in_are_heard_and_check_out(log: EmcommLog, clock: Clock) -> None:
@@ -443,7 +494,8 @@ def test_stations_that_are_refused(log: EmcommLog, fields: dict[str, Any]) -> No
     with pytest.raises(EmcommError) as refused:
         log.station_in(ME, fields)
     assert refused.value.code == "invalid_value"
-    assert log.stations() == {"stations": [], "duty": []}  # all of a change or nothing
+    listed = log.stations()
+    assert (listed["stations"], listed["duty"]) == ([], [])  # all of a change or nothing
     with pytest.raises(EmcommError):
         log.hand_over(ME, {"note": "nobody named"})
 

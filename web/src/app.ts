@@ -4810,7 +4810,8 @@ class Js8Window {
 
   // For the station list of the EmComm view: the operator checks them in there.
   get heardStations(): HeardStation[] {
-    return [...this.heard.values()].map((h) => ({ call: h.call, grid: h.grid, snr: h.lastSnr, at: h.at }));
+    const now = this.serverNow() ?? Date.now();
+    return [...this.heard.values()].map((h) => ({ call: h.call, grid: h.grid, snr: h.lastSnr, at: h.at, ago: Math.max(0, (now - h.at) / 1000) }));
   }
 
   private clockSynchronized = false; // as the server last said; it checks again itself
