@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { notReady, preamble, readReceived, rttyMessage, rttySeconds, toPlain } from "../../src/remoteg90ctl/server/static/emcomm-text.js";
+import { carriesJs8, js8Clash, js8Message, js8Seconds, notReady, preamble, readReceived, rttyMessage, rttySeconds, toPlain } from "../../src/remoteg90ctl/server/static/emcomm-text.js";
 import { countWords } from "../../src/remoteg90ctl/server/static/emcomm.js";
 import { carriesRtty, sendable } from "../../src/remoteg90ctl/server/static/rtty.js";
 
@@ -40,6 +41,61 @@ test("an exercise says so before and after the message", () => {
     assert.equal(lines[1], `${word} ${word} ${word}`);
     assert.equal(lines.at(-2), `${word} ${word} ${word}`);
   }
+});
+
+// ---- JS8, through the real packer and back
+const STATIC = "../../src/remoteg90ctl/server/static/";
+const { buildFrames, JscEncoder } = await import(`${STATIC}js8-pack.js`);
+const { Jsc, unpackFrame } = await import(`${STATIC}js8-message.js`);
+const words = JSON.parse(readFileSync(new URL(`${STATIC}js8-words.json`, import.meta.url), "utf8"));
+const encoder = new JscEncoder(words);
+const reader = new Jsc(words);
+function overJs8(c, fast = false) {
+  const frames = buildFrames({ mycall: "SP1ABC", mygrid: "JO82", to: "DL1ABC", text: toPlain(js8Message(c), carriesJs8).text, fast }, encoder);
+  return { count: frames.length, text: frames.map((f) => unpackFrame(f.frame, f.flags, reader).text).join("").trim() };
+}
+
+test("the JS8 message: one line, an exercise marked once before and once after", () => {
+  const body = "NR 4 R SP1ABC 7 BYDGOSZCZ 1820 2026-12-13 = SZPITAL MIEJSKI W BYDGOSZCZY = POTRZEBNE JESZCZE DWA AMBULANSE NA ULICE PILICKA = KAROL IKSINSKI OSP +";
+  const plain = (c) => toPlain(js8Message(c), carriesJs8).text;
+  assert.equal(plain(C), `MSG ${body}`);
+  assert.equal(plain({ ...C, exercise: true }), `MSG CWICZENIA ${body} CWICZENIA`);
+  assert.equal(plain({ ...C, exercise: true, template: "international" }), `MSG EXERCISE ${body} EXERCISE`);
+  assert.equal(plain({ ...C, form: "free", text: "two\n lines" }), "MSG TWO LINES");
+  assert.deepEqual(toPlain("a=b + x@y 🙂", carriesJs8).unknown, ["🙂"]);
+});
+
+test("a JS8 message is read back into the same fields, its checksum checked", () => {
+  for (const fast of [false, true]) {
+    for (const change of [{}, { exercise: true }, { exercise: true, template: "international" }, { signature: "" }, { text: "EXERCISE IN THE TEXT ONLY" }]) {
+      const c = { ...C, ...change };
+      const { text } = overJs8(c, fast);
+      assert.ok(text.startsWith("SP1ABC: DL1ABC MSG "), text);
+      const { content, station, checksum } = readReceived(text);
+      assert.deepEqual([station, checksum], ["SP1ABC", true]);
+      for (const name of ["number", "precedence", "origin", "check", "time", "date", "exercise"]) assert.equal(content[name], c[name], name);
+      for (const name of ["place", "address", "text", "signature"]) assert.equal(content[name], toPlain(c[name], carriesJs8).text, name);
+    }
+    const free = readReceived(overJs8({ ...C, form: "free", exercise: true, text: "All well" }, fast).text);
+    assert.deepEqual([free.content.form, free.content.text, free.content.exercise, free.content.template], ["free", "ALL WELL", true, "polish"]);
+  }
+  const spoilt = readReceived(overJs8(C).text.replace("AMBULANSE", "AMBULANCE"));
+  assert.equal(spoilt.checksum, false);
+  assert.match(spoilt.content.text, /AMBULANCE/);
+  assert.equal(readReceived("NR 4 R SP1ABC").checksum, null);
+});
+
+test("what JS8 would take for something else is refused", () => {
+  assert.equal(js8Clash(C), "");
+  assert.equal(js8Clash({ ...C, text: "phone +48 123, a=b" }), "");
+  assert.notEqual(js8Clash({ ...C, text: "two + two" }), "");
+  assert.notEqual(js8Clash({ ...C, form: "free", text: "To:SP2XYZ come" }), "");
+  assert.equal(js8Clash({ ...C, form: "free", text: "two + two" }), "");
+});
+
+test("the time a JS8 message keys the transmitter", () => {
+  // Normal: 12.64 s of signal, half a second into its period.
+  assert.ok(Math.abs(js8Seconds(12, 12.64, 0.5) - 12 * 13.94) < 1e-6);
 });
 
 test("preambles", () => {
