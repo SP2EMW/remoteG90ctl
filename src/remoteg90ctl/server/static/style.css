@@ -504,6 +504,9 @@ body.emcomm #controls { flex: none; overflow: visible; }
 .emcomm-line label { display: inline-flex; align-items: center; gap: 0.3em; color: #8fa3bb; }
 .emcomm-wide { display: block; color: #8fa3bb; margin-bottom: 0.4em; }
 .emcomm-wide textarea { display: block; box-sizing: border-box; width: 100%; font: 15px ui-monospace, monospace; resize: vertical; }
+/* Messages are written in capitals; what is kept is in capitals too (emcomm-view.ts). */
+#emcomm-form input:not(:disabled, #emcomm-date), #emcomm-form textarea:not(:disabled), #emcomm-station, #emcomm-send-to, #emcomm-read-station, #emcomm-net-call { text-transform: uppercase; }
+#emcomm-form ::placeholder { text-transform: none; }
 #emcomm input:disabled, #emcomm select:disabled, #emcomm textarea:disabled { color: #fff; background: #141d2b; border: 1px solid #2c3a50; opacity: 1; }
 #emcomm-count { color: #8fa3bb; margin: -0.2em 0 0.5em; }
 #emcomm-count.warn { color: #ffb070; font-weight: bold; }
