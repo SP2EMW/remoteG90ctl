@@ -812,8 +812,9 @@ dziennik TX jest w `/var/lib` i nie ginie. Gdy coś trzeba zbadać, zapisz
 ### 8.4. Przeniesienie stanu z innego komputera
 
 `deploy/backup.sh` zbiera w jedno archiwum: konfigurację, konta, sesje,
-ustawienia, dziennik łączności i dziennik komunikatów EmComm (spójne kopie
-SQLite; ten drugi może zawierać cudze dane), stan strażnika (blokada,
+ustawienia (także wybór relay JS8 i klaster DX), dziennik łączności, dziennik
+komunikatów EmComm i skrzynkę JS8 (spójne kopie SQLite; dwa ostatnie mogą
+zawierać cudze wiadomości), stan strażnika (blokada,
 historia cyklu pracy) i dziennik TX — bez nagrań I/Q. Archiwum ma hasła (jako
 skróty) i sesje, więc powstaje z prawami tylko dla Ciebie (0600).
 `deploy/restore.sh` rozkłada je na nowej maszynie do katalogów stanu usług

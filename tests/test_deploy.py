@@ -11,9 +11,21 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+
+from remoteg90ctl.checklist_record import RECORD
+from remoteg90ctl.server import (
+    accounts,
+    cluster,
+    emcomm,
+    js8_mailbox,
+    js8_relay,
+    logbook,
+    mixer,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = sorted([ROOT / "install.sh", ROOT / "uninstall.sh", *(ROOT / "deploy").glob("*.sh")])
@@ -355,12 +367,54 @@ def test_restore_unpacks_only_the_files_a_backup_has(tmp_path: Path) -> None:
     assert found == ["config.toml", "guard/lockout.json", "manifest.txt", "server/accounts.json"]
 
 
-def test_the_emcomm_log_is_backed_up_and_restored() -> None:
-    backup = (ROOT / "deploy/backup.sh").read_text()
-    assert "for database in logbook.sqlite emcomm.sqlite; do" in backup
-    assert "! -name 'emcomm.sqlite*'" in backup  # never copied while it is written
+def test_restore_knows_every_file_the_server_keeps() -> None:
+    """The JS8 mailbox, the relay choice and the cluster were left out until 2026-12-13."""
+    kept = {
+        accounts.ACCOUNTS_FILE,
+        accounts.SESSIONS_FILE,
+        RECORD,
+        cluster.CONFIG_FILE,
+        emcomm.EMCOMM_FILE,
+        js8_mailbox.MAILBOX_FILE,
+        js8_relay.RELAY_FILE,
+        logbook.LOGBOOK_FILE,
+        mixer.OUTPUT_FILE,
+    }
     files = (ROOT / "deploy/restore.sh").read_text().split("SERVER_FILES=(")[1].split(")")[0]
-    assert {"logbook.sqlite", "emcomm.sqlite"} <= set(files.split())
+    assert set(files.split()) == kept
+    # A new file in the server's modules must be added above, or here.
+    remade = {cluster.SOLAR_FILE, cluster.SPOTS_FILE}
+    named = set()
+    for module in (ROOT / "src/remoteg90ctl/server").glob("*.py"):
+        named |= set(re.findall(r'^[A-Z0-9_]+_FILE = "([^"]+)"', module.read_text(), re.M))
+    assert named <= kept | remade
+
+
+def test_the_backup_of_a_database_in_use_is_complete(tmp_path: Path) -> None:
+    """The server's part of backup.sh, run while the databases are open."""
+    server, stage, venv = tmp_path / "state", tmp_path / "stage", tmp_path / "venv"
+    (stage / "server").mkdir(parents=True)
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python").symlink_to(sys.executable)
+    box = js8_mailbox.Mailbox(server)
+    box.add("store", "SP1ABC", "DL1ABC", "SP9ZZZ", "FOR YOU")
+    log = emcomm.EmcommLog(server)
+    log.add("SP1ABC", "sent", {"form": "free", "text": "QRV"})
+    (server / cluster.CONFIG_FILE).write_text("{}")
+    script = (ROOT / "deploy/backup.sh").read_text()
+    part = script[script.index("if [[ -d $SERVER_DIR ]]; then") : script.index("cat >")]
+    subprocess.run(  # noqa: S603  (our own script on test files)
+        ["bash", "-euo", "pipefail", "-c", part],  # noqa: S607
+        check=True,
+        env={**os.environ, "SERVER_DIR": str(server), "STAGE": str(stage), "VENV": str(venv)},
+    )
+    assert sorted(p.name for p in (stage / "server").iterdir()) == [
+        "cluster.json",
+        "emcomm.sqlite",
+        "js8-mailbox.sqlite",
+    ]
+    assert len(js8_mailbox.Mailbox(stage / "server").messages("SP1ABC")) == 1
+    assert emcomm.EmcommLog(stage / "server").messages()[1] == 1
 
 
 def test_the_installer_updates_an_old_uv() -> None:
