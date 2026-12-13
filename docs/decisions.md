@@ -524,7 +524,8 @@ in UTC), address, text, signature.
   passed on keeps its preamble and text exactly.
 - Two templates are built in, chosen for each message: international
   (English, the international spelling alphabet) and Polish (Polish phrases
-  and spelling alphabet; "stop" between sentences, "X" as a choice). Both
+  and spelling alphabet; "stop" between sentences, "X" as a choice). The form
+  writes in capitals, Polish letters too (owner's decision 2026-12-13). Both
   announce the signature when read by voice. The administrator may add
   templates of local groups, each with its source.
 - The fields and the rules are taken from the procedure and from its Polish

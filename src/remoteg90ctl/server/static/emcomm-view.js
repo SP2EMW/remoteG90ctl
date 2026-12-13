@@ -482,6 +482,8 @@ export class EmcommView {
     // What the form holds, or what is wrong with it.
     content() {
         const f = this.field;
+        // Capitals, as the form shows them while typing (style.css; owner's decision 2026-12-13).
+        const capitals = (input) => input.value.trim().toUpperCase();
         const whole = (input, name) => {
             const typed = input.value.trim();
             if (typed === "")
@@ -500,14 +502,14 @@ export class EmcommView {
             exercise: this.messageExercise,
             number,
             precedence: f.precedence.value,
-            origin: f.origin.value.trim().toUpperCase(),
+            origin: capitals(f.origin),
             check,
-            place: f.place.value.trim(),
+            place: capitals(f.place),
             time: f.time.value.replace(/[:\s]/g, ""),
             date: f.date.value.trim(),
-            address: f.address.value.trim(),
-            text: f.text.value.trim(),
-            signature: f.signature.value.trim(),
+            address: capitals(f.address),
+            text: capitals(f.text),
+            signature: capitals(f.signature),
         };
     }
     editable() {

@@ -62,6 +62,8 @@ section 11:
   it; its stations find it in their mailbox when they keep that group's. "To EmComm" in
   the JS8 window and beside a message in its mailbox puts it into the form of a
   message received and says when its checksum does not match.
+- EmComm view: messages are written and kept in capitals, whatever is typed;
+  Polish letters stay Polish ones.
 - **Emergency frequencies on the waterfall's scale and spectrum** (decisions.md
   D69): the IARU's centres of activity for your region with a line ±20 kHz
   wide, and the station's own list by name; the scale's tooltip says more.
