@@ -341,7 +341,9 @@ async def test_cli_iq_status_and_record(tmp_path: Path, capsys: pytest.CaptureFi
 
 def test_waterfall_lines_are_dimmed_only_around_a_transmission(tmp_path: Path) -> None:
     """Only TX the server knows of dims lines; the I/Q level is not used (D33)."""
-    from remoteg90ctl.server.core import BLANK_AFTER_TX_LINES  # noqa: PLC0415
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from remoteg90ctl.server.core import BLANK_AFTER_TX_LINES, _Transmission  # noqa: PLC0415
 
     core = ServerCore(make_config(tmp_path, iq=iq_config(tmp_path)))
     assert core.waterfall is not None
@@ -349,7 +351,8 @@ def test_waterfall_lines_are_dimmed_only_around_a_transmission(tmp_path: Path) -
     core.waterfall.on_line = lambda line, blanked=False: seen.append(blanked)  # type: ignore[method-assign]
     line = np.full(256, -100.0, dtype=np.float32)
     core._on_iq_line(line)
-    core._tx = object()  # type: ignore[assignment]  # a transmission through this server
+    # A transmission through this server (its end logs the renewals).
+    core._tx = _Transmission("t", "g", SimpleNamespace(context=SimpleNamespace(source="test")), 0.0)  # type: ignore[arg-type]
     core._on_iq_line(line)
     core._tx = None
     for _ in range(BLANK_AFTER_TX_LINES + 2):

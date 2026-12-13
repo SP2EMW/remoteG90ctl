@@ -190,6 +190,12 @@ section 11:
 
 ### Added
 
+- Server log, diagnostics only (a JS8 frame cut by `lease_expired` on
+  2026-12-12): at every end of a transmission `tx_renewals` gives the
+  client's renewals, the longest pause between them, the time since the last
+  one and the slowest forwarding to the guard; `loop_stall` is logged when the
+  server's event loop was blocked longer than 0.5 s. Transmitting works as
+  before.
 - JS8 window: **relay** as in JS8Call-improved (decisions.md D68): a
   request to pass a message on waits for Forward in the mailbox (by itself
   with relay `auto` and AUTO); a message that came through others is
