@@ -35,6 +35,7 @@ import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
 import { SHORTCUTS, actionFor, adjacentBand, givesFocusBack, gridStep, nextAgc, rfGainStep, typingTarget, } from "./keys.js";
+import { tuneTarget } from "./emcomm.js";
 import { EmcommView } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
 import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
@@ -6483,14 +6484,28 @@ async function main() {
     };
     cluster.scanRunning = () => scan.running || beacons.running;
     new PropagationWindow(cluster, account.locator, scan, beacons);
-    // The EmComm view (D69) keeps and shows messages; it gets no way to transmit
-    // or to change the radio.
+    // The EmComm view (D69) keeps and shows messages; it gets no way to transmit,
+    // and changes the radio only by the operator's click on "Set radio".
     new EmcommView({
         request: (type, fields) => connection.request(type, fields),
         onEvent: (handler) => void connection.eventHandlers.push(handler),
         frequencyHz: () => radio.frequencyHz,
         modeName: () => radio.modeName,
         callsign: account.callsign.toUpperCase(),
+        admin: account.admin,
+        tune: (frequency) => {
+            // As a spot of the DX cluster: the decoding window open closes first (it
+            // gives the radio back its frequency), unless it is of this mode; a
+            // running band scan asks.
+            if (!openingModeWindow(frequency.mode.toLowerCase()))
+                return;
+            const target = tuneTarget(frequency, rtty.markHz);
+            radio.tuneTo(target.hz, true);
+            if (frequency.mode !== "SSB")
+                radio.keepModeUnremembered(target.mode);
+            if (target.mode !== radio.intendedMode)
+                radio.requestMode(target.mode);
+        },
         load: loadSetting,
         save: saveSetting,
         shown: (on) => connection.slowWaterfall("emcomm", on),

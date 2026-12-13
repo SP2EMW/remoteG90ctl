@@ -36,7 +36,7 @@ from remoteg90ctl.civ import AGC_MODES, NB_LEVEL_STEPS, RF_GAIN_MAX, RF_GAIN_MIN
 from remoteg90ctl.config import Backend, Config, IqSourceKind
 from remoteg90ctl.iq.dsp import Spectrum
 from remoteg90ctl.logging_setup import kv
-from remoteg90ctl.server import js8_relay
+from remoteg90ctl.server import emcomm_freq, js8_relay
 from remoteg90ctl.server.accounts import AccountsError, AccountStore
 from remoteg90ctl.server.alc import level_to_display
 from remoteg90ctl.server.audio_service import FRAME_TX_AUDIO, AudioService
@@ -291,6 +291,7 @@ class ServerCore:
     logbook: Logbook | None = None
     js8_mailbox: Mailbox | None = None
     emcomm: EmcommLog | None = None  # the EmComm message log (D69)
+    _emcomm_stations: emcomm_freq.StationFrequencies | None = None  # read at the first request
     _js8_relay_chosen: str | None = None  # the administrator's choice, read once
     # FT8/FT4 transmission being played (stage 7, D53), and the clock it is
     # timed by (replaced in tests).
@@ -690,6 +691,40 @@ class ServerCore:
         logger.info("emcomm_changed", extra=kv(account=account, type=request.type))
         return ok(request.id, message=result)
 
+    # Emergency frequencies (D69): the IARU's centres for the account's region
+    # and the station's own list. Nothing here tunes the radio.
+
+    def _emcomm_frequencies(self, session: Session, request: Request) -> Message:
+        if self._emcomm_stations is None:
+            self._emcomm_stations = emcomm_freq.StationFrequencies(self._config.server.state_dir)
+        station = self._emcomm_stations
+        if request.type != "emcomm_frequencies":
+            fields = request.fields
+            try:
+                if request.type == "emcomm_frequency_add":
+                    station.add(fields)
+                else:
+                    entry_id = fields.get("frequency_id")
+                    if isinstance(entry_id, bool) or not isinstance(entry_id, int):
+                        return error(request.id, INVALID_VALUE, "'frequency_id' must be an integer")
+                    station.delete(entry_id)
+            except emcomm_freq.FrequencyError as exc:
+                return error(request.id, exc.code, exc.message)
+            logger.info("emcomm_frequencies_changed", extra=kv(type=request.type))
+            for other in self._sessions:
+                other.send(event("emcomm_frequencies_changed"))
+        region = self._region(session)
+        return ok(
+            request.id,
+            region=region,
+            iaru=list(emcomm_freq.CENTRES_HZ.get(region or 0, ())),
+            span_hz=emcomm_freq.SPAN_HZ,
+            source=emcomm_freq.SOURCE,
+            source_date=emcomm_freq.SOURCE_DATE,
+            station=station.entries(),
+            station_error=station.broken,
+        )
+
     def _mailbox_add_refusal(self, account: str, fields: dict[str, Any]) -> tuple[str, str] | None:
         kind = fields.get("kind")
         to = fields.get("to")
@@ -879,6 +914,8 @@ class ServerCore:
             return self._mailbox_request(session, request)
         if request.type in EMCOMM_REQUESTS:
             return self._emcomm_request(session, request)
+        if request.type.startswith("emcomm_frequenc"):
+            return self._emcomm_frequencies(session, request)
         if request.type == "js8_relay_set":
             return self._js8_relay_set(request)
         try:

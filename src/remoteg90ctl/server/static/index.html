@@ -642,6 +642,7 @@
         <button id="emcomm-tab-log" type="button">Log</button>
         <button id="emcomm-tab-message" type="button">Message</button>
         <button id="emcomm-tab-read" type="button">Read</button>
+        <button id="emcomm-tab-frequencies" type="button">Frequencies</button>
       </span>
       <span id="emcomm-public">Everything sent by radio can be heard by anyone.</span>
     </div>
@@ -670,36 +671,36 @@
         <h2><span id="emcomm-heading"></span> <span id="emcomm-message-exercise" class="emcomm-exercise-mark" hidden>EXERCISE</span></h2>
         <form id="emcomm-form" autocomplete="off">
           <div class="emcomm-line">
-            <label title="Full: the whole preamble of the IARU procedure. Quick: number, station and time, for VHF FM nets. Free: text only">form
+            <label>form
               <select id="emcomm-kind"><option value="full">full preamble</option><option value="quick">quick preamble</option><option value="free">free text</option></select></label>
-            <label title="The words and the spelling alphabet for reading it by voice">template
+            <label>template
               <select id="emcomm-template"><option value="international">international</option><option value="polish">Polish</option></select></label>
           </div>
           <div class="emcomm-line" data-forms="full quick">
-            <label title="Serial number; left empty in a message of yours, the next one is given">number <input id="emcomm-number" inputmode="numeric" maxlength="5" size="5"></label>
+            <label>number <input id="emcomm-number" inputmode="numeric" maxlength="5" size="5"></label>
             <label data-forms="full">precedence
               <select id="emcomm-precedence"><option value=""></option><option value="E">E emergency</option><option value="P">P priority</option><option value="R">R routine</option></select></label>
-            <label title="The station that first sent the message over the air">station of origin <input id="emcomm-origin" maxlength="20" size="9" autocapitalize="characters"></label>
-            <label data-forms="full" title="The number of words of the text, without address and signature">check <input id="emcomm-check" inputmode="numeric" maxlength="3" size="4"></label>
+            <label>station of origin <input id="emcomm-origin" maxlength="20" size="9" autocapitalize="characters"></label>
+            <label data-forms="full">check <input id="emcomm-check" inputmode="numeric" maxlength="3" size="4"></label>
           </div>
           <div class="emcomm-line" data-forms="full quick">
-            <label data-forms="full" title="Where the sender of the message is">place of origin <input id="emcomm-place" maxlength="60" size="16"></label>
-            <label title="When the message was written (not sent), HHMM in UTC">filing time <input id="emcomm-time" inputmode="numeric" maxlength="5" size="5" placeholder="HHMM"></label>
-            <label data-forms="full" title="When the message was written, in UTC">date <input id="emcomm-date" maxlength="10" size="10" placeholder="YYYY-MM-DD"></label>
+            <label data-forms="full">place of origin <input id="emcomm-place" maxlength="60" size="16"></label>
+            <label>filing time <input id="emcomm-time" inputmode="numeric" maxlength="5" size="5" placeholder="HHMM"></label>
+            <label data-forms="full">date <input id="emcomm-date" maxlength="10" size="10" placeholder="YYYY-MM-DD"></label>
           </div>
           <label class="emcomm-wide">address <textarea id="emcomm-address" rows="2" maxlength="200"></textarea></label>
-          <label class="emcomm-wide">text <textarea id="emcomm-text" rows="5" maxlength="1000" title="Telegram style; “stop” (or X in Polish messages) between sentences"></textarea></label>
+          <label class="emcomm-wide">text <textarea id="emcomm-text" rows="5" maxlength="1000"></textarea></label>
           <div id="emcomm-count" role="status"></div>
           <label class="emcomm-wide">signature <textarea id="emcomm-signature" rows="2" maxlength="200"></textarea></label>
         </form>
         <div id="emcomm-event">
           <div id="emcomm-event-title"></div>
           <div class="emcomm-line">
-            <label title="The other station">station <input id="emcomm-station" maxlength="20" size="9" autocapitalize="characters"></label>
+            <label>station <input id="emcomm-station" maxlength="20" size="9" autocapitalize="characters"></label>
             <label>kHz <input id="emcomm-freq" inputmode="decimal" maxlength="12" size="9"></label>
             <label>mode <input id="emcomm-mode" maxlength="12" size="6"></label>
             <button id="emcomm-radio-now" type="button" title="Frequency and mode as the radio has them now">from radio</button>
-            <label title="UTC; empty: now">time <input id="emcomm-at" maxlength="16" size="16" placeholder="now"></label>
+            <label>time <input id="emcomm-at" maxlength="16" size="16" placeholder="now"></label>
             <label>note <input id="emcomm-note" maxlength="200" size="16"></label>
           </div>
           <div class="emcomm-line">
@@ -744,7 +745,28 @@
         </div>
       </div>
     </div>
+    <div id="emcomm-frequencies">
+      <h2>Emergency frequencies</h2>
+      <p id="emcomm-freq-state" role="status"></p>
+      <table><thead><tr><th>kHz</th><th>mode</th><th></th></tr></thead><tbody id="emcomm-iaru-rows"></tbody></table>
+      <p>Source: <a id="emcomm-freq-source" target="_blank" rel="noopener noreferrer"></a></p>
+      <h2>This station's own list</h2>
+      <p id="emcomm-own-empty">Nothing yet: national nets and local groups are added by the administrator.</p>
+      <table><tbody id="emcomm-own-rows"></tbody></table>
+      <form id="emcomm-own" autocomplete="off" hidden>
+        <div class="emcomm-line">
+          <label>kHz <input id="emcomm-own-khz" inputmode="decimal" maxlength="12" size="9" required></label>
+          <label>mode
+            <select id="emcomm-own-mode"><option>SSB</option><option>CW</option><option>RTTY</option><option>JS8</option></select></label>
+          <label>name <input id="emcomm-own-name" maxlength="40" size="16" required></label>
+          <label>source <input id="emcomm-own-source" maxlength="100" size="20" required></label>
+          <button type="submit">Add</button>
+        </div>
+      </form>
+      <div id="emcomm-own-state" role="alert"></div>
+    </div>
   </section>
+  <div id="emcomm-bubble" role="tooltip" hidden></div>
   <pre id="print-area"></pre>
   <script type="module" src="/static/app.js"></script>
 </body>

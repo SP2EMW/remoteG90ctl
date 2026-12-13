@@ -4,18 +4,21 @@
 // message log, the form of a message and reading it by voice, in place of the
 // waterfall and the setting blocks; the radio's bar and PTT stay.
 //
-// Nothing here transmits or changes the radio: the operator reads a message
-// with the ordinary PTT, and says here that it was sent. What the log holds is
+// Nothing here transmits: the operator reads a message with the ordinary PTT,
+// and says here that it was sent. The radio changes only on a click on "Set radio"
+// at an emergency frequency (D64 point 12). What the log holds is
 // shown as text only (textContent), never as HTML.
-import { MAX_REQUEST_BYTES, STATE_NAMES, countWords, eventLine, missing, parseKhz, parseUtc, printable, readingParts, requestBytes, spell, utc, } from "./emcomm.js";
+import { MAX_REQUEST_BYTES, STATE_NAMES, countWords, eventLine, isNear, missing, onAirMode, parseKhz, parseUtc, printable, readingParts, requestBytes, shownMode, spell, utc, } from "./emcomm.js";
+import { installHelp } from "./emcomm-help.js";
 import { typingTarget } from "./keys.js";
-const PANES = ["log", "message", "read"];
+const PANES = ["log", "message", "read", "frequencies"];
 const KEPT_KEY = "remoteg90ctl.emcomm"; // the place and the template used last
 // Kept for this tab, also over a reload; a new login or tab starts without it.
 const EXERCISE_KEY = "remoteg90ctl.emcomm.exercise";
 const LIST_LIMIT = 200;
 const HARD_LIMIT_S = 180; // AGENTS.md rule 4; the guard's own limit is read when it is lower
 const WARN_BEFORE_S = 30;
+const OWN_SPAN_HZ = 3000;
 function el(id) {
     const found = document.getElementById(id);
     if (found === null)
@@ -120,6 +123,13 @@ export class EmcommView {
         for (const button of Array.from(document.querySelectorAll("#emcomm [data-mark]"))) {
             button.addEventListener("click", () => void this.mark(button.dataset.mark ?? ""));
         }
+        installHelp(el("emcomm"), el("emcomm-bubble"), () => this.direction === "received", () => this.field.template.value);
+        this.field.template.value = this.kept().template; // the language of the help, before any message
+        el("emcomm-own").hidden = !deps.admin;
+        el("emcomm-own").addEventListener("submit", (e) => {
+            e.preventDefault();
+            void this.addFrequency();
+        });
         el("emcomm-radio-now").addEventListener("click", () => this.fromRadio());
         el("emcomm-back").addEventListener("click", () => this.step(-1));
         el("emcomm-next").addEventListener("click", () => this.step(1));
@@ -143,6 +153,8 @@ export class EmcommView {
         deps.onEvent((message) => {
             if (message.event === "emcomm_changed" && this.active)
                 void this.refresh();
+            if (message.event === "emcomm_frequencies_changed" && this.active)
+                void this.loadFrequencies();
             if (message.event === "radio_transmitting") {
                 const on = message.active === true && message.leased === true;
                 this.txSince = on ? (this.txSince ?? performance.now()) : null;
@@ -164,6 +176,7 @@ export class EmcommView {
             this.tick();
             void this.refresh();
             void this.readLimit();
+            void this.loadFrequencies();
         }
     }
     // The panes: beside the log on a wide screen, one at a time on a narrow one
@@ -182,6 +195,7 @@ export class EmcommView {
     tick() {
         if (!this.active)
             return;
+        this.markNear();
         const now = new Date();
         el("emcomm-utc").textContent = `${now.toISOString().slice(11, 19)} UTC`;
         el("emcomm-local").textContent = `${now.toISOString().slice(0, 10)}, local ${now.toLocaleTimeString([], { hour12: false })}`;
@@ -445,7 +459,7 @@ export class EmcommView {
     fromRadio() {
         const hz = this.deps.frequencyHz();
         this.freq.value = hz === null ? "" : String(hz / 1000);
-        this.mode.value = this.deps.modeName() ?? "";
+        this.mode.value = onAirMode(this.deps.modeName());
         this.at.value = ""; // empty: the time of the click
     }
     event() {
@@ -598,6 +612,94 @@ export class EmcommView {
         const now = list.children[this.part];
         if (now instanceof HTMLElement)
             list.scrollTop = now.offsetTop - list.clientHeight / 2;
+    }
+    // ---- Emergency frequencies
+    async loadFrequencies() {
+        const answer = await this.deps.request("emcomm_frequencies");
+        if (answer.ok === true)
+            this.showFrequencies(answer);
+        else
+            el("emcomm-freq-state").textContent = String(answer.message ?? answer.error);
+    }
+    showFrequencies(answer) {
+        const region = answer.region;
+        const span = Number(answer.span_hz);
+        const source = el("emcomm-freq-source");
+        source.href = String(answer.source);
+        source.textContent = `IARU Region 1 page of ${String(answer.source_date)}`;
+        el("emcomm-freq-state").textContent =
+            region === null
+                ? "Your account has no QTH locator, so its region is not known: the IARU's list cannot be chosen."
+                : `IARU Region ${String(region)}. These are centres of activity: listen up to ${span / 1000} kHz either side.`;
+        el("emcomm-own-state").textContent = typeof answer.station_error === "string" ? answer.station_error : "";
+        const iaru = answer.iaru.map((freq_hz) => ({ id: null, freq_hz, mode: "SSB", name: "IARU centre of activity", source: "IARU" }));
+        const own = answer.station;
+        el("emcomm-iaru-rows").replaceChildren(...iaru.map((f) => this.frequencyRow(f, span)));
+        el("emcomm-own-rows").replaceChildren(...own.map((f) => this.frequencyRow(f, span)));
+        el("emcomm-own-empty").hidden = own.length > 0;
+        this.markNear();
+    }
+    frequencyRow(f, span) {
+        const tr = document.createElement("tr");
+        tr.dataset.hz = String(f.freq_hz);
+        // Around a centre of activity; an own frequency is meant as it is (RTTY and
+        // CW are tuned beside the signal, within OWN_SPAN_HZ).
+        tr.dataset.span = String(f.id === null ? span : OWN_SPAN_HZ);
+        const tune = make("button", "Set radio");
+        tune.type = "button";
+        tune.title = "Sets the radio to this frequency and its mode; transmits nothing";
+        tune.addEventListener("click", () => this.deps.tune(f));
+        const cell = document.createElement("td");
+        cell.append(tune);
+        tr.append(make("td", (f.freq_hz / 1000).toLocaleString("en", { useGrouping: false, maximumFractionDigits: 3 })), make("td", shownMode(f)), cell);
+        if (f.id !== null) {
+            tr.append(make("td", f.name), make("td", f.source, "emcomm-source"));
+            if (this.deps.admin) {
+                const remove = make("button", "×");
+                remove.type = "button";
+                remove.title = "Take this frequency off the station's list";
+                remove.addEventListener("click", () => void this.deleteFrequency(f));
+                const last = document.createElement("td");
+                last.append(remove);
+                tr.append(last);
+            }
+        }
+        return tr;
+    }
+    // The frequencies the radio is at now.
+    markNear() {
+        const hz = this.deps.frequencyHz();
+        for (const tr of Array.from(document.querySelectorAll("#emcomm-frequencies tr[data-hz]"))) {
+            tr.classList.toggle("near", isNear(hz, Number(tr.dataset.hz), Number(tr.dataset.span)));
+        }
+    }
+    async addFrequency() {
+        const state = el("emcomm-own-state");
+        const typed = el("emcomm-own-khz");
+        const name = el("emcomm-own-name");
+        const source = el("emcomm-own-source");
+        const freq_hz = parseKhz(typed.value);
+        if (freq_hz === undefined || freq_hz === null) {
+            state.textContent = "frequency: kHz expected, for example 3740";
+            return;
+        }
+        const mode = el("emcomm-own-mode").value;
+        const answer = await this.deps.request("emcomm_frequency_add", { freq_hz, mode, name: name.value, source: source.value });
+        if (answer.ok !== true) {
+            state.textContent = String(answer.message ?? answer.error);
+            return;
+        }
+        typed.value = name.value = source.value = "";
+        this.showFrequencies(answer);
+    }
+    async deleteFrequency(f) {
+        if (!window.confirm(`Take ${f.freq_hz / 1000} kHz (${f.name}) off the station's list?`))
+            return;
+        const answer = await this.deps.request("emcomm_frequency_delete", { frequency_id: f.id });
+        if (answer.ok === true)
+            this.showFrequencies(answer);
+        else
+            el("emcomm-own-state").textContent = String(answer.message ?? answer.error);
     }
     // ---- Print
     async printLog() {

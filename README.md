@@ -109,8 +109,9 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   messages received and sent, messages in the IARU form (international and
   Polish templates) with the words counted, and a message shown in large type,
   part by part with spelling, to read it by voice with the ordinary PTT.
-  Works without internet. Emergency frequencies and sending by RTTY and JS8
-  are still to come.
+  The IARU's emergency frequencies of your region and the station's own list,
+  each with a button that tunes the radio there. Works without internet.
+  Sending by RTTY and JS8 is still to come.
 - **RTTY** (45.45 baud, 170 Hz): reception in the browser, with a right click on
   the waterfall setting the tones (a left click tunes); transmitting what you type and macros for
   ordinary contacts and contests, keyed by the server within the page's lease.

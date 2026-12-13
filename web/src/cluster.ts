@@ -139,7 +139,7 @@ export function windowModeFor(window: "RTTY" | "CW" | "SSTV", hz: number): strin
 }
 
 export function tuneFor(
-  spot: Spot,
+  spot: Pick<Spot, "freq_khz">,
   mode: SpotModeGuess,
   dials: Dials,
   rttyMarkHz: number,
