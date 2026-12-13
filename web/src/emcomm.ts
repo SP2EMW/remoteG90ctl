@@ -317,6 +317,28 @@ export function onAirMode(mode: string | null): string {
   return mode === "U-D" ? "USB" : mode === "L-D" ? "LSB" : (mode ?? "");
 }
 
+// How far this device's clock is from the server's, seconds (positive: it is
+// behind): the answer was made between sending the request and hearing it.
+export function clockOffset(serverS: number, askedMs: number, heardMs: number): number {
+  return serverS - (askedMs + heardMs) / 2000;
+}
+
+const CLOCK_WARN_S = 5;
+
+// What the operator has to know about the clocks, or "". offset: null until
+// the server has answered; the time shown is then this device's.
+export function clockNote(offset: number | null, synchronized: unknown): string {
+  if (offset === null) return "by this device's clock";
+  const notes: string[] = [];
+  if (synchronized !== true) notes.push("the server's clock is not synchronised: check the time");
+  const off = Math.abs(offset);
+  if (off > CLOCK_WARN_S) {
+    const by = off < 120 ? `${Math.round(off)} s` : off < 7200 ? `${Math.round(off / 60)} min` : `${Math.round(off / 3600)} h`;
+    notes.push(`this device's clock is ${by} ${offset > 0 ? "behind" : "ahead"}; the server's is used`);
+  }
+  return notes.join("; ");
+}
+
 // An emergency frequency: one of the IARU's centres, or the station's own.
 export type FrequencyMode = "SSB" | "CW" | "RTTY" | "JS8";
 

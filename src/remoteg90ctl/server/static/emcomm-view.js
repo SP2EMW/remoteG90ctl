@@ -8,7 +8,7 @@
 // and says here that it was sent. The radio changes only on a click on "Set radio"
 // at an emergency frequency (D64 point 12). What the log holds is
 // shown as text only (textContent), never as HTML.
-import { MAX_REQUEST_BYTES, STATE_NAMES, countWords, eventLine, isNear, missing, onAirMode, parseKhz, parseUtc, printable, readingParts, requestBytes, shownMode, spell, utc, } from "./emcomm.js";
+import { MAX_REQUEST_BYTES, clockNote, clockOffset, STATE_NAMES, countWords, eventLine, isNear, missing, onAirMode, parseKhz, parseUtc, printable, readingParts, requestBytes, shownMode, spell, utc, } from "./emcomm.js";
 import { showGuide, SOURCES } from "./emcomm-guide.js";
 import { installHelp } from "./emcomm-help.js";
 import { Journal } from "./emcomm-journal.js";
@@ -25,6 +25,7 @@ const LIST_LIMIT = 200;
 const HARD_LIMIT_S = 180; // AGENTS.md rule 4; the guard's own limit is read when it is lower
 const WARN_BEFORE_S = 30;
 const OWN_SPAN_HZ = 3000;
+const CLOCK_AGAIN_MS = 5 * 60000; // the server's clock asked for again
 const SPARE_S = 5; // a message ends at least this long before a limit
 function el(id) {
     const found = document.getElementById(id);
@@ -81,6 +82,8 @@ export class EmcommView {
         this.dirty = false;
         this.busy = false;
         this.messageExercise = false; // the open message's own mark
+        this.clock = null; // the server's clock less this device's, seconds
+        this.clockAsked = 0; // performance.now()
         this.refreshRun = 0;
         this.parts = [];
         this.part = 0;
@@ -218,6 +221,7 @@ export class EmcommView {
                 this.tick();
             }
         });
+        el("emcomm-clock").textContent = clockNote(null, null);
         this.openPane("log");
         this.showExercise();
         this.showForm();
@@ -265,7 +269,9 @@ export class EmcommView {
         this.markNear();
         if (el("emcomm").dataset.pane === "stations")
             this.stations.tick();
-        const now = new Date();
+        if (performance.now() - this.clockAsked > CLOCK_AGAIN_MS)
+            void this.readClock();
+        const now = this.now();
         el("emcomm-utc").textContent = `${now.toISOString().slice(11, 19)} UTC`;
         el("emcomm-local").textContent = `${now.toISOString().slice(0, 10)}, local ${now.toLocaleTimeString([], { hour12: false })}`;
         const tx = el("emcomm-tx");
@@ -282,10 +288,28 @@ export class EmcommView {
             this.limitS = Math.min(HARD_LIMIT_S, limit);
         this.tick();
     }
+    // The time by the server's clock: a message's filing time goes on the air,
+    // and a phone's clock may be wrong (owner's decision 2026-12-13).
+    now() {
+        return new Date(Date.now() + 1000 * (this.clock ?? 0));
+    }
+    async readClock() {
+        await this.list("", 1);
+    }
+    async list(search, limit) {
+        const asked = Date.now();
+        this.clockAsked = performance.now();
+        const answer = await this.deps.request("emcomm_list", { search, limit });
+        if (answer.ok === true && typeof answer.now === "number") {
+            this.clock = clockOffset(answer.now, asked, Date.now());
+            el("emcomm-clock").textContent = clockNote(this.clock, answer.clock_synchronized);
+        }
+        return answer;
+    }
     // ---- The log
     async refresh() {
         const run = ++this.refreshRun;
-        const answer = await this.deps.request("emcomm_list", { search: this.search.value, limit: LIST_LIMIT });
+        const answer = await this.list(this.search.value, LIST_LIMIT);
         if (run !== this.refreshRun)
             return; // a newer list is on its way
         if (answer.ok !== true) {
@@ -382,7 +406,7 @@ export class EmcommView {
         if (!this.mayLeave())
             return;
         const kept = this.kept();
-        const now = new Date().toISOString();
+        const now = this.now().toISOString();
         this.message = null;
         this.direction = direction;
         this.correcting = this.dirty = false;

@@ -72,7 +72,8 @@ section 11:
   click. Type a callsign and press Enter to check a station in; stations heard
   in the JS8 window are offered, with their locator. A message received or sent
   updates the last contact by itself. "send to" puts a station into a message,
-  "Hand over" writes down who takes over the duty. One list for the station,
+  "Hand over" writes down who takes over the duty; "×" takes a callsign typed
+  by mistake off the list. One list for the station,
   in the log's export and print. It transmits nothing.
 - EmComm view: **emergency frequencies** (decisions.md D69, D64 point 12): the
   IARU's centres of activity for the region of your locator, with their
@@ -106,6 +107,9 @@ section 11:
   sent" takes the radio's frequency and mode at the click, not those from when
   the message was opened; the times of entries are the server's, so a wrong
   clock of the phone does not matter.
+- EmComm: the UTC clock and the filing time of a new message are the server's,
+  not the phone's; the view says when the two differ by more than 5 s, or when
+  the server's clock is not synchronised.
 - EmComm, after the same review: RTTY refuses "BT" and "AR" as words of a
   message, which separate its parts; "To EmComm" finds the beginning of a
   message by its preamble, not by the number of a house in it; on a phone the

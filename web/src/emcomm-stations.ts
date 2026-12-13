@@ -252,8 +252,15 @@ export class StationsPane {
         } else {
           tr.className = "out";
           call.textContent = s.call;
-          actions.textContent = `checked out ${new Date(s.checked_out * 1000).toISOString().slice(11, 16)}`;
+          actions.append(`checked out ${new Date(s.checked_out * 1000).toISOString().slice(11, 16)} `);
         }
+        actions.append(
+          button("×", "Take this callsign off the list: it was typed by mistake", () => {
+            if (window.confirm(`Take ${s.call} off the list? Only for a callsign typed by mistake: the log says so. A station that leaves the net is checked out.`)) {
+              void this.change("emcomm_station_remove", { call: s.call });
+            }
+          }),
+        );
         tr.append(call, cell(s.place), cell(s.power), cell(s.note), contact, actions);
         return tr;
       }),

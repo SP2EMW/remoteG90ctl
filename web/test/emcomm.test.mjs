@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  clockNote,
+  clockOffset,
   emergencyAt,
   emergencyMarks,
   MAX_REQUEST_BYTES,
@@ -143,6 +145,19 @@ test("the emergency frequencies marked over the waterfall", () => {
   assert.equal(emergencyAt(marks, 3_740_050, 100), "SP net: 3740 kHz LSB (net rules 2026); IARU emergency centre of activity 3760 kHz, ±20 kHz");
   assert.equal(emergencyAt(marks, 3_739_000, 100), "");
   assert.deepEqual(emergencyMarks({ iaru: [], span_hz: 20_000, station: [] }), []); // no locator, no region
+});
+
+test("the server's clock and this device's", () => {
+  assert.equal(clockOffset(1000, 999_000, 1_001_000), 0); // asked at 999 s, heard at 1001 s
+  assert.equal(clockOffset(1000, 172_999_000, 173_001_000), -172_000);
+  assert.equal(clockNote(0.4, true), "");
+  assert.equal(clockNote(-5, true), "");
+  assert.equal(clockNote(-172_800, true), "this device's clock is 48 h ahead; the server's is used");
+  assert.equal(clockNote(90, true), "this device's clock is 90 s behind; the server's is used");
+  assert.match(clockNote(0, false), /server's clock is not synchronised/);
+  assert.match(clockNote(0, null), /not synchronised/);
+  assert.match(clockNote(600, false), /not synchronised.*; this device's clock is 10 min behind/);
+  assert.match(clockNote(null, null), /this device's clock/);
 });
 
 test("a centre of activity is a span, not a frequency", () => {

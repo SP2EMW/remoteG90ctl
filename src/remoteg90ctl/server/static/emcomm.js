@@ -254,6 +254,27 @@ export function requestBytes(fields) {
 export function onAirMode(mode) {
     return mode === "U-D" ? "USB" : mode === "L-D" ? "LSB" : (mode ?? "");
 }
+// How far this device's clock is from the server's, seconds (positive: it is
+// behind): the answer was made between sending the request and hearing it.
+export function clockOffset(serverS, askedMs, heardMs) {
+    return serverS - (askedMs + heardMs) / 2000;
+}
+const CLOCK_WARN_S = 5;
+// What the operator has to know about the clocks, or "". offset: null until
+// the server has answered; the time shown is then this device's.
+export function clockNote(offset, synchronized) {
+    if (offset === null)
+        return "by this device's clock";
+    const notes = [];
+    if (synchronized !== true)
+        notes.push("the server's clock is not synchronised: check the time");
+    const off = Math.abs(offset);
+    if (off > CLOCK_WARN_S) {
+        const by = off < 120 ? `${Math.round(off)} s` : off < 7200 ? `${Math.round(off / 60)} min` : `${Math.round(off / 3600)} h`;
+        notes.push(`this device's clock is ${by} ${offset > 0 ? "behind" : "ahead"}; the server's is used`);
+    }
+    return notes.join("; ");
+}
 // The marks of an answer to emcomm_frequencies: the IARU's centres for the
 // region and the station's own list.
 export function emergencyMarks(answer) {

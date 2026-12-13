@@ -519,7 +519,9 @@ in UTC), address, text, signature.
   signature, as divided by spaces: a number, a hyphenated word, "stop" and
   "X" count as one word each. The page counts them and warns when a message
   received does not agree with its check.
-- Filing time and date are those of writing the message, not of sending it.
+- Filing time and date are those of writing the message, not of sending it,
+  by the server's clock; the view says when this device's differs or the
+  server's is not synchronised (owner's decision 2026-12-13).
   The station of origin is the first one that sent it over the air. A message
   passed on keeps its preamble and text exactly.
 - Two templates are built in, chosen for each message: international
@@ -577,7 +579,8 @@ note, when it checked in and the last contact. Only the operator checks a
 station in, with a click or Enter; stations heard in the JS8 window are only
 offered. "Heard" notes a contact, "Check out" ends it; a message received,
 sent, confirmed or passed on is a contact with a station already in the list
-and adds nobody. "Hand over" writes down who takes over the duty, with a note.
+and adds nobody. A callsign typed by mistake can be taken off the list; its
+entries stay, with one that says so. "Hand over" writes down who takes over the duty, with a note.
 Every change is an entry that stays, with the account, and goes into the
 export and the print after the messages. Nothing of it transmits or changes
 the radio; "send to" only puts the callsign into the field of a message.
