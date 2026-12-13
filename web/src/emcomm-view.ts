@@ -166,7 +166,8 @@ export class EmcommView {
     for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>("#emcomm [data-mark]"))) {
       button.addEventListener("click", () => void this.mark(button.dataset.mark ?? ""));
     }
-    installHelp(el("emcomm"), el("emcomm-bubble"), () => this.direction === "received");
+    installHelp(el("emcomm"), el("emcomm-bubble"), () => this.direction === "received", () => this.field.template.value as Template);
+    this.field.template.value = this.kept().template; // the language of the help, before any message
     el("emcomm-own").hidden = !deps.admin;
     el<HTMLFormElement>("emcomm-own").addEventListener("submit", (e) => {
       e.preventDefault();

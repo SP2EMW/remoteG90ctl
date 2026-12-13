@@ -42,7 +42,8 @@ section 11:
   transmits nothing and scans nothing.
 - EmComm view: a "?" beside every field opens a bubble that says what to type
   there, with examples, for somebody new to such messages; another text for a
-  message being written down as received (owner's request 2026-12-13).
+  message being written down as received (owner's request 2026-12-13). In
+  Polish with the Polish template, otherwise in English.
 - Server: the EmComm **message log** (decisions.md D69). One log for the station, with
   the messages received and sent in the form of the IARU emergency procedure:
   numbers, the check counted, what happened to each message and which account

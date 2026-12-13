@@ -146,8 +146,16 @@ test("every field of the EmComm forms has a help text, and no text is left over"
   const without = ["emcomm-exercise", "emcomm-search"]; // a switch and a search, with tooltips of their own
   assert.deepEqual(fields.filter((id) => !without.includes(id)).sort(), Object.keys(HELP).sort());
   for (const id of Object.keys(HELP)) {
-    for (const received of [true, false]) assert.ok(helpFor(id, received).length > 30, id);
+    for (const received of [true, false]) {
+      const [english, polish] = ["international", "polish"].map((t) => helpFor(id, received, t));
+      assert.ok(english.length > 30 && polish.length > 30, id);
+      // Both languages have a text of their own wherever one of them has.
+      assert.equal(HELP[id].received === undefined, HELP[id].polish.received === undefined, id);
+      if (id !== "emcomm-template") assert.notEqual(english, polish, id);
+      else assert.ok(english === polish && english.includes("Alfa") && english.includes("polski"));
+    }
   }
   // What is heard is written down as it is: the check is never the operator's own count.
-  assert.match(helpFor("emcomm-check", true), /not what you counted/);
+  assert.match(helpFor("emcomm-check", true, "international"), /not what you counted/);
+  assert.match(helpFor("emcomm-check", true, "polish"), /a nie to, co sam policzyłeś/);
 });
