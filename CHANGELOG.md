@@ -34,6 +34,9 @@ section 11:
 
 ### Fixed
 
+- Backup and restore: `restore.sh` also brings back the JS8 mailbox, the JS8
+  relay choice and the DX cluster's settings, which it left out, and
+  `backup.sh` copies the JS8 mailbox consistently while the server runs.
 - README (EN and PL): JS8 was missing from the digital modes listed under
   what the program can't do.
 

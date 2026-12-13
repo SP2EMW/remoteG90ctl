@@ -69,8 +69,9 @@ if [[ -d $GUARD_DIR ]]; then
 fi
 if [[ -f $TX_LOG ]]; then cp -p "$TX_LOG" "$STAGE/tx.jsonl"; fi
 if [[ -d $SERVER_DIR ]]; then
-    find "$SERVER_DIR" -maxdepth 1 -type f ! -name 'logbook.sqlite*' ! -name 'emcomm.sqlite*' -exec cp -p {} "$STAGE/server/" \;
-    for database in logbook.sqlite emcomm.sqlite; do
+    # No database by cp: the server may be writing it (and its -wal file).
+    find "$SERVER_DIR" -maxdepth 1 -type f ! -name '*.sqlite*' -exec cp -p {} "$STAGE/server/" \;
+    for database in logbook.sqlite emcomm.sqlite js8-mailbox.sqlite; do
         [[ -f $SERVER_DIR/$database ]] || continue
         # SQLite's own backup: consistent although the server may be writing.
         "$VENV/bin/python" -I -c '
