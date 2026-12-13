@@ -25,6 +25,13 @@ section 11:
   leave room for, signs RTTY does not carry, the RTTY window not running or the
   radio not in L-D. Nothing is queued or repeated. The guard and the server's
   transmit path are unchanged.
+- EmComm messages by JS8 (decisions.md D69, owner's approval 2026-12-13): as
+  by RTTY, only on the operator's click on "Transmit" after a preview, through
+  the JS8 window (D68): each frame a lease of its own, with its limits and its
+  Stop. Refused before the first frame: a message whose frames do not all fit
+  in what is left of the duty cycle, JS8 reception not started, the radio off
+  the band's JS8 frequency, the server's clock not synchronised. The guard and
+  the server's transmit path are unchanged.
 - Rules for the EmComm view (decisions.md D69, D64 point 12, AGENTS.md section
   10): no rule is loosened for an emergency.
 
@@ -39,7 +46,7 @@ section 11:
   EXERCISE switch that marks every new message. "Read" shows a message in
   large type, part by part, in English or Polish, with callsigns and numbers
   spelled (a click spells any word) and the time on the air; the operator
-  transmits with the ordinary PTT. Sending by JS8 comes later.
+  transmits with the ordinary PTT.
 - EmComm view: **sending a message by RTTY** ("Send by RTTY…"): Polish and
   other letters RTTY has no code for are replaced, visibly. A message sent in
   full is written to the log as sent; one cut short as "interrupted", with the
@@ -47,6 +54,12 @@ section 11:
   the same way. "To EmComm" in the RTTY window puts the selected text, or the
   last message heard, into the form of a message received, its fields filled in
   as far as they can be told; you check and save it.
+- EmComm view: **sending a message by JS8** ("Send by JS8…"), as a MSG to a
+  station: one line with the procedure's "=" and "+" and JS8Call's checksum.
+  The preview shows the submode, the frames and how long they take. In an
+  exercise the word goes once before and once after the message. "To EmComm" in
+  the JS8 window and beside a message in its mailbox puts it into the form of a
+  message received and says when its checksum does not match.
 - EmComm view: **emergency frequencies** (decisions.md D69, D64 point 12): the
   IARU's centres of activity for the region of your locator, with their
   source, and the station's own list kept by the administrator (frequency,

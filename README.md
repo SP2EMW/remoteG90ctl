@@ -111,7 +111,7 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   part by part with spelling, to read it by voice with the ordinary PTT.
   The IARU's emergency frequencies of your region and the station's own list,
   each with a button that tunes the radio there. Works without internet.
-  Messages go out by RTTY after a preview, on your click; by JS8 later.
+  Messages go out by RTTY or JS8 after a preview, on your click.
 - **RTTY** (45.45 baud, 170 Hz): reception in the browser, with a right click on
   the waterfall setting the tones (a left click tunes); transmitting what you type and macros for
   ordinary contacts and contests, keyed by the server within the page's lease.

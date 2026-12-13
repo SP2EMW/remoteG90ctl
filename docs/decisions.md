@@ -544,8 +544,14 @@ message refused. JS8 goes as D68 says, to a station as MSG (with JS8Call's
 checksum). Sending is never repeated by the program. (Owner's approval of the
 course and the text, 2026-12-13:) the mode's own window must already run, on
 the frequency the message is to go out on: the view tunes nothing and opens
-nothing. The transmission begins and ends with both callsigns; an exercise has
-"EXERCISE" (or "CWICZENIA") three times before and after the message. A
+nothing. An RTTY transmission begins and ends with both callsigns, and an
+exercise has "EXERCISE" ("CWICZENIA" in the Polish template) three times before
+and after the message. In JS8 the word goes once before and once after it
+(owner's decision 2026-12-13): each repeat costs time there, and MSG has a
+checksum. A JS8 message is one line with "=" and "+"; the whole of it must fit
+in what is left of the duty cycle before its first frame goes. Refused as well:
+"=" or "+" standing alone in a field, and a free text beginning with "TO:",
+which JS8Call takes as mail for another station. A
 message sent in full is written to the log as sent by itself; one cut short
 (Stop, a limit, the connection lost) as "interrupted", with the reason, and
 does not count as sent. Whether it was confirmed is said by the operator. A

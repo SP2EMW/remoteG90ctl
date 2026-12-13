@@ -190,9 +190,9 @@ export const HELP: Readonly<Record<string, Help>> = {
   "emcomm-send-to": {
     text:
       "The callsign of the station that is to write the message down, for example DL1ABC. Agree with it first that it is ready. " +
-      "It is said at the beginning and at the end of the transmission, and written in the log.",
+      "It goes out with the message (RTTY: at the beginning and at the end) and is written in the log.",
     polish: {
-      text: "Znak stacji, która ma zapisać depeszę, na przykład DL1ABC. Najpierw upewnij się, że jest gotowa do odbioru. Znak idzie na początku i na końcu nadawania, zapisuje się też w dzienniku.",
+      text: "Znak stacji, która ma zapisać depeszę, na przykład DL1ABC. Najpierw upewnij się, że jest gotowa do odbioru. Znak idzie razem z depeszą (w RTTY na początku i na końcu) i zapisuje się w dzienniku.",
     },
   },
   "emcomm-read-station": {

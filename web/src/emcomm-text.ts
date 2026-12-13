@@ -4,9 +4,11 @@
 // (decisions.md D69). Pure functions; nothing here transmits.
 //
 // RTTY has neither "=" nor "+", the separators of the IARU procedure, so "BT"
-// and "AR" go as words on lines of their own.
+// and "AR" go as words on lines of their own. JS8 has both: a message goes in
+// one line, as a MSG to a station.
 
 import { missing, type Content, type Template } from "./emcomm.js";
+import { withoutChecksum } from "./js8-mailbox.js";
 
 // Letters and signs a mode has no code for, and what goes instead; accents
 // (ą, é, ü) are taken off by decomposition.
@@ -44,8 +46,8 @@ export function toPlain(text: string, carries: (char: string) => boolean): Plain
 }
 
 const EXERCISE: Readonly<Record<Template, string>> = {
-  international: "EXERCISE EXERCISE EXERCISE",
-  polish: "CWICZENIA CWICZENIA CWICZENIA",
+  international: "EXERCISE",
+  polish: "CWICZENIA",
 };
 const RTTY_LINE = 68; // printers and windows of 69 columns and more
 
@@ -82,12 +84,48 @@ function wrap(text: string): string {
 // The whole RTTY transmission, as it is written (toPlain makes it Baudot's).
 export function rttyMessage(c: Content, me: string, to: string): string {
   const calls = `${to} DE ${me}`;
-  const exercise = c.exercise ? [EXERCISE[c.template]] : [];
+  // Three times: RTTY corrects no errors, and it takes only seconds.
+  const word = EXERCISE[c.template];
+  const exercise = c.exercise ? [`${word} ${word} ${word}`] : [];
   const body =
     c.form === "free"
       ? [c.text]
       : [preamble(c), "BT", c.address, "BT", c.text, ...(c.signature === "" ? [] : ["BT", c.signature]), "AR"];
   return `\n${[calls, ...exercise, ...body, ...exercise, `${calls} K`].map(wrap).join("\n")}\n`;
+}
+
+// The message as JS8 sends it, after the calls: one line, the procedure's own
+// separators. An exercise says so once before and once after it (owner's
+// decision 2026-12-13): every word costs time, and MSG has a checksum.
+export function js8Message(c: Content): string {
+  const exercise = c.exercise ? [EXERCISE[c.template]] : [];
+  const body =
+    c.form === "free"
+      ? [c.text]
+      : [preamble(c), "=", c.address, "=", c.text, ...(c.signature === "" ? [] : ["=", c.signature]), "+"];
+  return ["MSG", ...exercise, ...body, ...exercise].join(" ").replace(/\s+/g, " ").trim();
+}
+
+// Whether JS8 has a code for a capital letter, a figure or a sign.
+export function carriesJs8(char: string): boolean {
+  return /^[ -`{-~]$/.test(char);
+}
+
+// What in a message JS8 would take for something else, or "".
+export function js8Clash(c: Content): string {
+  if (c.form === "free") {
+    // "MSG TO:" is JS8Call's command to keep mail for another station.
+    return !c.exercise && /^\s*TO:/i.test(c.text) ? "a text beginning with “TO:” is taken as mail for another station" : "";
+  }
+  const alone = [c.place, c.address, c.text, c.signature].some((part) => /(?:^|\s)[=+](?=\s|$)/.test(part));
+  return alone ? "“=” or “+” standing alone separates the parts of a message" : "";
+}
+
+// Seconds the transmitter is keyed for a JS8 message: each frame is a lease of
+// its own, from a little before its period to a little after its signal.
+const JS8_KEYED_EXTRA_S = 0.8;
+export function js8Seconds(frames: number, frameS: number, startDelayS: number): number {
+  return frames * (frameS + startDelayS + JS8_KEYED_EXTRA_S);
 }
 
 const BAUD = 45.45;
@@ -122,6 +160,7 @@ export function notReady(c: Content, ours: boolean): string {
 export interface Received {
   content: Partial<Content> & { text: string };
   station: string; // who sent it, "" when the text does not say
+  checksum: boolean | null; // a JS8 MSG's: whether it matches; null: none to check
 }
 
 // A message as received by a digital mode, put into the fields as far as it
@@ -130,20 +169,32 @@ export interface Received {
 // text is the text, and what is not understood of the preamble goes to the
 // place of origin.
 export function readReceived(raw: string): Received {
-  const text = raw.replace(/\r/g, "").trim();
+  let text = raw.replace(/\r/g, "").trim();
+  // "SP1ABC: DL1ABC MSG text checksum", as the JS8 window shows it.
+  const js8 = /(?:^|\s)([A-Z0-9/]{3,12}): @?[A-Z0-9/]{3,12} MSG\s+(\S.*)$/s.exec(text);
+  let checksum: boolean | null = null;
+  if (js8 !== null) {
+    const whole = withoutChecksum(js8[2].replace(/\s+/g, " "));
+    checksum = whole !== null;
+    text = whole ?? js8[2];
+  }
   const calls = /\b[A-Z0-9/]{3,12} DE ([A-Z0-9/]*\d[A-Z0-9/]*[A-Z])\b/.exec(text);
-  const station = calls?.[1] ?? "";
-  const exercise = /\b(EXERCISE|CWICZENIA)\s+\1\b/.test(text);
-  const polish = /\bCWICZENIA\s+CWICZENIA\b/.test(text);
-  const common = { exercise, ...(polish ? { template: "polish" as const } : {}) };
+  const station = js8?.[1] ?? calls?.[1] ?? "";
   const start = text.search(/\bNR\s*\d/);
   const message = start < 0 ? text : text.slice(start);
   // "+" or AR ends it; AR only as a word of its own.
   const end = message.search(/(?:^|\s)(?:AR|\+)(?=\s|$)/);
+  // The mark of an exercise: repeated (RTTY), or once outside the message
+  // (JS8). Once inside, it is only a word of the text.
+  const around = start < 0 ? null : /\b(EXERCISE|CWICZENIA)\b/.exec(text.slice(0, start)) ?? (end < 0 ? null : /^\s*(?:AR|\+)\s+(EXERCISE|CWICZENIA)\b/.exec(message.slice(end)));
+  const framed = start < 0 && js8 !== null ? /^(EXERCISE|CWICZENIA) (.*) \1$/s.exec(text) : null;
+  if (framed !== null) text = framed[2];
+  const mark = (/\b(EXERCISE|CWICZENIA)\s+\1\b/.exec(text) ?? around ?? framed)?.[1];
+  const common = { exercise: mark !== undefined, ...(mark === "CWICZENIA" ? { template: "polish" as const } : {}) };
   const parts = (end < 0 ? message : message.slice(0, end))
     .split(/(?:^|\s)(?:BT|=)(?=\s|$)/)
     .map((p) => p.replace(/\s+/g, " ").trim());
-  if (start < 0 || parts.length < 3) return { content: { ...common, form: "free", text }, station };
+  if (start < 0 || parts.length < 3) return { content: { ...common, form: "free", text }, station, checksum };
   const [head, address, body, ...signature] = parts;
   const words = head.replace(/^NR\s*/, "").split(" ");
   const take = (test: RegExp, from = 0): string => {
@@ -174,6 +225,7 @@ export function readReceived(raw: string): Received {
       signature: signature.join(" "),
     },
     station,
+    checksum,
   };
 }
 

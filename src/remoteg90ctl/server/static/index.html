@@ -172,6 +172,7 @@
       <button id="js8-cq" type="button" title="Put a CQ with your grid in the text field (and clear &quot;to&quot;); Send transmits it">CQ</button>
       <button id="js8-stop" type="button" title="Stop transmitting at once; frames not yet sent are dropped">Stop</button>
       <button id="js8-log" type="button" title="Log this QSO: the station log opens with the station in &quot;to&quot;, its locator, the reports and JS8">Log</button>
+      <button id="js8-emcomm" type="button" title="The selected text, or the last message heard with a number (NR 4 …), to the EmComm view as a message received; you check and save it there">To EmComm</button>
       <label id="js8-hb-auto-label"><input id="js8-hb-auto" type="checkbox" disabled> HB</label>
       <label id="js8-auto-label"><input id="js8-auto" type="checkbox" disabled> AUTO</label>
       <label id="js8-relay-label" hidden title="Relay for the whole station (administrator only; never above the server's [js8] relay): off — requests to pass a message on are only shown; ask — they wait for Forward in the mailbox; auto — passed on by themselves while AUTO is ticked">relay <select id="js8-relay"><option value="off">off</option><option value="ask">ask</option><option value="auto">auto</option></select></label>
@@ -717,6 +718,7 @@
           <div class="emcomm-line">
             <label>send to <input id="emcomm-send-to" maxlength="20" size="9" autocapitalize="characters"></label>
             <button id="emcomm-send-rtty" type="button" title="Shows what would go on the air; nothing is transmitted before “Transmit”">Send by RTTY…</button>
+            <button id="emcomm-send-js8" type="button" title="Shows what would go on the air; nothing is transmitted before “Transmit”">Send by JS8…</button>
           </div>
           <div id="emcomm-preview" hidden>
             <div id="emcomm-preview-facts"></div>

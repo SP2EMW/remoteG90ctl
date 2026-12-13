@@ -23,7 +23,7 @@ import { CwSkimmer, splitCalls } from "./cw.js";
 import { makeFloating } from "./floating.js";
 import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
 import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
-import { buildFrames, isOwnGroup, JscEncoder, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
+import { buildFrames, checksum16, isOwnGroup, JscEncoder, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
 import { formatJs8Snr, parseQuery, replyText } from "./js8-reply.js";
 import { baseCall, deliveryText, isMailGroup, messageIds, parseMail, relayedMail, waitingFor } from "./js8-mailbox.js";
 import { alongPath, forwardText, parseRelay } from "./js8-relay.js";
@@ -36,7 +36,7 @@ import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
 import { SHORTCUTS, actionFor, adjacentBand, givesFocusBack, gridStep, nextAgc, rfGainStep, typingTarget, } from "./keys.js";
 import { tuneTarget } from "./emcomm.js";
-import { lastMessage } from "./emcomm-text.js";
+import { js8Seconds, lastMessage } from "./emcomm-text.js";
 import { EmcommView } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
 import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
@@ -4297,6 +4297,12 @@ class Js8Window {
         this.relays = [];
         this.mailRows = el("js8-mail-rows");
         this.mailState = el("js8-mail-state");
+        this.clockSynchronized = false; // as the server last said; it checks again itself
+        this.messageStopped = null;
+        this.messageProgress = () => { };
+        this.messageOnAir = false;
+        // Received text for the EmComm view (set in main).
+        this.onMessageReceived = () => { };
         // Set by the page: called before reception starts (it ends a pause).
         this.beforeStart = async () => { };
         // The "to" list: JS8Call's groups, ours, and the operator's own, which the
@@ -4430,6 +4436,62 @@ class Js8Window {
     keep() {
         saveSetting(JS8_KEY, JSON.stringify(this.stored));
     }
+    // ---- A message of the EmComm view (D69). It goes out as any message typed
+    // here (D68): one frame a period, each a lease of this page, with every
+    // limit and Stop.
+    // Why a message cannot go now, or "" when it can. The window is started and
+    // the band chosen by the operator, not by the message.
+    get notReady() {
+        if (!this.running)
+            return "open the JS8 window first (in the Radio view), choose the band and press Start";
+        if (this.sending || this.messageStopped !== null)
+            return "a JS8 transmission is under way";
+        const off = this.offFrequency();
+        if (off !== null)
+            return off;
+        if (this.serverNow() === null)
+            return "the server's clock is not known yet; wait a moment";
+        if (!this.clockSynchronized)
+            return "the server's clock is not synchronised";
+        return "";
+    }
+    // How a message would go: what is read, and the time it takes.
+    async planMessage(to, text) {
+        const { encoder, reader } = await this.wordList();
+        const frames = this.framesOf(to, text, encoder);
+        if (frames === null)
+            return null;
+        const mode = this.txSubmode();
+        return {
+            shown: frames.map((f) => unpackFrame(f.frame, f.flags, reader).text).join("").trim(),
+            submode: mode.name,
+            tone: this.stored.tone,
+            frames: frames.length,
+            seconds: js8Seconds(frames.length, 79 * (mode.nsps / RATE), mode.startDelayMs / 1000),
+            lasts: frames.length * mode.seconds,
+        };
+    }
+    // Sends `text` to a station and says how it ended: in full, or why it was cut.
+    async sendMessage(to, text, progress) {
+        const why = this.notReady;
+        if (why !== "")
+            return { complete: false, onAir: false, why };
+        this.messageOnAir = false;
+        this.messageProgress = progress;
+        // A stop ends it at once, also while it waits for its next period.
+        const stopped = new Promise((resolve) => (this.messageStopped = resolve));
+        const result = await Promise.race([
+            this.send(to, text).then((sent) => (sent ? null : this.txState.textContent || "not sent")),
+            stopped,
+        ]);
+        this.messageStopped = null;
+        this.messageProgress = () => { };
+        return result === null ? { complete: true, onAir: true, why: "" } : { complete: false, onAir: this.messageOnAir, why: result };
+    }
+    stopMessage() {
+        if (this.messageStopped !== null)
+            this.halt("");
+    }
     tune() {
         const dial = JS8_DIAL_HZ[this.stored.band];
         this.tunedAt = performance.now();
@@ -4505,6 +4567,7 @@ class Js8Window {
         });
         const collectors = this.collectors;
         audio.onClock = (clock) => {
+            this.clockSynchronized = clock.synchronized === true;
             for (const c of collectors)
                 c.setClock(clock);
             // The server's clock, for the periods to transmit in (as FT8/FT4).
@@ -4868,7 +4931,9 @@ class Js8Window {
                 actions.append(button("Reply", `Put ${m.from_call} in "to"`, () => {
                     this.setTo(m.from_call);
                     this.textInput.focus();
-                }));
+                }), 
+                // Its checksum was checked when it was kept; where it was heard is not kept.
+                button("To EmComm", "To the EmComm view as a message received; you check and save it there", () => this.onMessageReceived(`${m.from_call}: ${this.mycall} MSG ${m.text} ${checksum16(m.text)}`, null)));
             }
             else if (m.delivered !== null) {
                 state = `for ${m.to_call}, handed out`;
@@ -5031,6 +5096,24 @@ class Js8Window {
             this.fillText(`CQ CQ CQ ${this.locator.slice(0, 4).toUpperCase()}`.trim());
         });
         el("js8-stop").addEventListener("click", () => this.halt(""));
+        // The selected text, or the last message heard ("NR 4 ..."), to the EmComm
+        // view as a message received; the operator checks and saves it there.
+        const toEmcomm = el("js8-emcomm");
+        let selected = "";
+        toEmcomm.addEventListener("pointerdown", () => {
+            const selection = window.getSelection();
+            const inside = selection !== null && selection.rangeCount > 0 && this.rows.contains(selection.getRangeAt(0).commonAncestorContainer);
+            selected = inside ? selection.toString().trim() : "";
+        });
+        toEmcomm.addEventListener("click", () => {
+            const heard = this.lines.filter((l) => !l.key.startsWith("tx:") && /\bNR\s*\d/.test(l.text));
+            const raw = selected !== "" ? selected : (heard[heard.length - 1]?.text.trim() ?? "");
+            selected = "";
+            if (raw === "")
+                errorBox.show("JS8: select the message in the list first");
+            else
+                this.onMessageReceived(raw, this.radio.frequencyHz);
+        });
         for (const kind of ["pointerdown", "keydown"]) {
             document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
         }
@@ -5510,6 +5593,7 @@ class Js8Window {
                 this.halt(`JS8 transmission refused: ${String(answer.message ?? answer.error)}`);
                 return false;
             }
+            this.messageOnAir = true;
             const duration = typeof answer.duration_s === "number" ? answer.duration_s : mode.seconds;
             const timeout = window.setTimeout(() => this.sentWaiter?.(false), start + mode.startDelayMs + duration * 1000 - (this.serverNow() ?? start) + JS8_SENT_GRACE_MS);
             const ok = await sent;
@@ -5539,6 +5623,7 @@ class Js8Window {
                 this.outgoing.line = line;
                 this.outgoing.sent = i + 1;
             }
+            this.messageProgress((i + 1) / frames.length);
             this.show();
         }
         // The last message sent in full, for an AGN? (not a heartbeat or its acknowledgement).
@@ -5600,6 +5685,7 @@ class Js8Window {
             void this.connection.request("tx_release", { lease });
         this.sentWaiter?.(false);
         this.markCut(why);
+        this.messageStopped?.(why === "" ? "stopped by the operator" : why.replace(/^JS8( transmission)?( stopped| refused)?:?\s*/, ""));
         if (this.sending)
             this.finishTx(why === "" ? "stopped" : "");
         if (why !== "")
@@ -6516,11 +6602,19 @@ async function main() {
         rtty: {
             notReady: () => rtty.notReady,
             hz: () => rtty.markOnAirHz,
-            send: (text, progress) => rtty.sendMessage(text, progress),
+            send: (text, progress) => rtty.sendMessage(text, (sent) => progress(sent / text.length)),
             stop: () => rtty.stopMessage(),
+        },
+        js8: {
+            notReady: () => js8.notReady,
+            hz: () => radio.frequencyHz, // the dial, as JS8 frequencies are given
+            plan: (to, text) => js8.planMessage(to, text),
+            send: (to, text, progress) => js8.sendMessage(to, text, progress),
+            stop: () => js8.stopMessage(),
         },
     });
     rtty.onMessageReceived = (raw, hz) => emcomm.receive(raw, "RTTY", hz);
+    js8.onMessageReceived = (raw, hz) => emcomm.receive(raw, "JS8", hz);
     installResizeHandle();
     installColumnHandles();
     const paused = installPause(connection, listening, digital, js8);
