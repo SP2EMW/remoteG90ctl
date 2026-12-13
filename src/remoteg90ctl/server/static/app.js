@@ -35,7 +35,7 @@ import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
 import { SHORTCUTS, actionFor, adjacentBand, givesFocusBack, gridStep, nextAgc, rfGainStep, typingTarget, } from "./keys.js";
-import { tuneTarget } from "./emcomm.js";
+import { emergencyAt, emergencyMarks, tuneTarget } from "./emcomm.js";
 import { js8Seconds, lastMessage } from "./emcomm-text.js";
 import { EmcommView } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
@@ -102,6 +102,7 @@ function el(id) {
     return found;
 }
 const PLAN_STRIP_PX = 5;
+const EMERGENCY_COLOUR = "#ff5fd0"; // emergency frequencies (D69), on the scale and the spectrum
 const PLAN_COLOURS = {
     cw: "#3d6fd1",
     narrow: "#9a5ad6",
@@ -282,6 +283,10 @@ class Waterfall {
         // (D54), drawn as a strip at the top of the scale. Display only: the server
         // refuses transmissions outside the bands.
         this.bandplan = null;
+        // Emergency frequencies (D69): a triangle on the scale with a line as wide as
+        // the centre of activity, and a name over the spectrum. Display only: a
+        // click there tunes as anywhere else.
+        this.emergency = [];
         document.addEventListener("visibilitychange", () => {
             if (document.hidden || !this.stale)
                 return;
@@ -295,7 +300,9 @@ class Waterfall {
         this.installGestures();
         this.scale.addEventListener("mousemove", (e) => {
             const hz = this.scaleHz(e.offsetX);
-            this.scale.title = hz === null ? "" : this.planAt(hz);
+            const line = this.history[0];
+            const nearHz = line === undefined ? 0 : (6 * line.spanHz) / this.zoom / Math.max(1, this.scale.clientWidth); // under the triangle
+            this.scale.title = hz === null ? "" : [this.planAt(hz), emergencyAt(this.emergency, hz, nearHz)].filter((t) => t !== "").join("\n");
         });
         // A spotted call: its country and the spot (owner's choice 2026-11-27).
         this.spectrum.addEventListener("mousemove", (e) => {
@@ -467,6 +474,7 @@ class Waterfall {
         ctx.beginPath();
         values.forEach((db, x) => (x === 0 ? ctx.moveTo(x, y(db)) : ctx.lineTo(x, y(db))));
         ctx.stroke();
+        this.drawEmergency(ctx, line, height);
         this.drawVfoMark(ctx, line, height);
         this.drawMarks(ctx, line, height);
         this.drawSpots(ctx, line);
@@ -658,6 +666,64 @@ class Waterfall {
     get planSegments() {
         return this.bandplan?.region === null ? null : (this.bandplan?.segments ?? null);
     }
+    setEmergency(marks) {
+        this.emergency = marks;
+        this.scaleDrawn = "";
+        const line = this.history[0];
+        if (line === undefined)
+            return;
+        this.drawScale(line);
+        if (this.scaleOnlySpan === null)
+            this.drawSpectrum(line);
+    }
+    drawEmergencyOnScale(ctx, line, width) {
+        if (line.centerHz === null)
+            return;
+        const px = devicePixelRatio;
+        const top = PLAN_STRIP_PX * px;
+        ctx.fillStyle = EMERGENCY_COLOUR;
+        for (const mark of this.emergency) {
+            const left = Math.max(0, this.hzPixel(line, mark.hz - mark.spanHz, width));
+            const right = Math.min(width, this.hzPixel(line, mark.hz + mark.spanHz, width));
+            if (right > left)
+                ctx.fillRect(left, top, right - left, px);
+            const x = this.hzPixel(line, mark.hz, width);
+            if (x < 0 || x > width)
+                continue;
+            ctx.beginPath();
+            ctx.moveTo(x - 5 * px, top);
+            ctx.lineTo(x + 5 * px, top);
+            ctx.lineTo(x, top + 7 * px);
+            ctx.fill();
+        }
+    }
+    drawEmergency(ctx, line, height) {
+        if (line.centerHz === null || this.emergency.length === 0)
+            return;
+        const width = ctx.canvas.width;
+        const px = devicePixelRatio;
+        ctx.save();
+        ctx.font = `${10 * px}px sans-serif`;
+        ctx.fillStyle = ctx.strokeStyle = EMERGENCY_COLOUR;
+        ctx.setLineDash([2 * px, 4 * px]);
+        let free = 0; // names do not cover each other; the line and the tooltip stay
+        for (const mark of this.emergency) {
+            const x = this.hzPixel(line, mark.hz, width);
+            if (x < 0 || x > width)
+                continue;
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, height);
+            ctx.stroke();
+            const name = ctx.measureText(mark.text).width;
+            const at = x + 3 * px + name > width ? x - 3 * px - name : x + 3 * px;
+            if (at < free)
+                continue;
+            ctx.fillText(mark.text, at, height - 4 * px);
+            free = at + name + 4 * px;
+        }
+        ctx.restore();
+    }
     // What the band plan says at a frequency, for the scale's tooltip.
     planAt(hz) {
         const plan = this.bandplan;
@@ -714,6 +780,7 @@ class Waterfall {
         ctx.fillRect(0, 0, width, height);
         this.drawPlan(ctx, line, width);
         this.drawJs8Bands(ctx, line, width);
+        this.drawEmergencyOnScale(ctx, line, width);
         if (this.scaleOnlySpan !== null)
             this.drawDialOnScale(ctx, line, width, height);
         const viewHz = line.spanHz / this.zoom;
@@ -1017,6 +1084,13 @@ class Connection {
             bins *= 2;
         this.send("waterfall_subscribe", { bins, speed: this.speedSelect.value });
     }
+    // The emergency frequencies for the scale, also after the administrator changed the list.
+    loadEmergency() {
+        void this.request("emcomm_frequencies").then((answer) => {
+            if (answer.ok === true)
+                this.view.setEmergency(emergencyMarks(answer));
+        });
+    }
     open() {
         // wss behind an HTTPS proxy (tailscale serve, D38), ws on loopback.
         const scheme = location.protocol === "https:" ? "wss" : "ws";
@@ -1042,6 +1116,7 @@ class Connection {
                 if (answer.ok === true)
                     this.view.setBandplan(answer);
             });
+            this.loadEmergency();
             this.resources.connected();
             this.systemLog.connected();
             this.onOpen();
@@ -1060,6 +1135,8 @@ class Connection {
                 return;
             }
             const message = JSON.parse(String(e.data));
+            if (message.event === "emcomm_frequencies_changed")
+                this.loadEmergency();
             const waiting = typeof message.id === "number" ? this.pending.get(message.id) : undefined;
             if (waiting !== undefined) {
                 this.pending.delete(message.id);
