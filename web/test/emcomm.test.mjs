@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  emergencyAt,
+  emergencyMarks,
   MAX_REQUEST_BYTES,
   chunks,
   countWords,
@@ -131,6 +133,16 @@ test("Set radio sets the mode in which the page can send voice", () => {
   assert.equal(at(7_032_000, "CW").mode, "L-D");
   assert.deepEqual([3_760_000, 14_300_000].map((freq_hz) => shownMode({ freq_hz, mode: "SSB" })), ["LSB", "USB"]);
   assert.equal(shownMode({ freq_hz: 7_078_000, mode: "JS8" }), "JS8");
+});
+
+test("the emergency frequencies marked over the waterfall", () => {
+  const own = { id: 1, freq_hz: 3_740_000, mode: "SSB", name: "SP net", source: "net rules 2026" };
+  const marks = emergencyMarks({ iaru: [3_760_000, 7_110_000], span_hz: 20_000, station: [own] });
+  assert.deepEqual(marks.map((m) => [m.hz, m.spanHz, m.text]), [[3_740_000, 0, "SP net"], [3_760_000, 20_000, "EmComm"], [7_110_000, 20_000, "EmComm"]]);
+  assert.equal(emergencyAt(marks, 3_755_000, 100), "IARU emergency centre of activity 3760 kHz, ±20 kHz");
+  assert.equal(emergencyAt(marks, 3_740_050, 100), "SP net: 3740 kHz LSB (net rules 2026); IARU emergency centre of activity 3760 kHz, ±20 kHz");
+  assert.equal(emergencyAt(marks, 3_739_000, 100), "");
+  assert.deepEqual(emergencyMarks({ iaru: [], span_hz: 20_000, station: [] }), []); // no locator, no region
 });
 
 test("a centre of activity is a span, not a frequency", () => {

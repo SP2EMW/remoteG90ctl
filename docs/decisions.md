@@ -583,7 +583,9 @@ or 3985, 7060, 7240 or 7275, 14300, 18160 and 21360 kHz; Region 3 3600, 7110,
 14300, 18160 and 21360 kHz (IARU Region 1's page, updated 2026-09-19). They
 are centres: traffic may be within ±20 kHz. The IARU gives none for RTTY or
 JS8, so none is built in. The administrator keeps the station's own list,
-each entry with its mode and source. "Set radio" is D64 point 12. The view, the log
+each entry with its mode and source. Both are marked on the scale and the
+spectrum of the Radio view (owner's decision 2026-12-13): a display only, a
+click there tunes as anywhere else. "Set radio" is D64 point 12. The view, the log
 and the export say USB and LSB for the radio's U-D and L-D (owner's decision
 2026-12-13): that is what they are on the air.
 

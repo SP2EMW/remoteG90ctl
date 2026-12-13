@@ -241,6 +241,25 @@ export function requestBytes(fields) {
 export function onAirMode(mode) {
     return mode === "U-D" ? "USB" : mode === "L-D" ? "LSB" : (mode ?? "");
 }
+// The marks of an answer to emcomm_frequencies: the IARU's centres for the
+// region and the station's own list.
+export function emergencyMarks(answer) {
+    const khz = (hz) => `${hz / 1000} kHz`;
+    const spanHz = Number(answer.span_hz) || 0;
+    const iaru = Array.isArray(answer.iaru) ? answer.iaru : [];
+    const own = Array.isArray(answer.station) ? answer.station : [];
+    return [
+        ...iaru.map((hz) => ({ hz, spanHz, text: "EmComm", title: `IARU emergency centre of activity ${khz(hz)}, ±${spanHz / 1000} kHz` })),
+        ...own.map((f) => ({ hz: f.freq_hz, spanHz: 0, text: f.name, title: `${f.name}: ${khz(f.freq_hz)} ${shownMode(f)} (${f.source})` })),
+    ].sort((a, b) => a.hz - b.hz);
+}
+// What the marks say at a frequency, `nearHz` either side of an exact one.
+export function emergencyAt(marks, hz, nearHz) {
+    return marks
+        .filter((m) => Math.abs(m.hz - hz) <= Math.max(m.spanHz, nearHz))
+        .map((m) => m.title)
+        .join("; ");
+}
 // Where "Set radio" puts the radio (D64 point 12): voice on the frequency itself
 // in L-D below 10 MHz and U-D above, on 60 m in U-D (USB is used there); JS8 on its dial in U-D; CW and RTTY as a
 // spot of the DX cluster, so that the signal is heard at the usual tone.
