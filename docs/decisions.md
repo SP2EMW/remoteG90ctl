@@ -560,7 +560,11 @@ preview says that a group's message has no single addressee and that the
 confirmations must be collected. A
 message sent in full is written to the log as sent by itself; one cut short
 (Stop, a limit, the connection lost) as "interrupted", with the reason, and
-does not count as sent. Whether it was confirmed is said by the operator. A
+does not count as sent. While it is being sent, and until the log has it, the
+message cannot be changed or deleted; the log keeps the text that went out.
+The entry is kept in the browser until it is in the log, so that a page closed
+in the middle does not lose it, and its time is the server's (review
+2026-12-13). Whether it was confirmed is said by the operator. A
 message received is passed on in the same way, with its own preamble and text
 unchanged. "To EmComm" in the mode's window puts received text into the form of
 a message received; the operator checks it and saves it.

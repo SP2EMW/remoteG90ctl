@@ -66,6 +66,8 @@ MAX_POWER = 40  # "battery", "mains, generator"
 MAX_OPERATOR = 40
 MAX_DUTY = 20  # hand-overs listed
 OUT_SHOWN_S = 86400  # a station checked out is still listed for a day
+MAX_AGO_S = 30 * 86400  # an entry written down afterwards
+SAME_EVENT_S = 10  # the page sends an entry again when it did not hear the answer
 # What happened to a message that means a contact with the station named.
 CONTACT_STATES = ("received", "sent", "confirmed", "passed_on")
 CALL = re.compile(r"(?=.*[0-9A-Z])[A-Z0-9/]{1,20}")
@@ -488,19 +490,34 @@ class EmcommLog:
         return self.get(message_id)
 
     def mark(
-        self, account: str, message_id: int, state: object, event: object = None
+        self,
+        account: str,
+        message_id: int,
+        state: object,
+        event: object = None,
+        content: object = None,
     ) -> dict[str, Any]:
         """Something happened to a message: the operator says so. Nothing is
-        sent by this."""
+        sent by this. ``content``: what was sent, when the page sent it; a draft
+        changed since then keeps it as the first version, the change being a
+        correction made later."""
         happened = self._event_fields(event)
+        sent_body = None if content is None else clean_content(content)
         with self._transaction():
             row = self._row(message_id)
+            if self._written_already(message_id, state, account, happened):
+                return self.get(message_id)
             states = SENT_STATES if row["direction"] == "sent" else RECEIVED_STATES
             wanted = _choice(state, "state", states)
             if row["state"] == "draft":
                 if wanted not in ("sent", "interrupted"):
                     raise _invalid("state: a draft is first sent")
-                self._refuse_incomplete(self._summary(row)["content"])
+                body = self._summary(row)["content"]
+                if sent_body is not None:
+                    sent_body = self._as_ours(sent_body)
+                self._refuse_incomplete(body if sent_body is None else sent_body)
+                if sent_body is not None and sent_body != body:
+                    self._keep_what_was_sent(message_id, sent_body, account, happened["at"])
             count = self._db.execute(
                 "SELECT COUNT(*) FROM event WHERE message_id=?", (message_id,)
             ).fetchone()[0]
@@ -509,6 +526,35 @@ class EmcommLog:
             self._insert_event(message_id, wanted, account, happened)
             self._db.execute("UPDATE message SET state=? WHERE id=?", (wanted, message_id))
         return self.get(message_id)
+
+    def _written_already(
+        self, message_id: int, state: object, account: str, happened: dict[str, Any]
+    ) -> bool:
+        last = self._db.execute(
+            "SELECT * FROM event WHERE message_id=? ORDER BY id DESC LIMIT 1", (message_id,)
+        ).fetchone()
+        return (
+            last is not None
+            and (last["state"], last["account"]) == (state, account)
+            and all(last[k] == happened[k] for k in ("station", "freq_hz", "mode", "note"))
+            and abs(last["at"] - happened["at"]) < SAME_EVENT_S
+        )
+
+    def _keep_what_was_sent(
+        self, message_id: int, sent: dict[str, Any], account: str, at: float
+    ) -> None:
+        latest = self._db.execute(
+            "SELECT n, at, account, content FROM version WHERE message_id=?"
+            " ORDER BY n DESC LIMIT 1",
+            (message_id,),
+        ).fetchone()
+        self._db.execute("DELETE FROM version WHERE message_id=?", (message_id,))
+        self._insert_version(message_id, 1, at, account, sent)
+        changed = json.loads(latest["content"])
+        if not missing_fields(changed):  # half a correction is none
+            self._insert_version(message_id, 2, latest["at"], latest["account"], changed)
+        number = sent["number"] if missing_fields(changed) else changed["number"]
+        self._db.execute("UPDATE message SET number=? WHERE id=?", (number, message_id))
 
     def delete(self, message_id: int) -> None:
         """Only a draft: what was sent or received stays in the log."""
@@ -540,7 +586,7 @@ class EmcommLog:
         fields = {} if event is None else event
         if not isinstance(fields, dict):
             raise _invalid("event: an object expected")
-        unknown = set(fields) - {"at", "station", "freq_hz", "mode", "note"}
+        unknown = set(fields) - {"at", "ago_s", "station", "freq_hz", "mode", "note"}
         if unknown:
             raise _invalid(f"event: unknown field(s) {', '.join(sorted(map(str, unknown)))}")
         return {
@@ -551,8 +597,18 @@ class EmcommLog:
 
     def _when_and_where(self, fields: dict[str, Any]) -> dict[str, Any]:
         at = fields.get("at")
+        ago = fields.get("ago_s")  # by the page's clock, which may be wrong as a clock
         now = self._clock()
-        if at is None:
+        if ago is not None:
+            if (
+                at is not None
+                or isinstance(ago, bool)
+                or not isinstance(ago, int | float)
+                or not 0 <= ago <= MAX_AGO_S
+            ):
+                raise _invalid("ago_s: seconds since it happened, without 'at'")
+            at = now - ago
+        elif at is None:
             at = now
         elif (
             isinstance(at, bool)
@@ -617,6 +673,7 @@ class EmcommLog:
             (MAX_DUTY,),
         )
         return {
+            "now": self._clock(),
             "stations": [dict(r) for r in rows],
             "duty": [{**dict(d), "exercise": bool(d["exercise"])} for d in duty],
         }

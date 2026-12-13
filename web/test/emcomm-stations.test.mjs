@@ -23,8 +23,8 @@ test("the last contact and how long ago it was", () => {
 });
 
 test("stations heard by JS8 are offered unless they are in the net", () => {
-  const heard = (call, ago) => ({ call, grid: null, snr: -10, at: (NOW - ago) * 1000 });
+  const heard = (call, ago) => ({ call, grid: null, snr: -10, at: (NOW - ago) * 1000, ago });
   const list = [heard("SP1ABC", 10), heard("DL1ABC", 300), heard("OK1XYZ", 60), heard("SP2XYZ", 3601), heard("5MURAVO5F", 5), heard("@ALLCALL", 5)];
   const inNet = [station("SP1ABC", 1, 1), station("OK1XYZ", 1, 1, 2)]; // the second has left
-  assert.deepEqual(candidates(list, inNet, NOW).map((h) => h.call), ["OK1XYZ", "DL1ABC"]);
+  assert.deepEqual(candidates(list, inNet).map((h) => h.call), ["OK1XYZ", "DL1ABC"]);
 });

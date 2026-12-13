@@ -127,11 +127,11 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "emcomm_get": frozenset({"message_id"}),
     "emcomm_add": frozenset({"direction", "content", "event"}),
     "emcomm_update": frozenset({"message_id", "content"}),
-    "emcomm_mark": frozenset({"message_id", "state", "event"}),
+    "emcomm_mark": frozenset({"message_id", "state", "event", "content"}),
     "emcomm_delete": frozenset({"message_id"}),
     "emcomm_stations": frozenset(),
     "emcomm_station_in": frozenset(
-        {"call", "place", "power", "note", "at", "freq_hz", "mode", "exercise"}
+        {"call", "place", "power", "note", "at", "ago_s", "freq_hz", "mode", "exercise"}
     ),
     "emcomm_station_heard": frozenset({"call", "freq_hz", "mode", "exercise"}),
     "emcomm_station_out": frozenset({"call", "freq_hz", "mode", "exercise"}),

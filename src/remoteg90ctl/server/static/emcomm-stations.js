@@ -24,10 +24,10 @@ export function contactTime(at, now) {
     return `${today ? "" : `${when.slice(5, 10)} `}${when.slice(11, 16)} (${ago})`;
 }
 // Stations heard by JS8 that are not in the net, the latest first.
-export function candidates(heard, stations, now) {
+export function candidates(heard, stations) {
     const inNet = new Set(stations.filter((s) => s.checked_out === null).map((s) => s.call));
     return heard
-        .filter((h) => isCallsign(h.call) && !inNet.has(h.call) && now - h.at / 1000 <= CANDIDATE_S)
+        .filter((h) => isCallsign(h.call) && !inNet.has(h.call) && h.ago <= CANDIDATE_S)
         .sort((a, b) => b.at - a.at)
         .slice(0, MAX_CANDIDATES);
 }
@@ -64,6 +64,7 @@ export class StationsPane {
         this.bySilence = false;
         this.busy = false;
         this.shownHeard = "";
+        this.offset = 0; // the server's clock less this device's, seconds: the list has the server's times
         this.filled = ""; // the station whose details the form holds
         this.call.addEventListener("input", () => this.known());
         el("emcomm-net-form").addEventListener("submit", (e) => {
@@ -90,7 +91,7 @@ export class StationsPane {
     // Once in a while: the minutes since the last contact, and who is heard now.
     // Only the texts change, so that a button does not move under a click.
     tick() {
-        const now = Date.now() / 1000;
+        const now = this.now();
         for (const td of Array.from(el("emcomm-net-rows").querySelectorAll("td[data-at]"))) {
             const text = contactTime(Number(td.dataset.at), now);
             if (td.textContent !== text)
@@ -98,7 +99,12 @@ export class StationsPane {
         }
         this.showHeard();
     }
+    now() {
+        return Date.now() / 1000 + this.offset;
+    }
     take(answer) {
+        if (typeof answer.now === "number")
+            this.offset = answer.now - Date.now() / 1000;
         this.stations = answer.stations;
         this.show();
         const duty = answer.duty;
@@ -174,7 +180,7 @@ export class StationsPane {
             operator.value = note.value = "";
     }
     show() {
-        const now = Date.now() / 1000;
+        const now = this.now();
         const inNet = this.stations.filter((s) => s.checked_out === null).length;
         el("emcomm-net-count").textContent = `${inNet} in the net`;
         el("emcomm-net-rows").replaceChildren(...ordered(this.stations, this.bySilence).map((s) => {
@@ -203,8 +209,9 @@ export class StationsPane {
         this.showHeard();
     }
     showHeard() {
-        const heard = candidates(this.deps.js8Heard(), this.stations, Date.now() / 1000);
-        const key = JSON.stringify(heard);
+        const heard = candidates(this.deps.js8Heard(), this.stations);
+        const key = JSON.stringify(heard.map((h) => ({ ...h, ago: 0 })));
+        const shownAt = performance.now();
         if (key === this.shownHeard)
             return;
         this.shownHeard = key;
@@ -213,7 +220,7 @@ export class StationsPane {
             const tr = document.createElement("tr");
             const actions = cell("");
             const snr = `${h.snr < 0 ? "−" : "+"}${Math.abs(h.snr)} dB`;
-            actions.append(button("Check in", "Into the net, with its locator as the place", () => void this.change("emcomm_station_in", { call: h.call, place: h.grid ?? "", at: h.at / 1000, freq_hz: parseKhz(this.deps.radio().khz) ?? null, mode: "JS8" })));
+            actions.append(button("Check in", "Into the net, with its locator as the place", () => void this.change("emcomm_station_in", { call: h.call, place: h.grid ?? "", ago_s: h.ago + (performance.now() - shownAt) / 1000, freq_hz: parseKhz(this.deps.radio().khz) ?? null, mode: "JS8" })));
             tr.append(cell(h.call), cell(h.grid ?? ""), cell(snr), cell(new Date(h.at).toISOString().slice(11, 16)), actions);
             return tr;
         }));

@@ -35,6 +35,7 @@ import {
 } from "./emcomm.js";
 import { showGuide, SOURCES } from "./emcomm-guide.js";
 import { installHelp } from "./emcomm-help.js";
+import { Journal, type Kept } from "./emcomm-journal.js";
 import { StationsPane, type HeardStation } from "./emcomm-stations.js";
 import { carriesJs8, js8Clash, js8Message, notReady, readReceived, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "./emcomm-text.js";
 import { typingTarget } from "./keys.js";
@@ -93,14 +94,6 @@ interface Prepared {
   how: string; // JS8: the submode, the frames and the time they take
 }
 
-// What happened to a message, not written down yet: the connection that broke
-// a transmission also keeps its end from the log, until it is back.
-interface Pending {
-  id: number;
-  state: string;
-  event: Record<string, unknown>;
-}
-
 export interface EmcommDeps {
   request(type: string, fields?: Record<string, unknown>): Promise<Answer>;
   onEvent(handler: (message: Answer) => void): void;
@@ -126,6 +119,7 @@ const PANES: readonly Pane[] = ["log", "message", "read", "stations", "frequenci
 const KEPT_KEY = "remoteg90ctl.emcomm"; // the place and the template used last
 // Kept for this tab, also over a reload; a new login or tab starts without it.
 const EXERCISE_KEY = "remoteg90ctl.emcomm.exercise";
+const JOURNAL_KEY = "remoteg90ctl.emcomm.unwritten"; // sent, not in the log yet; by account
 const LIST_LIMIT = 200;
 const HARD_LIMIT_S = 180; // AGENTS.md rule 4; the guard's own limit is read when it is lower
 const WARN_BEFORE_S = 30;
@@ -196,11 +190,17 @@ export class EmcommView {
 
   private prepared: Prepared | null = null;
   private sending: Prepared | null = null;
-  private readonly unwritten: Pending[] = [];
+  // What happened to a message and is not in the log yet: the connection that
+  // broke a transmission also keeps its end from the log, until it is back.
+  private readonly unwritten: Kept[] = [];
+  private readonly journal: Journal;
   private writing = false;
+  private radioTyped = false; // frequency or mode typed by the operator, not the radio's
   private limitS = HARD_LIMIT_S;
 
   constructor(private readonly deps: EmcommDeps) {
+    this.journal = new Journal(`${JOURNAL_KEY}.${deps.callsign}.`);
+    this.journal.recover((left) => this.unwritten.push(...left)); // written at the next tick
     el("view-radio").addEventListener("click", () => this.show(false));
     el("view-emcomm").addEventListener("click", () => this.show(true));
     for (const pane of PANES) el(`emcomm-tab-${pane}`).addEventListener("click", () => this.openPane(pane));
@@ -277,6 +277,7 @@ export class EmcommView {
       e.preventDefault();
       void this.addFrequency();
     });
+    for (const input of [this.freq, this.mode]) input.addEventListener("input", () => (this.radioTyped = true));
     el("emcomm-radio-now").addEventListener("click", () => this.fromRadio());
     el("emcomm-back").addEventListener("click", () => this.step(-1));
     el("emcomm-next").addEventListener("click", () => this.step(1));
@@ -301,7 +302,7 @@ export class EmcommView {
       true,
     );
     window.addEventListener("beforeunload", (e) => {
-      if (this.dirty || this.unwritten.length > 0) e.preventDefault();
+      if (this.dirty || this.sending !== null || this.unwritten.length > 0) e.preventDefault();
     });
     window.setInterval(() => this.tick(), 500);
     deps.onEvent((message) => {
@@ -358,6 +359,7 @@ export class EmcommView {
   private tick(): void {
     if (this.unwritten.length > 0) void this.writePending();
     if (!this.active) return;
+    this.followRadio();
     this.markNear();
     if (el("emcomm").dataset.pane === "stations") this.stations.tick();
     const now = new Date();
@@ -610,7 +612,13 @@ export class EmcommView {
   }
 
   private editable(): boolean {
-    return this.direction !== null && (this.message === null || this.message.state === "draft" || this.correcting);
+    return this.direction !== null && !this.locked() && (this.message === null || this.message.state === "draft" || this.correcting);
+  }
+
+  // Being sent, or sent and not in the log yet: the message stays as it goes out.
+  private locked(): boolean {
+    const id = this.message?.id;
+    return id !== undefined && (this.sending?.message.id === id || this.unwritten.some((p) => p.id === id));
   }
 
   private showForm(): void {
@@ -619,6 +627,7 @@ export class EmcommView {
     const isNew = open === null;
     const draft = open?.state === "draft";
     const editable = this.editable();
+    const locked = this.locked();
     el("emcomm-empty").hidden = this.direction !== null;
     el("emcomm-open").hidden = this.direction === null;
     if (this.direction === null) return;
@@ -642,9 +651,9 @@ export class EmcommView {
     count.className = wrong ? "warn" : "";
     el("emcomm-save").hidden = !editable;
     el("emcomm-save").textContent = this.correcting ? "Save correction" : ours ? "Save draft" : "Save";
-    el("emcomm-correct").hidden = isNew || draft || this.correcting;
+    el("emcomm-correct").hidden = isNew || draft || this.correcting || locked;
     el("emcomm-discard").hidden = !(isNew || this.dirty || this.correcting);
-    el("emcomm-delete").hidden = !draft;
+    el("emcomm-delete").hidden = !draft || locked;
     el("emcomm-print").hidden = isNew;
     // The event: from whom a new received message came, or what happened to a kept one.
     el("emcomm-event").hidden = isNew && ours;
@@ -652,12 +661,12 @@ export class EmcommView {
     for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>("#emcomm [data-mark]"))) {
       const sentState = ["sent", "confirmed", "undelivered"].includes(button.dataset.mark ?? "");
       button.hidden = isNew || sentState !== ours || (draft && button.dataset.mark !== "sent");
-      button.disabled = this.dirty || this.correcting || this.sending !== null;
-      button.title = button.disabled ? "Save the message first" : "Only a note in the log: nothing is transmitted";
+      button.disabled = this.dirty || this.correcting || this.sending !== null || locked;
+      button.title = this.dirty || this.correcting ? "Save the message first" : button.disabled ? "A message is being sent" : "Only a note in the log: nothing is transmitted";
     }
     el("emcomm-send").hidden = isNew;
     for (const id of ["emcomm-send-rtty", "emcomm-send-js8"]) {
-      el<HTMLButtonElement>(id).disabled = this.dirty || this.correcting || this.sending !== null;
+      el<HTMLButtonElement>(id).disabled = this.dirty || this.correcting || this.sending !== null || locked;
     }
     if (this.dirty || this.correcting) this.unprepare();
     this.showHistory();
@@ -687,6 +696,18 @@ export class EmcommView {
     this.freq.value = hz === null ? "" : String(hz / 1000);
     this.mode.value = onAirMode(this.deps.modeName());
     this.at.value = ""; // empty: the time of the click
+    this.radioTyped = false;
+  }
+
+  // What happens to a kept message happens where the radio is now, not where
+  // it was when the message was opened; what the operator typed stays.
+  private followRadio(): void {
+    if (this.message === null || this.radioTyped) return;
+    const hz = this.deps.frequencyHz();
+    const khz = hz === null ? "" : String(hz / 1000);
+    const mode = onAirMode(this.deps.modeName());
+    if (this.freq.value !== khz) this.freq.value = khz;
+    if (this.mode.value !== mode) this.mode.value = mode;
   }
 
   private event(): Record<string, unknown> | string {
@@ -755,7 +776,8 @@ export class EmcommView {
   // The operator says what happened; nothing is transmitted by it.
   private async mark(state: string): Promise<void> {
     const open = this.message;
-    if (open === null || this.dirty || this.correcting) return;
+    if (open === null || this.dirty || this.correcting || this.locked()) return;
+    this.followRadio();
     const event = this.event();
     if (typeof event === "string") {
       this.error.textContent = event;
@@ -769,7 +791,7 @@ export class EmcommView {
 
   private async remove(): Promise<void> {
     const open = this.message;
-    if (open === null || !window.confirm("Delete this draft?")) return;
+    if (open === null || this.locked() || !window.confirm("Delete this draft?")) return;
     if ((await this.change("emcomm_delete", { message_id: open.id })) !== null) {
       this.close();
       void this.refresh();
@@ -888,6 +910,7 @@ export class EmcommView {
     const shown = this.prepared;
     if (shown === null || this.sending !== null || this.message?.id !== shown.message.id) return;
     this.sending = shown; // a second click does nothing
+    this.showForm(); // nor is the message changed from here on
     const again = await this.check(shown.message, shown.mode);
     if (typeof again === "string" || again.shown !== shown.shown || again.hz !== shown.hz || again.how !== shown.how) {
       this.sending = null;
@@ -905,25 +928,35 @@ export class EmcommView {
     };
     progress(0);
     bar.hidden = false;
-    const began = Date.now() / 1000;
+    const began = Date.now();
+    const passing = shown.message.direction === "received";
+    // Written down first, as if it were cut: so it stays if the page goes now.
+    const entry = {
+      id: shown.message.id,
+      state: "interrupted",
+      content: shown.message.content,
+      began,
+      event: {
+        station: shown.to,
+        freq_hz: shown.hz === null ? null : Math.round(shown.hz),
+        mode: shown.mode,
+        note: "the page was closed while it was being sent; a part may have been on the air",
+      },
+    };
+    const kept = this.journal.keep(entry);
     const result = await (shown.mode === "RTTY" ? this.deps.rtty.send(shown.text, progress) : this.deps.js8.send(shown.to, shown.text, progress));
     bar.hidden = true;
-    this.sending = null;
     if (result.complete || result.onAir) {
-      const took = Math.round(Date.now() / 1000 - began);
-      const passing = shown.message.direction === "received";
-      this.unwritten.push({
-        id: shown.message.id,
-        state: result.complete ? (passing ? "passed_on" : "sent") : "interrupted",
-        event: {
-          station: shown.to,
-          freq_hz: shown.hz === null ? null : Math.round(shown.hz),
-          mode: shown.mode,
-          at: began,
-          note: (result.complete ? `sent in full, ${took} s` : `cut after ${took} s: ${result.why}`).slice(0, 200),
-        },
-      });
+      const took = Math.round((Date.now() - began) / 1000);
+      const note = (result.complete ? `sent in full, ${took} s` : `cut after ${took} s: ${result.why}`).slice(0, 200);
+      const state = result.complete ? (passing ? "passed_on" : "sent") : "interrupted";
+      this.unwritten.push(this.journal.keep({ ...entry, state, event: { ...entry.event, note } }, kept.key));
+      this.sending = null;
       await this.writePending();
+    } else {
+      this.sending = null;
+      this.journal.drop(kept);
+      if (this.unwritten.length === 0) this.journal.release();
     }
     if (!result.complete) this.error.textContent = result.onAir ? `Interrupted: ${result.why}. The message does not count as sent.` : `Nothing was sent: ${result.why}.`;
     this.showForm();
@@ -935,15 +968,31 @@ export class EmcommView {
     this.writing = true;
     try {
       while (this.unwritten.length > 0) {
-        const { id, state, event } = this.unwritten[0];
-        const answer = await this.deps.request("emcomm_mark", { message_id: id, state, event });
+        const entry = this.unwritten[0];
+        const { id, state, content } = entry;
+        // Seconds ago, not a time: this device's clock may be wrong.
+        const event = { ...entry.event, ago_s: Math.max(0, (Date.now() - entry.began) / 1000) };
+        const fields = { message_id: id, state, event, content };
+        // Too long with its text for one request (it would break the connection): without it.
+        let answer = await this.deps.request("emcomm_mark", requestBytes(fields) > MAX_REQUEST_BYTES ? { message_id: id, state, event } : fields);
+        if (answer.error === "unknown_message") {
+          // Deleted from another page meanwhile: what was sent belongs in the log.
+          answer = await this.deps.request("emcomm_add", { direction: "sent", content });
+          if (answer.ok === true) {
+            entry.id = (answer.message as Message).id;
+            continue;
+          }
+        }
         if (answer.ok !== true && answer.error === "disconnected") return; // again at the next tick
         this.unwritten.shift();
+        this.journal.drop(entry);
         if (answer.ok !== true) this.error.textContent = `Not written to the log: ${String(answer.message ?? answer.error)}`;
         else if (this.message?.id === id && !this.dirty && !this.correcting) this.fill(answer.message as Message, false);
       }
+      if (this.sending === null) this.journal.release();
     } finally {
       this.writing = false;
+      this.showForm();
     }
   }
 
