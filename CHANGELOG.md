@@ -87,6 +87,13 @@ section 11:
 - README (EN and PL): JS8 was missing from the digital modes listed under
   what the program can't do.
 
+### Changed
+
+- `config/example.toml`: comments for every setting and section that had none:
+  each `[js8]` automation with what it needs, the allowed values, and which
+  service to restart after a change. No value changed; an existing
+  configuration is not touched by an update.
+
 ## [0.12.0rc1] — 2026-12-13
 
 A release candidate with JS8, received and transmitted in its own window:
