@@ -587,6 +587,12 @@ each entry with its mode and source. "Set radio" is D64 point 12. The view, the 
 and the export say USB and LSB for the radio's U-D and L-D (owner's decision
 2026-12-13): that is what they are on the air.
 
+**Guide** (owner's decision 2026-12-13): a part of the view with the course of
+emergency traffic, passing and receiving a message, both spelling alphabets,
+the Q codes of the procedure and what works without internet, in Polish and
+English. It is part of the page, told in our own words after the same
+procedures, with links to them; what is only practice says so.
+
 **Permissions:** seeing the view needs the receive permission, "Set radio" the
 control permission, the log and the messages the permission to write the
 station log, the station's frequencies and templates `admin`.

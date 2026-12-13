@@ -77,6 +77,20 @@ const SPELLING: Readonly<Record<Template, { letters: string; digits: string; sla
   },
 };
 
+// "A", "Alfa", "Adam" and so on, then the figures: both alphabets side by side.
+export function spellingTable(): string[][] {
+  const { international, polish } = SPELLING;
+  const column = (signs: string, a: string, b: string): string[][] => {
+    const [first, second] = [a.split(" "), b.split(" ")];
+    return [...signs].map((sign, i) => [sign, first[i], second[i]]);
+  };
+  return [
+    ...column("ABCDEFGHIJKLMNOPQRSTUVWXYZ", international.letters, polish.letters),
+    ...column("0123456789", international.digits, polish.digits),
+    ["/", international.slash, polish.slash],
+  ];
+}
+
 // A letter without its marks: ą is spelled as a, ł as l.
 function plain(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").replace(/ł/g, "l").replace(/Ł/g, "L");
@@ -99,7 +113,7 @@ export function spell(text: string, template: Template): string {
 
 // The words said around the parts. Polish: after the procedure as EmCom
 // Polska and the Polish translation have it, in our own words.
-const PHRASES = {
+export const PHRASES = {
   international: {
     begin: "message begins",
     exercise: "exercise, exercise, exercise",

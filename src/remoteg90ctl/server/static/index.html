@@ -646,6 +646,7 @@
         <button id="emcomm-tab-read" type="button">Read</button>
         <button id="emcomm-tab-stations" type="button">Stations</button>
         <button id="emcomm-tab-frequencies" type="button">Frequencies</button>
+        <button id="emcomm-tab-guide" type="button">Guide</button>
       </span>
       <span id="emcomm-onair" role="status" hidden><span id="emcomm-onair-text"></span> <button id="emcomm-onair-stop" type="button" title="Stop transmitting at once; the message then counts as interrupted">Stop</button></span>
       <span id="emcomm-public">Everything sent by radio can be heard by anyone.</span>
@@ -819,6 +820,14 @@
         </div>
       </form>
       <div id="emcomm-own-state" role="alert"></div>
+    </div>
+    <div id="emcomm-guide">
+      <div class="emcomm-line">
+        <button id="emcomm-guide-polish" type="button" lang="pl">Polski</button>
+        <button id="emcomm-guide-international" type="button" lang="en">English</button>
+      </div>
+      <div id="emcomm-guide-text"></div>
+      <div id="emcomm-guide-from">After: <ul id="emcomm-guide-sources"></ul></div>
     </div>
   </section>
   <div id="emcomm-bubble" role="tooltip" hidden></div>

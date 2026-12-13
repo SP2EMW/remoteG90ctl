@@ -9,12 +9,13 @@
 // at an emergency frequency (D64 point 12). What the log holds is
 // shown as text only (textContent), never as HTML.
 import { MAX_REQUEST_BYTES, STATE_NAMES, countWords, eventLine, isNear, missing, onAirMode, parseKhz, parseUtc, printable, readingParts, requestBytes, shownMode, spell, utc, } from "./emcomm.js";
+import { showGuide, SOURCES } from "./emcomm-guide.js";
 import { installHelp } from "./emcomm-help.js";
 import { StationsPane } from "./emcomm-stations.js";
 import { carriesJs8, js8Clash, js8Message, notReady, readReceived, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "./emcomm-text.js";
 import { typingTarget } from "./keys.js";
 import { carriesRtty } from "./rtty.js";
-const PANES = ["log", "message", "read", "stations", "frequencies"];
+const PANES = ["log", "message", "read", "stations", "frequencies", "guide"];
 const KEPT_KEY = "remoteg90ctl.emcomm"; // the place and the template used last
 // Kept for this tab, also over a reload; a new login or tab starts without it.
 const EXERCISE_KEY = "remoteg90ctl.emcomm.exercise";
@@ -148,6 +149,18 @@ export class EmcommView {
         });
         installHelp(el("emcomm"), el("emcomm-bubble"), () => this.direction === "received", () => this.field.template.value);
         this.field.template.value = this.kept().template; // the language of the help, before any message
+        this.showGuide(this.kept().template);
+        for (const language of ["polish", "international"])
+            el(`emcomm-guide-${language}`).addEventListener("click", () => this.showGuide(language));
+        el("emcomm-guide-sources").replaceChildren(...SOURCES.map((source) => {
+            const a = make("a", source.name);
+            a.href = source.url;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            const li = document.createElement("li");
+            li.append(a);
+            return li;
+        }));
         el("emcomm-own").hidden = !deps.admin;
         el("emcomm-own").addEventListener("submit", (e) => {
             e.preventDefault();
@@ -220,6 +233,12 @@ export class EmcommView {
             el(`emcomm-tab-${p}`).setAttribute("aria-pressed", String(p === pane));
         if (pane === "read")
             this.startReading();
+    }
+    // In the language of the template used last, until the other is chosen.
+    showGuide(language) {
+        showGuide(el("emcomm-guide-text"), language);
+        for (const l of ["polish", "international"])
+            el(`emcomm-guide-${l}`).setAttribute("aria-pressed", String(l === language));
     }
     showExercise() {
         el("emcomm").classList.toggle("exercise", this.exercise.checked);

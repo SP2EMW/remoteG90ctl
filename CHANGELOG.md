@@ -75,6 +75,10 @@ section 11:
   SSB, CW, RTTY or JS8, name, source). "Set radio" tunes to one, voice in
   L-D below 10 MHz, U-D above and on 60 m; the ones the radio is near are marked. It
   transmits nothing and scans nothing.
+- EmComm view: a **guide** in Polish and English (decisions.md D69): what to do
+  on hearing emergency traffic, passing and receiving a message step by step
+  with the words to say, sending by RTTY and JS8, working without internet,
+  both spelling alphabets and the Q codes. It needs no internet.
 - EmComm view: a "?" beside every field opens a bubble that says what to type
   there, with examples, for somebody new to such messages; another text for a
   message being written down as received (owner's request 2026-12-13). In

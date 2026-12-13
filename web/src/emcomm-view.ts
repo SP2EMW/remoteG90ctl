@@ -33,6 +33,7 @@ import {
   type Part,
   type Template,
 } from "./emcomm.js";
+import { showGuide, SOURCES } from "./emcomm-guide.js";
 import { installHelp } from "./emcomm-help.js";
 import { StationsPane, type HeardStation } from "./emcomm-stations.js";
 import { carriesJs8, js8Clash, js8Message, notReady, readReceived, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "./emcomm-text.js";
@@ -120,8 +121,8 @@ export interface EmcommDeps {
   js8Heard(): HeardStation[]; // the stations the JS8 window has heard
 }
 
-type Pane = "log" | "message" | "read" | "stations" | "frequencies";
-const PANES: readonly Pane[] = ["log", "message", "read", "stations", "frequencies"];
+type Pane = "log" | "message" | "read" | "stations" | "frequencies" | "guide";
+const PANES: readonly Pane[] = ["log", "message", "read", "stations", "frequencies", "guide"];
 const KEPT_KEY = "remoteg90ctl.emcomm"; // the place and the template used last
 // Kept for this tab, also over a reload; a new login or tab starts without it.
 const EXERCISE_KEY = "remoteg90ctl.emcomm.exercise";
@@ -258,6 +259,19 @@ export class EmcommView {
     });
     installHelp(el("emcomm"), el("emcomm-bubble"), () => this.direction === "received", () => this.field.template.value as Template);
     this.field.template.value = this.kept().template; // the language of the help, before any message
+    this.showGuide(this.kept().template);
+    for (const language of ["polish", "international"] as const) el(`emcomm-guide-${language}`).addEventListener("click", () => this.showGuide(language));
+    el("emcomm-guide-sources").replaceChildren(
+      ...SOURCES.map((source) => {
+        const a = make("a", source.name) as HTMLAnchorElement;
+        a.href = source.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        const li = document.createElement("li");
+        li.append(a);
+        return li;
+      }),
+    );
     el("emcomm-own").hidden = !deps.admin;
     el<HTMLFormElement>("emcomm-own").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -328,6 +342,12 @@ export class EmcommView {
     el("emcomm").dataset.pane = pane;
     for (const p of PANES) el(`emcomm-tab-${p}`).setAttribute("aria-pressed", String(p === pane));
     if (pane === "read") this.startReading();
+  }
+
+  // In the language of the template used last, until the other is chosen.
+  private showGuide(language: Template): void {
+    showGuide(el("emcomm-guide-text"), language);
+    for (const l of ["polish", "international"]) el(`emcomm-guide-${l}`).setAttribute("aria-pressed", String(l === language));
   }
 
   private showExercise(): void {
