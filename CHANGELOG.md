@@ -28,7 +28,7 @@ section 11:
 - EmComm messages by JS8 (decisions.md D69, owner's approval 2026-12-13): as
   by RTTY, only on the operator's click on "Transmit" after a preview, through
   the JS8 window (D68): each frame a lease of its own, with its limits and its
-  Stop. Refused before the first frame: a message whose frames do not all fit
+  Stop. To a station, or to a group with a warning; never to @ALLCALL. Refused before the first frame: a message whose frames do not all fit
   in what is left of the duty cycle, JS8 reception not started, the radio off
   the band's JS8 frequency, the server's clock not synchronised. The guard and
   the server's transmit path are unchanged.
@@ -57,7 +57,9 @@ section 11:
 - EmComm view: **sending a message by JS8** ("Send by JS8…"), as a MSG to a
   station: one line with the procedure's "=" and "+" and JS8Call's checksum.
   The preview shows the submode, the frames and how long they take. In an
-  exercise the word goes once before and once after the message. "To EmComm" in
+  exercise the word goes once before and once after the message. It can go to
+  a group as well (@R1EMCOR), with a warning that no single station answers for
+  it; its stations find it in their mailbox when they keep that group's. "To EmComm" in
   the JS8 window and beside a message in its mailbox puts it into the form of a
   message received and says when its checksum does not match.
 - EmComm view: **emergency frequencies** (decisions.md D69, D64 point 12): the

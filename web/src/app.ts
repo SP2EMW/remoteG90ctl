@@ -4726,7 +4726,7 @@ class Js8Window {
   // Why a message cannot go now, or "" when it can. The window is started and
   // the band chosen by the operator, not by the message.
   get notReady(): string {
-    if (!this.running) return "open the JS8 window first (in the Radio view), choose the band and press Start";
+    if (!this.running) return "open the JS8 window first, choose the band and press Start";
     if (this.sending || this.messageStopped !== null) return "a JS8 transmission is under way";
     const off = this.offFrequency();
     if (off !== null) return off;
@@ -6994,7 +6994,7 @@ class RttyReceiver {
   // Why a message cannot go now, or "" when it can. The window is opened and
   // the radio tuned by the operator, not by the message.
   get notReady(): string {
-    if (!this.running) return "open the RTTY window first (in the Radio view) and tune to the net's frequency";
+    if (!this.running) return "open the RTTY window first and tune to the net's frequency";
     if (this.lease !== null || this.starting || this.messageDone !== null) return "an RTTY transmission is under way";
     if (this.radio.modeName !== "L-D") return "the radio must be in L-D for RTTY";
     return "";

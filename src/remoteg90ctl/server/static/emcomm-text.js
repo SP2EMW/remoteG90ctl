@@ -7,7 +7,7 @@
 // and "AR" go as words on lines of their own. JS8 has both: a message goes in
 // one line, as a MSG to a station.
 import { missing } from "./emcomm.js";
-import { withoutChecksum } from "./js8-mailbox.js";
+import { isMailGroup, withoutChecksum } from "./js8-mailbox.js";
 // Letters and signs a mode has no code for, and what goes instead; accents
 // (ą, é, ü) are taken off by decomposition.
 const INSTEAD = {
@@ -92,6 +92,16 @@ export function js8Message(c) {
         ? [c.text]
         : [preamble(c), "=", c.address, "=", c.text, ...(c.signature === "" ? [] : ["=", c.signature]), "+"];
     return ["MSG", ...exercise, ...body, ...exercise].join(" ").replace(/\s+/g, " ").trim();
+}
+// Why a message cannot go to `to`, or "" when it can: a station, or in JS8
+// also a group, whose stations keep a MSG to it (owner's decision 2026-12-13).
+// Not @ALLCALL and the like: nobody keeps those.
+export function wrongAddressee(to, js8) {
+    if (!to.startsWith("@"))
+        return /^(?=.*[0-9A-Z])[A-Z0-9/]{1,20}$/.test(to) ? "" : "To which station? Type its callsign.";
+    if (!js8)
+        return "RTTY has no groups: type the callsign of a station.";
+    return isMailGroup(to) ? "" : `${to}: no station keeps a message to this group. Type a callsign, or a group such as @R1EMCOR.`;
 }
 // Whether JS8 has a code for a capital letter, a figure or a sign.
 export function carriesJs8(char) {

@@ -34,7 +34,7 @@ import {
   type Template,
 } from "./emcomm.js";
 import { installHelp } from "./emcomm-help.js";
-import { carriesJs8, js8Clash, js8Message, notReady, readReceived, rttyMessage, rttySeconds, toPlain } from "./emcomm-text.js";
+import { carriesJs8, js8Clash, js8Message, notReady, readReceived, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "./emcomm-text.js";
 import { typingTarget } from "./keys.js";
 import { carriesRtty } from "./rtty.js";
 
@@ -767,7 +767,8 @@ export class EmcommView {
     const lacking = notReady(message.content, ours);
     if (lacking !== "") return `The message cannot go: ${lacking}.`;
     const to = el<HTMLInputElement>("emcomm-send-to").value.trim().toUpperCase();
-    if (!/^(?=.*[0-9A-Z])[A-Z0-9/]{1,20}$/.test(to)) return "To which station? Type its callsign.";
+    const wrong = wrongAddressee(to, mode === "JS8");
+    if (wrong !== "") return wrong;
     const busy = this.carrier(mode).notReady();
     if (busy !== "") return `${mode}: ${busy}.`;
     const otherwise = ours ? "write it in words" : "it must go on exactly as received, so pass it on by voice";
@@ -789,7 +790,7 @@ export class EmcommView {
     else {
       const plan = await this.deps.js8.plan(to, plain.text);
       // What the stations will read must be the message, whole.
-      if (plan === null || !plan.shown.includes(plain.text)) return "JS8 cannot send this message to this callsign.";
+      if (plan === null || !plan.shown.includes(plain.text)) return `JS8 cannot send this message to ${to}.`;
       shown = plan.shown;
       seconds = plan.seconds;
       how = `${plan.submode}, tone ${plan.tone} Hz, ${plan.frames} frames in ${duration(plan.lasts)}`;
@@ -821,6 +822,7 @@ export class EmcommView {
       `About ${Math.ceil(prepared.seconds)} s on the air (${share} % of the 300 s allowed in 10 minutes).`;
     el("emcomm-preview-changed").textContent = prepared.changed.length === 0 ? "" : `Replaced for ${mode}: ${prepared.changed.join(", ")}`;
     // Somebody else's words under the operator's callsign (D68, Third parties).
+    el("emcomm-preview-group").hidden = !prepared.to.startsWith("@");
     el("emcomm-preview-third").hidden = open.direction === "sent";
     el("emcomm-preview-text").textContent = prepared.shown;
     el("emcomm-preview").hidden = false;
