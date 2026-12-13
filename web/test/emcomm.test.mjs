@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import {
+  MAX_REQUEST_BYTES,
+  chunks,
+  countWords,
+  missing,
+  parseKhz,
+  parseUtc,
+  printable,
+  readingParts,
+  requestBytes,
+  spell,
+} from "../../src/remoteg90ctl/server/static/emcomm.js";
+
+const FULL = {
+  form: "full",
+  template: "international",
+  exercise: false,
+  number: 32,
+  precedence: "P",
+  origin: "SP1ABC",
+  check: 4,
+  place: "pool-town",
+  time: "2215",
+  date: "2026-01-14",
+  address: "hospital lake city",
+  text: "two ambulances needed stop",
+  signature: "red cross",
+};
+
+test("the check counts words as the server does", () => {
+  assert.equal(countWords("rain-way 28 stop X"), 4);
+  assert.equal(countWords("  a\n b\t"), 2);
+  assert.equal(countWords(""), 0);
+});
+
+test("callsigns and numbers are spelled in the template's alphabet", () => {
+  assert.equal(spell("SP1A/P", "international"), "Sierra Papa one Alfa stroke Papa");
+  assert.equal(spell("SP1A", "polish"), "Stanisław Paweł jeden Adam");
+  assert.equal(spell("Łódź-2,", "polish"), "Leon Olga Dorota Zygmunt łącznik dwa");
+  for (const t of ["international", "polish"]) {
+    assert.equal(spell("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", t).split(" ").length, 36);
+  }
+});
+
+test("a message is read in the order of the procedure", () => {
+  const parts = readingParts(FULL);
+  assert.deepEqual(
+    parts.map((p) => p.say),
+    ["message begins", "number", "precedence", "station of origin", "check", "place", "time, UTC", "date", "address", "text", "signature", "message ends, over"],
+  );
+  assert.equal(parts[1].spelled, "three two");
+  assert.equal(parts[2].words, "priority");
+  const polish = readingParts({ ...FULL, template: "polish", form: "quick", exercise: true });
+  assert.deepEqual(
+    polish.map((p) => p.say),
+    ["ćwiczenia, ćwiczenia, ćwiczenia", "nadaję wiadomość", "numer", "stacja nadania", "czas UTC", "adres", "tekst", "podpis", "ćwiczenia, ćwiczenia, ćwiczenia", "koniec wiadomości, odbiór"],
+  );
+  // What was not received is left out, never guessed.
+  assert.equal(readingParts({ ...FULL, number: null, place: "" }).some((p) => ["number", "place"].includes(p.say)), false);
+});
+
+test("the text is read in pieces, and no word is lost", () => {
+  assert.deepEqual(chunks("one two stop three X four"), ["one two stop", "three X", "four"]);
+  assert.deepEqual(chunks("a b c d e f g h i j"), ["a b c d e f g h", "i j"]);
+  const text = "please  send us information about following persons stop\nwalter smith 4 stop adam";
+  assert.equal(chunks(text).join(" "), text.split(/\s+/).join(" "));
+  assert.deepEqual(chunks(" "), []);
+});
+
+test("what a message of ours still needs", () => {
+  assert.deepEqual(missing(FULL), []);
+  assert.deepEqual(missing({ ...FULL, precedence: "", signature: "" }), ["precedence", "signature"]);
+  assert.deepEqual(missing({ ...FULL, form: "free", address: "" }), []);
+});
+
+test("frequencies and times as typed", () => {
+  assert.equal(parseKhz("3760"), 3_760_000);
+  assert.equal(parseKhz("7110,5"), 7_110_500);
+  assert.equal(parseKhz(" "), null);
+  for (const bad of ["abc", "-5", "0", "7,110.5"]) assert.equal(parseKhz(bad), undefined, bad);
+  assert.equal(parseUtc("2026-12-13 10:05"), Date.UTC(2026, 11, 13, 10, 5) / 1000);
+  for (const bad of ["", "10:05", "2026-02-30 10:00", "2026-12-13 25:00"]) assert.equal(parseUtc(bad), undefined, bad);
+});
+
+test("a printed message says that it is an exercise and how it went", () => {
+  const event = { state: "sent", at: 0, account: "SP1ABC", station: "DL1ABC", freq_hz: 3_760_000, mode: "L-D", note: "" };
+  const text = printable({
+    id: 1, direction: "sent", account: "SP1ABC", created: 0, state: "sent", versions: 2,
+    content: { ...FULL, exercise: true, check: 5 }, words: 4, check_ok: false, last_event: event, events: [event],
+  });
+  assert.ok(text.startsWith("*** EXERCISE ***"));
+  assert.ok(text.includes("NR 32  P  SP1ABC  5  pool-town  2215  2026-01-14"));
+  assert.ok(text.includes("CHECK DOES NOT AGREE: 4 words, check 5"));
+  assert.ok(text.includes("1970-01-01 00:00 UTC  sent: DL1ABC, 3760 kHz, L-D, by SP1ABC"));
+});
+
+test("a request too long for the server is seen before it is sent", () => {
+  assert.ok(requestBytes({ content: { text: "ż".repeat(1000) } }) < MAX_REQUEST_BYTES);
+  assert.ok(requestBytes({ content: { text: "€".repeat(1400) } }) > MAX_REQUEST_BYTES);
+});
+
+// AGENTS.md section 10: the message log and the reading view have no path to
+// transmitting or to the radio's settings.
+test("the view asks the server only for the message log", () => {
+  const source = readFileSync(new URL("../src/emcomm-view.ts", import.meta.url), "utf8");
+  const asked = new Set([...source.matchAll(/(?:request|change)\("([a-z0-9_]+)"/g)].map((m) => m[1]));
+  assert.deepEqual([...asked].sort(), ["emcomm_add", "emcomm_delete", "emcomm_get", "emcomm_list", "emcomm_mark", "emcomm_update", "status"]);
+  assert.equal(/innerHTML|insertAdjacentHTML|outerHTML/.test(source), false); // received text is never HTML
+});

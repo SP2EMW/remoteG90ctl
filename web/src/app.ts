@@ -149,6 +149,7 @@ import {
   rfGainStep,
   typingTarget,
 } from "./keys.js";
+import { EmcommView } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
 import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
 import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
@@ -6781,6 +6782,18 @@ async function main(): Promise<void> {
   };
   cluster.scanRunning = () => scan.running || beacons.running;
   new PropagationWindow(cluster, account.locator, scan, beacons);
+  // The EmComm view (D69) keeps and shows messages; it gets no way to transmit
+  // or to change the radio.
+  new EmcommView({
+    request: (type, fields) => connection.request(type, fields),
+    onEvent: (handler) => void connection.eventHandlers.push(handler),
+    frequencyHz: () => radio.frequencyHz,
+    modeName: () => radio.modeName,
+    callsign: account.callsign.toUpperCase(),
+    load: loadSetting,
+    save: saveSetting,
+    shown: (on) => connection.slowWaterfall("emcomm", on),
+  });
   installResizeHandle();
   installColumnHandles();
   const paused = installPause(connection, listening, digital, js8);

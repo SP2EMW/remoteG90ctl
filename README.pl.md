@@ -107,6 +107,11 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   heartbeaty i ich potwierdzenia (pole HB, poniżej 1000 Hz) oraz
   automatyczne odpowiedzi na zapytania do Twojej stacji lub jej grup (pole
   AUTO); oba pola czyści Stop i każde wczytanie strony.
+- **EmComm** (sieci kryzysowe; w budowie): widok z dziennikiem komunikatów
+  odebranych i wysłanych, depeszami we wzorze IARU (szablon międzynarodowy i
+  polski) z liczeniem słów oraz depeszą pokazaną dużymi literami, część po
+  części z literowaniem, do czytania fonią zwykłym PTT. Działa bez internetu.
+  Częstotliwości awaryjne i wysyłanie przez RTTY i JS8 dopiero powstaną.
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
   przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.
