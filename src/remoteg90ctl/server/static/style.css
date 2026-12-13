@@ -575,8 +575,8 @@ body.emcomm #controls { flex: none; overflow: visible; }
 @media (max-width: 900px) {
   #emcomm { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
   #emcomm-tab-log { display: inline-block; }
-  /* Room for the message: only PTT of the buttons above; the others are in the Radio view. */
-  body.emcomm #main-row > button, body.emcomm #audio-info, #emcomm-public { display: none; }
+  /* Room for the message: PTT and the two modes that send one; the others are in the Radio view. */
+  body.emcomm #main-row > button:not(#js8-open, #rtty-open), body.emcomm #audio-info, #emcomm-public { display: none; }
   body.emcomm #main-row > #ptt-group { margin-left: 0; }
   #emcomm-now { min-height: 9em; }
   #emcomm-frequencies th, #emcomm-frequencies td { padding-right: 0.5em; }

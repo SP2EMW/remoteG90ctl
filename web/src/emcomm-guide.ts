@@ -105,7 +105,7 @@ function english(): Section[] {
         list(
           "Read slowly: the other operator writes by hand.",
           "Release PTT between parts. After 180 s without a break the transmitter is locked until you unlock it.",
-          "The message counts as delivered to that station only when it says “received” with the number. Then press “Confirmed”.",
+          "When you have read it, press “Mark as sent”. The station has it only when it says “received” with the number: then press “Confirmed” under “Message”.",
           "In an exercise turn EXERCISE on, and say it before and after the message.",
         ),
       ],
@@ -237,7 +237,7 @@ function polish(): Section[] {
         list(
           "Czytaj powoli: druga osoba pisze ręcznie.",
           "Puszczaj PTT między częściami. Po 180 s bez przerwy nadajnik się blokuje, aż go odblokujesz.",
-          "Depesza jest odebrana dopiero wtedy, gdy stacja powie „odebrałem” i poda numer. Wtedy kliknij „Confirmed”.",
+          "Po przeczytaniu kliknij „Mark as sent”. Depesza jest odebrana dopiero wtedy, gdy stacja powie „odebrałem” i poda numer: wtedy kliknij „Confirmed” w zakładce „Message”.",
           "W ćwiczeniach włącz EXERCISE i mów „ćwiczenia” przed depeszą i po niej.",
         ),
       ],

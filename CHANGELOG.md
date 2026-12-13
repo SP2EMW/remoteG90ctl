@@ -104,6 +104,14 @@ section 11:
   sent" takes the radio's frequency and mode at the click, not those from when
   the message was opened; the times of entries are the server's, so a wrong
   clock of the phone does not matter.
+- EmComm, after the same review: RTTY refuses "BT" and "AR" as words of a
+  message, which separate its parts; "To EmComm" finds the beginning of a
+  message by its preamble, not by the number of a house in it; on a phone the
+  JS8 and RTTY buttons are in the EmComm view too; the preview stays when
+  something else changes in the log, and "Transmit" also checks that the power
+  is still the one shown; a JS8 word list that could not be loaded is loaded
+  again, and the page says so; a message stopped in its first moment counts as
+  interrupted.
 - EmComm messages of the type "free text": the address and the signature, when
   filled in, now go out by RTTY and JS8 too; only the text went before, while
   "Read" showed all three. "To EmComm" puts them back into their fields.

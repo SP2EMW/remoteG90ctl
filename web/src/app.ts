@@ -150,7 +150,7 @@ import {
   typingTarget,
 } from "./keys.js";
 import { emergencyAt, emergencyMarks, tuneTarget, type EmergencyMark } from "./emcomm.js";
-import { js8Seconds, lastMessage } from "./emcomm-text.js";
+import { js8Seconds, lastMessage, lastNumbered } from "./emcomm-text.js";
 import type { HeardStation } from "./emcomm-stations.js";
 import { EmcommView, type Js8Plan, type SendResult } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
@@ -4901,7 +4901,11 @@ class Js8Window {
       return;
     }
     this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode };
-    void this.wordList().then(() => this.preview()); // for transmitting
+    // For transmitting; receiving does not need it.
+    this.wordList().then(
+      () => this.preview(),
+      (err: unknown) => (this.txState.textContent = String(err instanceof Error ? err.message : err)),
+    );
     void this.loadKeys();
     void this.loadMailbox();
     this.listening.audio.setDigital(true);
@@ -5484,8 +5488,7 @@ class Js8Window {
       selected = inside ? selection.toString().trim() : "";
     });
     toEmcomm.addEventListener("click", () => {
-      const heard = this.lines.filter((l) => !l.key.startsWith("tx:") && /\bNR\s*\d/.test(l.text));
-      const raw = selected !== "" ? selected : (heard[heard.length - 1]?.text.trim() ?? "");
+      const raw = selected !== "" ? selected : lastNumbered(this.lines.filter((l) => !l.key.startsWith("tx:")).map((l) => l.text));
       selected = "";
       if (raw === "") errorBox.show("JS8: select the message in the list first");
       else this.onMessageReceived(raw, this.radio.frequencyHz);
@@ -5824,7 +5827,11 @@ class Js8Window {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json() as Promise<string[]>;
       })
-      .then((list) => ({ encoder: new JscEncoder(list), reader: new Jsc(list) }));
+      .then((list) => ({ encoder: new JscEncoder(list), reader: new Jsc(list) }))
+      .catch((err: unknown) => {
+        this.words = null; // fetched again when it is needed next
+        throw new Error(`the JS8 word list cannot be loaded (${err instanceof Error ? err.message : String(err)}); try again`);
+      });
     return this.words;
   }
 
@@ -5897,7 +5904,14 @@ class Js8Window {
       this.txState.textContent = `not sent: ${away}`;
       return false;
     }
-    const { encoder, reader } = await this.wordList();
+    let loaded: { encoder: JscEncoder; reader: Jsc };
+    try {
+      loaded = await this.wordList();
+    } catch (err) {
+      this.txState.textContent = `not sent: ${err instanceof Error ? err.message : String(err)}`;
+      return false;
+    }
+    const { encoder, reader } = loaded;
     text = normalizeText(text);
     const frames = this.framesOf(to, text, encoder);
     if (frames === null) {
@@ -5970,6 +5984,9 @@ class Js8Window {
       }, RENEW_MS);
       const frame = frames[i];
       const sent = new Promise<boolean>((resolve) => (this.sentWaiter = resolve));
+      // From the request on some of it may be on the air, whatever is heard of the answer.
+      const onAirBefore = this.messageOnAir;
+      this.messageOnAir = true;
       const answer = await this.connection.request("js8_transmit", {
         lease,
         submode: mode.name,
@@ -5982,10 +5999,10 @@ class Js8Window {
       });
       if (answer.ok !== true) {
         if (stopped()) return false; // stopped meanwhile: its lease is released already
+        this.messageOnAir = onAirBefore; // refused
         this.halt(`JS8 transmission refused: ${String(answer.message ?? answer.error)}`);
         return false;
       }
-      this.messageOnAir = true;
       const duration = typeof answer.duration_s === "number" ? answer.duration_s : mode.seconds;
       const timeout = window.setTimeout(() => this.sentWaiter?.(false), start + mode.startDelayMs + duration * 1000 - (this.serverNow() ?? start) + JS8_SENT_GRACE_MS);
       const ok = await sent;
@@ -7126,6 +7143,7 @@ class RttyReceiver {
   private renewTimer: number | undefined;
   private typeTimer: number | undefined;
   private typed = ""; // typed during a transmission, not yet given to the server
+  private asked = false; // rtty_start sent, and not refused
   private given = ""; // given to the server in this transmission
   private keyed = 0; // of which this many are out (rtty_sent)
   private confirmed = false; // transmitting on the antenna, once per page (D46)
@@ -7554,6 +7572,7 @@ class RttyReceiver {
     }
     this.lease = lease;
     this.renewTimer = window.setInterval(() => this.renew(lease), RENEW_MS);
+    this.asked = true;
     const answer = await this.connection.request("rtty_start", {
       lease,
       mark_hz: this.stored.mark,
@@ -7564,6 +7583,7 @@ class RttyReceiver {
     this.starting = false;
     if (this.lease !== lease) return; // stopped meanwhile
     if (answer.ok !== true) {
+      this.asked = false;
       this.stopTx(`RTTY transmission refused: ${String(answer.message ?? answer.error)}`);
       return;
     }
@@ -7617,8 +7637,10 @@ class RttyReceiver {
     this.ending = false;
     this.typed = "";
     // An EmComm message cut short (one sent in full is finished before this).
-    // `given`: the server took the text, so some of it may have been on the air.
-    this.finishMessage({ complete: false, onAir: this.given !== "", why: why === "" ? "stopped by the operator" : why });
+    // `asked`: the server was given the text, so some of it may have been on
+    // the air, also when the answer was not heard any more.
+    this.finishMessage({ complete: false, onAir: this.asked, why: why === "" ? "stopped by the operator" : why });
+    this.asked = false;
     this.given = "";
     this.keyed = 0;
     this.txButton.classList.remove("transmitting");
