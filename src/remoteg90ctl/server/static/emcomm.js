@@ -75,7 +75,7 @@ const PHRASES = {
         number: "numer",
         precedence: "ważność",
         E: "alarmowa",
-        P: "priorytetowa",
+        P: "pilna",
         R: "zwykła",
         origin: "stacja nadania",
         check: "liczba słów",

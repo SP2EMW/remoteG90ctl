@@ -35,8 +35,8 @@ export const HELP = {
             "R routine: everything else. In doubt take R; too many urgent messages hold up the real ones.",
         received: "How urgent it is, as the other station said: E (emergency), P (priority) or R (routine).",
         polish: {
-            text: "Jak pilna jest depesza. E alarmowa: czyjeś życie lub zdrowie jest teraz zagrożone. P priorytetowa: ważna i musi dotrzeć szybko. R zwykła: wszystko inne. W razie wątpliwości wybierz R; nadmiar pilnych depesz opóźnia te naprawdę pilne.",
-            received: "Jak pilna jest depesza, tak jak podała druga stacja: E (alarmowa), P (priorytetowa) albo R (zwykła).",
+            text: "Jak ważna jest depesza. E alarmowa: czyjeś życie lub zdrowie jest teraz zagrożone. P pilna: ważna i musi dotrzeć szybko. R zwykła: wszystko inne. W razie wątpliwości wybierz R; nadmiar depesz E i P opóźnia te najważniejsze.",
+            received: "Jak ważna jest depesza, tak jak podała druga stacja: E (alarmowa), P (pilna) albo R (zwykła).",
         },
     },
     "emcomm-origin": {

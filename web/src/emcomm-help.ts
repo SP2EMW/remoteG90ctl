@@ -53,9 +53,9 @@ export const HELP: Readonly<Record<string, Help>> = {
     received: "How urgent it is, as the other station said: E (emergency), P (priority) or R (routine).",
     polish: {
       text:
-        "Jak pilna jest depesza. E alarmowa: czyjeś życie lub zdrowie jest teraz zagrożone. P priorytetowa: ważna i musi dotrzeć szybko. R zwykła: wszystko inne. W razie wątpliwości wybierz R; nadmiar pilnych depesz opóźnia te naprawdę pilne.",
+        "Jak ważna jest depesza. E alarmowa: czyjeś życie lub zdrowie jest teraz zagrożone. P pilna: ważna i musi dotrzeć szybko. R zwykła: wszystko inne. W razie wątpliwości wybierz R; nadmiar depesz E i P opóźnia te najważniejsze.",
       received:
-        "Jak pilna jest depesza, tak jak podała druga stacja: E (alarmowa), P (priorytetowa) albo R (zwykła).",
+        "Jak ważna jest depesza, tak jak podała druga stacja: E (alarmowa), P (pilna) albo R (zwykła).",
     },
   },
   "emcomm-origin": {
