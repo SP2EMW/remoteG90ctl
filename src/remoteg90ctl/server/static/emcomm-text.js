@@ -72,15 +72,22 @@ function wrap(text) {
     }
     return lines.join("\n");
 }
+// The parts after the preamble, with `mark` between them and `end` after the
+// last. Free text alone needs neither; its address and signature go too when
+// they are filled in (owner's report 2026-12-13: they were left out).
+function bodyParts(c, mark, end) {
+    if (c.form !== "free")
+        return [preamble(c), mark, c.address, mark, c.text, ...(c.signature === "" ? [] : [mark, c.signature]), end];
+    const filled = [c.address, c.text, c.signature].filter((part) => part !== "");
+    return filled.length < 2 ? filled : [...filled.flatMap((part, i) => (i === 0 ? [part] : [mark, part])), end];
+}
 // The whole RTTY transmission, as it is written (toPlain makes it Baudot's).
 export function rttyMessage(c, me, to) {
     const calls = `${to} DE ${me}`;
     // Three times: RTTY corrects no errors, and it takes only seconds.
     const word = EXERCISE[c.template];
     const exercise = c.exercise ? [`${word} ${word} ${word}`] : [];
-    const body = c.form === "free"
-        ? [c.text]
-        : [preamble(c), "BT", c.address, "BT", c.text, ...(c.signature === "" ? [] : ["BT", c.signature]), "AR"];
+    const body = bodyParts(c, "BT", "AR");
     return `\n${[calls, ...exercise, ...body, ...exercise, `${calls} K`].map(wrap).join("\n")}\n`;
 }
 // The message as JS8 sends it, after the calls: one line, the procedure's own
@@ -88,10 +95,7 @@ export function rttyMessage(c, me, to) {
 // decision 2026-12-13): every word costs time, and MSG has a checksum.
 export function js8Message(c) {
     const exercise = c.exercise ? [EXERCISE[c.template]] : [];
-    const body = c.form === "free"
-        ? [c.text]
-        : [preamble(c), "=", c.address, "=", c.text, ...(c.signature === "" ? [] : ["=", c.signature]), "+"];
-    return ["MSG", ...exercise, ...body, ...exercise].join(" ").replace(/\s+/g, " ").trim();
+    return ["MSG", ...exercise, ...bodyParts(c, "=", "+"), ...exercise].join(" ").replace(/\s+/g, " ").trim();
 }
 // Why a message cannot go to `to`, or "" when it can: a station, or in JS8
 // also a group, whose stations keep a MSG to it (owner's decision 2026-12-13).
@@ -111,9 +115,13 @@ export function carriesJs8(char) {
 export function js8Clash(c) {
     if (c.form === "free") {
         // "MSG TO:" is JS8Call's command to keep mail for another station.
-        return !c.exercise && /^\s*TO:/i.test(c.text) ? "a text beginning with “TO:” is taken as mail for another station" : "";
+        const first = c.address === "" ? c.text : c.address;
+        if (!c.exercise && /^\s*TO:/i.test(first))
+            return "a text beginning with “TO:” is taken as mail for another station";
+        if (c.address === "" && c.signature === "")
+            return "";
     }
-    const alone = [c.place, c.address, c.text, c.signature].some((part) => /(?:^|\s)[=+](?=\s|$)/.test(part));
+    const alone = [c.form === "full" ? c.place : "", c.address, c.text, c.signature].some((part) => /(?:^|\s)[=+](?=\s|$)/.test(part));
     return alone ? "“=” or “+” standing alone separates the parts of a message" : "";
 }
 // Seconds the transmitter is keyed for a JS8 message: each frame is a lease of
@@ -183,6 +191,18 @@ export function readReceived(raw) {
     const parts = (end < 0 ? message : message.slice(0, end))
         .split(/(?:^|\s)(?:BT|=)(?=\s|$)/)
         .map((p) => p.replace(/\s+/g, " ").trim());
+    if (start < 0) {
+        // Without a preamble: address, text and signature can be told apart only
+        // when all three are there; the calls and the mark of an exercise before
+        // the address are not a part of it.
+        const from = js8 === null && calls !== null ? text.slice(calls.index + calls[0].length) : text;
+        const stop = from.search(/(?:^|\s)(?:AR|\+)(?=\s|$)/);
+        const three = stop < 0 ? [] : from.slice(0, stop).split(/(?:^|\s)(?:BT|=)(?=\s|$)/).map((p) => p.replace(/\s+/g, " ").trim());
+        if (three.length === 3) {
+            const address = three[0].replace(/^(?:(?:EXERCISE|CWICZENIA) ?){3}/, "");
+            return { content: { ...common, form: "free", address, text: three[1], signature: three[2] }, station, checksum };
+        }
+    }
     if (start < 0 || parts.length < 3)
         return { content: { ...common, form: "free", text }, station, checksum };
     const [head, address, body, ...signature] = parts;

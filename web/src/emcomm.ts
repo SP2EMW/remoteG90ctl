@@ -69,8 +69,8 @@ const SPELLING: Readonly<Record<Template, { letters: string; digits: string; sla
   },
   polish: {
     letters:
-      "Adam Barbara Celina Dorota Ewa Franciszek Genowefa Henryk Irena Jadwiga Karol Leon Maria Natalia Olga " +
-      "Paweł Quebec Roman Stanisław Tadeusz Urszula Violetta Wacław Xantypa Ypsilon Zygmunt",
+      "Adam Barbara Celina Dorota Ewa Franciszek Grażyna Henryk Irena Jadwiga Karol Ludwik Maria Natalia Olga " +
+      "Paweł Quebec Roman Stanisław Tadeusz Urszula Violetta Wanda Xawery Ypsylon Zygmunt",
     digits: "zero jeden dwa trzy cztery pięć sześć siedem osiem dziewięć",
     slash: "łamane",
     hyphen: "łącznik",
@@ -131,7 +131,7 @@ const PHRASES = {
     place: "miejsce",
     time: "czas UTC",
     date: "data",
-    address: "adres",
+    address: "adresat",
     text: "tekst",
     signature: "podpis",
     end: "koniec wiadomości, odbiór",
