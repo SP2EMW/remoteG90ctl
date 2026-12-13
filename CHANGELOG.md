@@ -15,6 +15,16 @@ section 11:
 
 ## [Unreleased]
 
+## [0.12.0rc1] — 2026-12-13
+
+A release candidate with JS8, received and transmitted in its own window:
+the decoder runs in the browser, the server makes the signal, and each
+period goes out within a lease of the page (D67, D68). Heartbeats, automatic
+replies and the mailbox are off until the `[js8]` configuration keys allow
+them; relay asks the operator by default. Also: the NCDXF beacon scan, a
+Propagation map that zooms and shows what the scans heard, approximate
+places from callsigns, and your own waterfall colors.
+
 ### Safety
 
 - JS8, as JS8Call-improved (code review 2026-12-12): automations wait while
@@ -272,8 +282,8 @@ section 11:
   Propagation map, by band, placed the same way; in the DX cluster window
   the country's tooltip gives the area. The list under the map ("Stations not on the
   map") keeps only the stations that could not be placed at all.
-- **JS8 reception** (receive only; decisions.md D67, D64 point 11): the "JS8"
-  button opens its window, which tunes the radio to the band's JS8
+- **JS8 reception** (decisions.md D67, D64 point 11): the "JS8"
+  button opens its window, whose Start tunes the radio to the band's JS8
   frequency in U-D (JS8Call's list, 160 to 10 m) and decodes every whole
   period of Normal (15 s), Fast (10 s), Turbo (6 s) and Slow (30 s) in this
   browser, on the audio before any processing; each submode can be switched
@@ -283,10 +293,9 @@ section 11:
   fragment ("… HELLO"), one whose last frame does not come within two
   periods as incomplete; the same frame decoded on several tones is shown
   once. The stations heard are listed with their grid and the strongest
-  SNR. Closing the window puts the
+  SNR. Stop puts the
   radio back as it was. Our own decoder after JS8Call-improved (GPL-3.0);
-  JS8Call's word list (2.4 MB) is loaded only when the window decodes. No
-  transmission, relay or automatic replies, and nothing goes to the log.
+  JS8Call's word list (2.4 MB) is loaded only when the window decodes.
 - Propagation window: what the last scans heard, drawn on the map (owner's
   requests 2026-12-07 and 2026-12-08). A switch right above the map shows
   one band or all. Beacon scan: a line along the great circle to each beacon
