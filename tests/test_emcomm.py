@@ -17,7 +17,13 @@ import pytest
 
 from remoteg90ctl.bandplan import in_band
 from remoteg90ctl.server import emcomm, emcomm_freq
-from remoteg90ctl.server.emcomm import EMCOMM_REQUESTS, EmcommError, EmcommLog, count_words
+from remoteg90ctl.server.emcomm import (
+    EMCOMM_NET_REQUESTS,
+    EMCOMM_REQUESTS,
+    EmcommError,
+    EmcommLog,
+    count_words,
+)
 from remoteg90ctl.server.main import open_emcomm
 from remoteg90ctl.server.protocol import REQUEST_PERMISSIONS, Permission
 from test_ft8_tx import web  # noqa: F401  (web is a fixture)
@@ -309,7 +315,9 @@ def test_the_export(log: EmcommLog) -> None:
 
 
 def test_every_request_needs_the_permission_to_write_the_log() -> None:
-    assert {REQUEST_PERMISSIONS[r] for r in EMCOMM_REQUESTS} == {Permission.LOG}
+    assert {REQUEST_PERMISSIONS[r] for r in EMCOMM_REQUESTS | EMCOMM_NET_REQUESTS} == {
+        Permission.LOG
+    }
 
 
 def test_the_log_has_no_path_to_transmitting() -> None:
@@ -322,6 +330,163 @@ def test_the_log_has_no_path_to_transmitting() -> None:
         [sys.executable, "-c", code], check=True, capture_output=True, text=True
     ).stdout
     assert loaded.strip() == "['remoteg90ctl', 'remoteg90ctl.server', 'remoteg90ctl.server.emcomm']"
+
+
+def test_stations_check_in_are_heard_and_check_out(log: EmcommLog, clock: Clock) -> None:
+    start = clock.now
+    log.station_in(ME, {"call": "sp1abc", "place": "Łódź", "power": "battery", "mode": "LSB"})
+    clock.now += 60
+    log.station_in(ME, {"call": "DL1ABC", "mode": "JS8", "at": clock.now - 30})
+    first, second = log.stations()["stations"]
+    assert (first["call"], first["place"], first["checked_in"]) == ("SP1ABC", "Łódź", start)
+    assert (second["last_contact"], second["mode"]) == (clock.now - 30, "JS8")
+    clock.now += 60
+    log.station_heard(ME, {"call": "SP1ABC", "mode": "CW"})
+    heard = log.stations()["stations"][0]
+    assert (heard["last_contact"], heard["checked_in"], heard["mode"]) == (clock.now, start, "CW")
+    # The same station again: what is known of it changes, it stays checked in.
+    log.station_in("SP2XYZ", {"call": "SP1ABC", "place": "Zgierz"})
+    assert log.stations()["stations"][0]["last_contact"] == clock.now
+    clock.now += 60
+    log.station_in("SP2XYZ", {"call": "SP1ABC", "place": "Zgierz"})  # nothing new: it called again
+    changed = log.stations()["stations"][0]
+    assert changed["last_contact"] == clock.now
+    assert (changed["place"], changed["power"], changed["checked_in"]) == ("Zgierz", "", start)
+    log.station_out(ME, {"call": "SP1ABC"})
+    calls = [(s["call"], s["checked_out"]) for s in log.stations()["stations"]]
+    assert calls == [("DL1ABC", None), ("SP1ABC", clock.now)]
+    for request in (log.station_out, log.station_heard):
+        with pytest.raises(EmcommError, match="not checked in") as refused:
+            request(ME, {"call": "SP1ABC"})
+        assert refused.value.code == "unknown_station"
+    clock.now += 86401
+    assert [s["call"] for s in log.stations()["stations"]] == ["DL1ABC"]
+    log.station_in(ME, {"call": "SP1ABC"})
+    again = log.stations()["stations"][1]
+    assert (again["checked_in"], again["checked_out"], again["place"]) == (clock.now, None, "")
+    text = log.export("txt")
+    for line in ("SP1ABC checked in: Łódź; battery", "SP1ABC details changed: Zgierz", "heard: CW"):
+        assert line in text
+    assert text.count("details changed") == 1
+
+
+def test_a_message_is_a_contact_with_a_station_in_the_net(log: EmcommLog, clock: Clock) -> None:
+    def last() -> float:
+        return float(log.stations()["stations"][0]["last_contact"])
+
+    log.station_in(ME, {"call": "DL1ABC"})
+    clock.now += 100
+    log.add(ME, "received", FULL, {**HEARD, "at": clock.now - 10})
+    assert last() == clock.now - 10
+    draft = log.add(ME, "sent", FULL)["id"]
+    clock.now += 100
+    log.mark(ME, draft, "interrupted", HEARD)
+    log.mark(ME, draft, "undelivered", HEARD)
+    assert last() == clock.now - 110  # no contact
+    log.mark(ME, draft, "sent", HEARD)
+    assert last() == clock.now
+    log.mark(ME, draft, "confirmed", {**HEARD, "at": clock.now - 50})  # written down later
+    log.mark(ME, draft, "sent", {"station": "@SPEMCOMM"})
+    log.mark(ME, draft, "sent", {"station": "OK1XYZ"})
+    assert last() == clock.now
+    # A time ahead of the clock is no reason to think it was heard later.
+    log.mark(ME, draft, "sent", {**HEARD, "at": clock.now + 3600})
+    assert last() == clock.now
+    assert [s["call"] for s in log.stations()["stations"]] == ["DL1ABC"]  # nobody is added
+    log.station_out(ME, {"call": "DL1ABC"})
+    clock.now += 100
+    log.mark(ME, draft, "sent", HEARD)
+    assert log.stations()["stations"][0]["checked_out"] == clock.now - 100
+
+
+def test_the_duty_is_handed_over(log: EmcommLog, clock: Clock) -> None:
+    log.hand_over(ME, {"operator": "SP2XYZ", "note": "=no traffic", "exercise": True})
+    clock.now += 60
+    log.hand_over("SP2XYZ", {"operator": "SP1ABC"})
+    duty = log.stations()["duty"]
+    assert [(d["operator"], d["account"]) for d in duty] == [("SP1ABC", "SP2XYZ"), ("SP2XYZ", ME)]
+    assert (duty[1]["note"], duty[1]["exercise"], duty[0]["exercise"]) == (
+        "=no traffic",
+        True,
+        False,
+    )
+    rows = list(csv.DictReader(io.StringIO(log.export("csv"))))
+    assert [(r["direction"], r["state"], r["station"]) for r in rows] == [
+        ("net", "hand_over", "SP2XYZ"),
+        ("net", "hand_over", "SP1ABC"),
+    ]
+    assert (rows[0]["note"], rows[0]["exercise"], rows[0]["versions"]) == (
+        "'=no traffic",
+        "yes",
+        "",
+    )
+    assert "SP2XYZ took over the duty: =no traffic" in log.export("txt")
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"call": "@SPEMCOMM"},
+        {"call": "SP1 ABC"},
+        {"call": 5},
+        {"call": "SP1ABC", "place": "x" * 61},
+        {"call": "SP1ABC", "power": "x" * 41},
+        {"call": "SP1ABC", "note": "a\x07"},
+        {"call": "SP1ABC", "at": "now"},
+        {"call": "SP1ABC", "mode": "L S B"},
+        {"call": "SP1ABC", "freq_hz": -1},
+        {"call": "SP1ABC", "exercise": "yes"},
+    ],
+)
+def test_stations_that_are_refused(log: EmcommLog, fields: dict[str, Any]) -> None:
+    with pytest.raises(EmcommError) as refused:
+        log.station_in(ME, fields)
+    assert refused.value.code == "invalid_value"
+    assert log.stations() == {"stations": [], "duty": []}  # all of a change or nothing
+    with pytest.raises(EmcommError):
+        log.hand_over(ME, {"note": "nobody named"})
+
+
+def test_the_list_of_stations_cannot_fill_the_disk(
+    log: EmcommLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(emcomm, "MAX_STATIONS", 1)
+    monkeypatch.setattr(emcomm, "MAX_NET_EVENTS", 2)
+    log.station_in(ME, {"call": "SP1ABC"})
+    with pytest.raises(EmcommError, match="at most 1 stations"):
+        log.station_in(ME, {"call": "DL1ABC"})
+    log.station_heard(ME, {"call": "SP1ABC"})
+    with pytest.raises(EmcommError, match="at most 2 entries"):
+        log.station_heard(ME, {"call": "SP1ABC"})
+
+
+def test_a_log_made_before_the_stations_gets_them(tmp_path: Path) -> None:
+    old = EmcommLog(tmp_path)
+    old.add(ME, "sent", FULL)
+    old._db.executescript("DROP TABLE station; DROP TABLE net_event;")
+    old.close()
+    log = EmcommLog(tmp_path)
+    log.station_in(ME, {"call": "SP1ABC"})
+    assert log.messages()[1] == 1
+    assert len(log.stations()["stations"]) == 1
+    log.close()
+
+
+async def test_the_station_requests(web: Any) -> None:  # noqa: F811
+    system, client, _, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    answer = await ask(ws, "emcomm_station_in", call="SP1ABC", place="Łódź", exercise=True)
+    assert [s["call"] for s in answer["stations"]] == ["SP1ABC"]
+    assert (await ask(ws, "emcomm_station_heard", call="OK1XYZ"))["error"] == "unknown_station"
+    assert (await ask(ws, "emcomm_station_heard", call="SP1ABC", mode="LSB"))["ok"]
+    assert (await ask(ws, "emcomm_hand_over", operator="SP2XYZ", note="quiet"))["duty"]
+    assert (await ask(ws, "emcomm_station_out", call="SP1ABC"))["stations"][0]["checked_out"]
+    listed = await ask(ws, "emcomm_stations")
+    assert (listed["duty"][0]["operator"], listed["duty"][0]["account"]) == ("SP2XYZ", ME)
+    assert not system.ptt_active
+    assert system.harness.tx_events("tx_start") == []
+    await ws.close()
 
 
 async def test_the_requests(web: Any) -> None:  # noqa: F811

@@ -129,6 +129,13 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "emcomm_update": frozenset({"message_id", "content"}),
     "emcomm_mark": frozenset({"message_id", "state", "event"}),
     "emcomm_delete": frozenset({"message_id"}),
+    "emcomm_stations": frozenset(),
+    "emcomm_station_in": frozenset(
+        {"call", "place", "power", "note", "at", "freq_hz", "mode", "exercise"}
+    ),
+    "emcomm_station_heard": frozenset({"call", "freq_hz", "mode", "exercise"}),
+    "emcomm_station_out": frozenset({"call", "freq_hz", "mode", "exercise"}),
+    "emcomm_hand_over": frozenset({"operator", "note", "exercise"}),
     # Emergency frequencies (D69): lists; tuning is set_frequency and set_mode.
     "emcomm_frequencies": frozenset(),
     "emcomm_frequency_add": frozenset({"freq_hz", "mode", "name", "source"}),
@@ -261,6 +268,11 @@ REQUEST_PERMISSIONS: dict[str, Permission] = {
     "emcomm_update": Permission.LOG,
     "emcomm_mark": Permission.LOG,
     "emcomm_delete": Permission.LOG,
+    "emcomm_stations": Permission.LOG,
+    "emcomm_station_in": Permission.LOG,
+    "emcomm_station_heard": Permission.LOG,
+    "emcomm_station_out": Permission.LOG,
+    "emcomm_hand_over": Permission.LOG,
     "emcomm_frequencies": Permission.RECEIVE,
     "emcomm_frequency_add": Permission.ADMIN,
     "emcomm_frequency_delete": Permission.ADMIN,

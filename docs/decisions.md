@@ -565,6 +565,17 @@ message received is passed on in the same way, with its own preamble and text
 unchanged. "To EmComm" in the mode's window puts received text into the form of
 a message received; the operator checks it and saves it.
 
+**Stations in the net** (owner's decision 2026-12-13): one list for the
+station, in the same database as the message log: callsign, place, power,
+note, when it checked in and the last contact. Only the operator checks a
+station in, with a click or Enter; stations heard in the JS8 window are only
+offered. "Heard" notes a contact, "Check out" ends it; a message received,
+sent, confirmed or passed on is a contact with a station already in the list
+and adds nobody. "Hand over" writes down who takes over the duty, with a note.
+Every change is an entry that stays, with the account, and goes into the
+export and the print after the messages. Nothing of it transmits or changes
+the radio; "send to" only puts the callsign into the field of a message.
+
 **Frequencies:** the built-in list is only the IARU's emergency centres of
 activity for the region of the account's locator (rule 17), with the source
 and its date: Region 1 3760, 7110, 14300, 18160 and 21360 kHz; Region 2 3750

@@ -13,6 +13,9 @@ account that made it.
   each with its time, the other station, frequency and mode. Events are only
   added.
 - Nothing is deleted by the program; only a draft can be deleted at all.
+- Beside the messages: the stations in the net (checked in by the operator,
+  with the last contact) and who took over the duty. Each change is also an
+  entry of its own, which stays.
 
 Nothing here transmits or changes the radio. What a message says is untrusted
 text: bounded, without control characters, and only ever shown as text.
@@ -56,6 +59,15 @@ MAX_CHECK = 999
 MAX_MESSAGES = 10000
 MAX_VERSIONS = 100  # of one message, and as many events
 MAX_LIST = 500
+# The stations in the net.
+MAX_STATIONS = 1000
+MAX_NET_EVENTS = 20000
+MAX_POWER = 40  # "battery", "mains, generator"
+MAX_OPERATOR = 40
+MAX_DUTY = 20  # hand-overs listed
+OUT_SHOWN_S = 86400  # a station checked out is still listed for a day
+# What happened to a message that means a contact with the station named.
+CONTACT_STATES = ("received", "sent", "confirmed", "passed_on")
 CALL = re.compile(r"(?=.*[0-9A-Z])[A-Z0-9/]{1,20}")
 GROUP = re.compile(r"@[A-Z0-9/]{1,12}")
 MODE = re.compile(r"[A-Z0-9/-]{1,12}")
@@ -85,6 +97,22 @@ EMCOMM_REQUESTS = frozenset(
         "emcomm_update",
         "emcomm_mark",
         "emcomm_delete",
+    }
+)
+NET_KINDS = {
+    "check_in": "checked in",
+    "changed": "details changed",
+    "heard": "heard",
+    "check_out": "checked out",
+    "hand_over": "took over the duty",
+}
+EMCOMM_NET_REQUESTS = frozenset(
+    {
+        "emcomm_stations",
+        "emcomm_station_in",
+        "emcomm_station_heard",
+        "emcomm_station_out",
+        "emcomm_hand_over",
     }
 )
 # A spreadsheet would run a cell beginning with one of these as a formula.
@@ -261,6 +289,29 @@ class EmcommLog:
                     note TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS event_by_message ON event (message_id);
+                CREATE TABLE IF NOT EXISTS station (
+                    call TEXT PRIMARY KEY,
+                    place TEXT NOT NULL,
+                    power TEXT NOT NULL,
+                    note TEXT NOT NULL,
+                    account TEXT NOT NULL,
+                    checked_in REAL NOT NULL,
+                    last_contact REAL NOT NULL,
+                    mode TEXT NOT NULL,
+                    checked_out REAL
+                );
+                CREATE TABLE IF NOT EXISTS net_event (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    kind TEXT NOT NULL,
+                    station TEXT NOT NULL,
+                    at REAL NOT NULL,
+                    recorded REAL NOT NULL,
+                    account TEXT NOT NULL,
+                    freq_hz INTEGER,
+                    mode TEXT NOT NULL,
+                    note TEXT NOT NULL,
+                    exercise INTEGER NOT NULL
+                );
                 """
             )
             self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -492,6 +543,13 @@ class EmcommLog:
         unknown = set(fields) - {"at", "station", "freq_hz", "mode", "note"}
         if unknown:
             raise _invalid(f"event: unknown field(s) {', '.join(sorted(map(str, unknown)))}")
+        return {
+            **self._when_and_where(fields),
+            "station": _call(fields.get("station"), "station", group=True),
+            "note": _text(fields.get("note"), "note", MAX_LINE),
+        }
+
+    def _when_and_where(self, fields: dict[str, Any]) -> dict[str, Any]:
         at = fields.get("at")
         now = self._clock()
         if at is None:
@@ -509,10 +567,8 @@ class EmcommLog:
         return {
             "at": float(at),
             "recorded": now,
-            "station": _call(fields.get("station"), "station", group=True),
             "freq_hz": _integer(fields.get("freq_hz"), "freq_hz", 1, 10**11),
             "mode": mode,
-            "note": _text(fields.get("note"), "note", MAX_LINE),
         }
 
     def _insert_version(
@@ -542,6 +598,147 @@ class EmcommLog:
                 fields["note"],
             ),
         )
+        if state in CONTACT_STATES:
+            self._contact(fields["station"], fields)
+
+    # The stations in the net (owner's decision 2026-12-13)
+
+    def stations(self) -> dict[str, Any]:
+        """Those in the net, those checked out in the last day, and the latest
+        hand-overs of the duty, newest first."""
+        rows = self._db.execute(
+            "SELECT * FROM station WHERE checked_out IS NULL OR checked_out > ?"
+            " ORDER BY checked_out IS NOT NULL, checked_in, call",
+            (self._clock() - OUT_SHOWN_S,),
+        )
+        duty = self._db.execute(
+            "SELECT at, station AS operator, account, note, exercise FROM net_event"
+            " WHERE kind='hand_over' ORDER BY id DESC LIMIT ?",
+            (MAX_DUTY,),
+        )
+        return {
+            "stations": [dict(r) for r in rows],
+            "duty": [{**dict(d), "exercise": bool(d["exercise"])} for d in duty],
+        }
+
+    def station_in(self, account: str, fields: dict[str, Any]) -> None:
+        """A station checks in, or what is known of one in the net changes."""
+        call = self._net_call(fields)
+        happened = self._when_and_where(fields)
+        details = {
+            "place": _text(fields.get("place"), "place", MAX_PLACE),
+            "power": _text(fields.get("power"), "power", MAX_POWER),
+            "note": _text(fields.get("note"), "note", MAX_LINE),
+        }
+        said = "; ".join(d for d in details.values() if d)
+        at = min(happened["at"], happened["recorded"])
+        with self._transaction():
+            row = self._db.execute("SELECT * FROM station WHERE call=?", (call,)).fetchone()
+            if row is not None and row["checked_out"] is None:
+                if any(row[name] != value for name, value in details.items()):
+                    self._db.execute(
+                        "UPDATE station SET place=:place, power=:power, note=:note"
+                        " WHERE call=:call",
+                        {**details, "call": call},
+                    )
+                    self._net_event("changed", call, account, fields, happened, said)
+                else:  # nothing new: it called again
+                    self._contact(call, happened)
+                    self._net_event("heard", call, account, fields, happened, "")
+                return
+            if row is None:
+                total = self._db.execute("SELECT COUNT(*) FROM station").fetchone()[0]
+                if total >= MAX_STATIONS:
+                    raise EmcommError("emcomm_full", f"at most {MAX_STATIONS} stations")
+            self._db.execute(
+                "INSERT OR REPLACE INTO station (call, place, power, note, account, checked_in,"
+                " last_contact, mode, checked_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                (call, *details.values(), account, at, at, happened["mode"]),
+            )
+            self._net_event("check_in", call, account, fields, happened, said)
+
+    def station_heard(self, account: str, fields: dict[str, Any]) -> None:
+        self._station_change("heard", account, fields)
+
+    def station_out(self, account: str, fields: dict[str, Any]) -> None:
+        self._station_change("check_out", account, fields)
+
+    def _station_change(self, kind: str, account: str, fields: dict[str, Any]) -> None:
+        call = self._net_call(fields)
+        happened = self._when_and_where(fields)
+        with self._transaction():
+            row = self._db.execute(
+                "SELECT 1 FROM station WHERE call=? AND checked_out IS NULL", (call,)
+            ).fetchone()
+            if row is None:
+                raise EmcommError("unknown_station", f"{call} is not checked in")
+            self._contact(call, happened)
+            if kind == "check_out":
+                self._db.execute(
+                    "UPDATE station SET checked_out=? WHERE call=?",
+                    (min(happened["at"], happened["recorded"]), call),
+                )
+            self._net_event(kind, call, account, fields, happened, "")
+
+    def hand_over(self, account: str, fields: dict[str, Any]) -> None:
+        """Somebody takes over the duty at this station."""
+        operator = _text(fields.get("operator"), "operator", MAX_OPERATOR)
+        if not operator:
+            raise _invalid("operator: who takes over")
+        note = _text(fields.get("note"), "note", MAX_LINE)
+        with self._transaction():
+            self._net_event(
+                "hand_over", operator, account, fields, self._when_and_where(fields), note
+            )
+
+    def _contact(self, call: str, happened: dict[str, Any]) -> None:
+        """A station already in the net was in contact; no station is added."""
+        at = min(happened["at"], happened["recorded"])
+        self._db.execute(
+            "UPDATE station SET last_contact=?, mode=?"
+            " WHERE call=? AND checked_out IS NULL AND last_contact<?",
+            (at, happened["mode"], call, at),
+        )
+
+    @staticmethod
+    def _net_call(fields: dict[str, Any]) -> str:
+        call = _call(fields.get("call"), "call")
+        if not call:
+            raise _invalid("call: a callsign expected")
+        return call
+
+    def _net_event(  # noqa: PLR0913, PLR0917  (the columns of one entry)
+        self,
+        kind: str,
+        station: str,
+        account: str,
+        fields: dict[str, Any],
+        happened: dict[str, Any],
+        note: str,
+    ) -> None:
+        exercise = fields.get("exercise", False)
+        if not isinstance(exercise, bool):
+            raise _invalid("exercise: true or false")
+        if self._db.execute("SELECT COUNT(*) FROM net_event").fetchone()[0] >= MAX_NET_EVENTS:
+            raise EmcommError("emcomm_full", f"at most {MAX_NET_EVENTS} entries of the net")
+        self._db.execute(
+            "INSERT INTO net_event (kind, station, at, recorded, account, freq_hz, mode, note,"
+            " exercise) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                kind,
+                station,
+                happened["at"],
+                happened["recorded"],
+                account,
+                happened["freq_hz"],
+                happened["mode"],
+                note,
+                exercise,
+            ),
+        )
+
+    def _net_events(self) -> list[sqlite3.Row]:
+        return self._db.execute("SELECT * FROM net_event ORDER BY id").fetchall()
 
     # Export
 
@@ -561,35 +758,35 @@ class EmcommLog:
 
     def export_csv(self) -> str:
         """One line for each event of each message (a draft: one line), with
-        the latest version of the message; oldest first."""
+        the latest version of the message; oldest first. Then the entries of
+        the net: direction "net", the kind of entry as the state."""
         out = io.StringIO()
         writer = csv.writer(out)
-        writer.writerow(
-            [
-                "id",
-                "direction",
-                "state",
-                "utc",
-                "station",
-                "freq_khz",
-                "mode",
-                "account",
-                "note",
-                "exercise",
-                "number",
-                "precedence",
-                "origin",
-                "check",
-                "words",
-                "place",
-                "filed_time",
-                "filed_date",
-                "address",
-                "text",
-                "signature",
-                "versions",
-            ]
-        )
+        columns = [
+            "id",
+            "direction",
+            "state",
+            "utc",
+            "station",
+            "freq_khz",
+            "mode",
+            "account",
+            "note",
+            "exercise",
+            "number",
+            "precedence",
+            "origin",
+            "check",
+            "words",
+            "place",
+            "filed_time",
+            "filed_date",
+            "address",
+            "text",
+            "signature",
+            "versions",
+        ]
+        writer.writerow(columns)
         for message in self._all():
             content = message["content"]
             for event in message["events"] or [None]:
@@ -623,6 +820,22 @@ class EmcommLog:
                         )
                     ]
                 )
+        for entry in self._net_events():
+            values = (
+                "",
+                "net",
+                entry["kind"],
+                _utc(entry["at"]),
+                entry["station"],
+                f"{entry['freq_hz'] / 1000:g}" if entry["freq_hz"] else "",
+                entry["mode"],
+                entry["account"],
+                entry["note"],
+                "yes" if entry["exercise"] else "",
+            )
+            writer.writerow(
+                [_cell(value) for value in values] + [""] * (len(columns) - len(values))
+            )
         return out.getvalue()
 
     def export_text(self) -> str:
@@ -651,6 +864,17 @@ class EmcommLog:
                     + ", ".join(d for d in details if d)
                 )
             parts.append("")
+        net = self._net_events()
+        if net:
+            parts += ["=" * 60, "STATIONS IN THE NET AND DUTY"]
+        for entry in net:
+            freq = f"{entry['freq_hz'] / 1000:g} kHz" if entry["freq_hz"] else ""
+            said = (entry["note"], freq, entry["mode"], f"by {entry['account']}")
+            parts.append(
+                f"{_utc(entry['at'])} UTC {entry['station']} {NET_KINDS[entry['kind']]}: "
+                + ", ".join(d for d in said if d)
+                + (" (EXERCISE)" if entry["exercise"] else "")
+            )
         return "\n".join(parts)
 
 

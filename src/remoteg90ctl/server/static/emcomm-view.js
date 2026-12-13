@@ -10,10 +10,11 @@
 // shown as text only (textContent), never as HTML.
 import { MAX_REQUEST_BYTES, STATE_NAMES, countWords, eventLine, isNear, missing, onAirMode, parseKhz, parseUtc, printable, readingParts, requestBytes, shownMode, spell, utc, } from "./emcomm.js";
 import { installHelp } from "./emcomm-help.js";
+import { StationsPane } from "./emcomm-stations.js";
 import { carriesJs8, js8Clash, js8Message, notReady, readReceived, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "./emcomm-text.js";
 import { typingTarget } from "./keys.js";
 import { carriesRtty } from "./rtty.js";
-const PANES = ["log", "message", "read", "frequencies"];
+const PANES = ["log", "message", "read", "stations", "frequencies"];
 const KEPT_KEY = "remoteg90ctl.emcomm"; // the place and the template used last
 // Kept for this tab, also over a reload; a new login or tab starts without it.
 const EXERCISE_KEY = "remoteg90ctl.emcomm.exercise";
@@ -78,6 +79,7 @@ export class EmcommView {
         this.parts = [];
         this.part = 0;
         this.txSince = null;
+        this.nextTo = ""; // a station chosen for the message opened next
         this.prepared = null;
         this.sending = null;
         this.unwritten = [];
@@ -134,6 +136,16 @@ export class EmcommView {
         for (const button of Array.from(document.querySelectorAll("#emcomm [data-mark]"))) {
             button.addEventListener("click", () => void this.mark(button.dataset.mark ?? ""));
         }
+        this.stations = new StationsPane({
+            request: (type, fields) => deps.request(type, fields),
+            radio: () => {
+                const hz = deps.frequencyHz();
+                return { khz: hz === null ? "" : String(hz / 1000), mode: onAirMode(deps.modeName()) };
+            },
+            exercise: () => this.exercise.checked,
+            js8Heard: () => deps.js8Heard(),
+            sendTo: (call) => this.sendTo(call),
+        });
         installHelp(el("emcomm"), el("emcomm-bubble"), () => this.direction === "received", () => this.field.template.value);
         this.field.template.value = this.kept().template; // the language of the help, before any message
         el("emcomm-own").hidden = !deps.admin;
@@ -170,6 +182,9 @@ export class EmcommView {
         deps.onEvent((message) => {
             if (message.event === "emcomm_changed" && this.active)
                 void this.refresh();
+            // A message is a contact with its station too.
+            if ((message.event === "emcomm_changed" || message.event === "emcomm_stations_changed") && this.active)
+                void this.stations.load();
             if (message.event === "emcomm_frequencies_changed" && this.active)
                 void this.loadFrequencies();
             if (message.event === "radio_transmitting") {
@@ -194,6 +209,7 @@ export class EmcommView {
             void this.refresh();
             void this.readLimit();
             void this.loadFrequencies();
+            void this.stations.load();
         }
     }
     // The panes: beside the log on a wide screen, one at a time on a narrow one
@@ -215,6 +231,8 @@ export class EmcommView {
         if (!this.active)
             return;
         this.markNear();
+        if (el("emcomm").dataset.pane === "stations")
+            this.stations.tick();
         const now = new Date();
         el("emcomm-utc").textContent = `${now.toISOString().slice(11, 19)} UTC`;
         el("emcomm-local").textContent = `${now.toISOString().slice(0, 10)}, local ${now.toLocaleTimeString([], { hour12: false })}`;
@@ -389,7 +407,8 @@ export class EmcommView {
         this.correcting = this.dirty = false;
         if (another) {
             const last = [...(message.events ?? [])].reverse().find((e) => e.state !== "received" && e.station !== "");
-            el("emcomm-send-to").value = last?.station ?? "";
+            el("emcomm-send-to").value = this.nextTo !== "" ? this.nextTo : (last?.station ?? "");
+            this.nextTo = "";
         }
         this.unprepare();
         this.put(message.content);
@@ -621,6 +640,19 @@ export class EmcommView {
             this.close();
             void this.refresh();
         }
+    }
+    // A station of the net as the one to send to: of the message open, or of the
+    // one opened next. Nothing is transmitted.
+    sendTo(call) {
+        if (this.message === null) {
+            this.nextTo = call;
+            el("emcomm-net-state").textContent = `${call} will be in “send to” of the message you open or save next.`;
+            return;
+        }
+        el("emcomm-send-to").value = call;
+        this.unprepare();
+        this.openPane("message");
+        el("emcomm-send").scrollIntoView({ block: "nearest" });
     }
     // ---- Sending by RTTY and JS8 (D69, D61, D68)
     carrier(mode) {

@@ -62,6 +62,13 @@ section 11:
   it; its stations find it in their mailbox when they keep that group's. "To EmComm" in
   the JS8 window and beside a message in its mailbox puts it into the form of a
   message received and says when its checksum does not match.
+- EmComm view: **stations in the net** (decisions.md D69): who is checked in,
+  where, on what power, and the last contact, the longest silent first on a
+  click. Type a callsign and press Enter to check a station in; stations heard
+  in the JS8 window are offered, with their locator. A message received or sent
+  updates the last contact by itself. "send to" puts a station into a message,
+  "Hand over" writes down who takes over the duty. One list for the station,
+  in the log's export and print. It transmits nothing.
 - EmComm view: **emergency frequencies** (decisions.md D69, D64 point 12): the
   IARU's centres of activity for the region of your locator, with their
   source, and the station's own list kept by the administrator (frequency,
