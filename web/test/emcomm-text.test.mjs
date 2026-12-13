@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { carriesJs8, js8Clash, js8Message, js8Seconds, notReady, preamble, readReceived, rttyMessage, rttySeconds, toPlain } from "../../src/remoteg90ctl/server/static/emcomm-text.js";
+import { carriesJs8, js8Clash, js8Message, js8Seconds, notReady, preamble, readReceived, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "../../src/remoteg90ctl/server/static/emcomm-text.js";
 import { countWords } from "../../src/remoteg90ctl/server/static/emcomm.js";
 import { carriesRtty, sendable } from "../../src/remoteg90ctl/server/static/rtty.js";
 
@@ -50,8 +50,8 @@ const { Jsc, unpackFrame } = await import(`${STATIC}js8-message.js`);
 const words = JSON.parse(readFileSync(new URL(`${STATIC}js8-words.json`, import.meta.url), "utf8"));
 const encoder = new JscEncoder(words);
 const reader = new Jsc(words);
-function overJs8(c, fast = false) {
-  const frames = buildFrames({ mycall: "SP1ABC", mygrid: "JO82", to: "DL1ABC", text: toPlain(js8Message(c), carriesJs8).text, fast }, encoder);
+function overJs8(c, fast = false, to = "DL1ABC") {
+  const frames = buildFrames({ mycall: "SP1ABC", mygrid: "JO82", to, text: toPlain(js8Message(c), carriesJs8).text, fast }, encoder);
   return { count: frames.length, text: frames.map((f) => unpackFrame(f.frame, f.flags, reader).text).join("").trim() };
 }
 
@@ -83,6 +83,19 @@ test("a JS8 message is read back into the same fields, its checksum checked", ()
   assert.equal(spoilt.checksum, false);
   assert.match(spoilt.content.text, /AMBULANCE/);
   assert.equal(readReceived("NR 4 R SP1ABC").checksum, null);
+});
+
+test("a message to a group: in JS8 only, and one whose stations keep it", () => {
+  for (const to of ["DL1ABC", "DL/SP1ABC"]) for (const js8 of [true, false]) assert.equal(wrongAddressee(to, js8), "");
+  for (const to of ["@R1EMCOR", "@EMCOMM", "@SPEMCOMM"]) {
+    assert.equal(wrongAddressee(to, true), "");
+    assert.notEqual(wrongAddressee(to, false), "");
+    const { text } = overJs8(C, false, to);
+    assert.ok(text.startsWith(`SP1ABC: ${to} MSG NR 4 `), text);
+    const { content, station, checksum } = readReceived(text);
+    assert.deepEqual([station, checksum, content.number], ["SP1ABC", true, 4]);
+  }
+  for (const to of ["", "@", "@ALLCALL", "@HB", "A B"]) assert.notEqual(wrongAddressee(to, true), "", to);
 });
 
 test("what JS8 would take for something else is refused", () => {

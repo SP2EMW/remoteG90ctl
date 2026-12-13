@@ -4443,7 +4443,7 @@ class Js8Window {
     // the band chosen by the operator, not by the message.
     get notReady() {
         if (!this.running)
-            return "open the JS8 window first (in the Radio view), choose the band and press Start";
+            return "open the JS8 window first, choose the band and press Start";
         if (this.sending || this.messageStopped !== null)
             return "a JS8 transmission is under way";
         const off = this.offFrequency();
@@ -6655,7 +6655,7 @@ class RttyReceiver {
     // the radio tuned by the operator, not by the message.
     get notReady() {
         if (!this.running)
-            return "open the RTTY window first (in the Radio view) and tune to the net's frequency";
+            return "open the RTTY window first and tune to the net's frequency";
         if (this.lease !== null || this.starting || this.messageDone !== null)
             return "an RTTY transmission is under way";
         if (this.radio.modeName !== "L-D")

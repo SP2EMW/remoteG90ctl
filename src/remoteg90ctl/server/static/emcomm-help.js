@@ -143,9 +143,10 @@ export const HELP = {
     },
     "emcomm-send-to": {
         text: "The callsign of the station that is to write the message down, for example DL1ABC. Agree with it first that it is ready. " +
-            "It goes out with the message (RTTY: at the beginning and at the end) and is written in the log.",
+            "It goes out with the message (RTTY: at the beginning and at the end) and is written in the log. " +
+            "JS8 also takes a group, for example @R1EMCOR: for information meant for all its stations. A request for help goes to one station, which confirms it.",
         polish: {
-            text: "Znak stacji, która ma zapisać depeszę, na przykład DL1ABC. Najpierw upewnij się, że jest gotowa do odbioru. Znak idzie razem z depeszą (w RTTY na początku i na końcu) i zapisuje się w dzienniku.",
+            text: "Znak stacji, która ma zapisać depeszę, na przykład DL1ABC. Najpierw upewnij się, że jest gotowa do odbioru. Znak idzie razem z depeszą (w RTTY na początku i na końcu) i zapisuje się w dzienniku. W JS8 możesz też wpisać grupę, na przykład @R1EMCOR: dla informacji przeznaczonej dla wszystkich jej stacji. Prośbę o pomoc wysyłaj do jednej stacji, która ją potwierdzi.",
         },
     },
     "emcomm-read-station": {
