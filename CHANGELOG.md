@@ -87,8 +87,9 @@ section 11:
 - EmComm messages of the type "free text": the address and the signature, when
   filled in, now go out by RTTY and JS8 too; only the text went before, while
   "Read" showed all three. "To EmComm" puts them back into their fields.
-- EmComm, Polish template: W is spelled Wanda and Y Ypsylon, and the address is
-  announced as "adresat" (owner's report).
+- EmComm, Polish template: the spelling words for G, L, W, X and Y are now
+  Grażyna, Ludwik, Wanda, Xawery and Ypsylon, and the address is announced as
+  "adresat" (owner's decision 2026-12-13).
 - README (EN and PL): JS8 was missing from the digital modes listed under
   what the program can't do.
 

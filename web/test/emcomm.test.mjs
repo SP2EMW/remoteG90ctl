@@ -45,7 +45,7 @@ test("the check counts words as the server does", () => {
 test("callsigns and numbers are spelled in the template's alphabet", () => {
   assert.equal(spell("SP1A/P", "international"), "Sierra Papa one Alfa stroke Papa");
   assert.equal(spell("SP1A", "polish"), "Stanisław Paweł jeden Adam");
-  assert.equal(spell("Łódź-2,", "polish"), "Leon Olga Dorota Zygmunt łącznik dwa");
+  assert.equal(spell("Łódź-2,", "polish"), "Ludwik Olga Dorota Zygmunt łącznik dwa");
   for (const t of ["international", "polish"]) {
     assert.equal(spell("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", t).split(" ").length, 36);
   }
