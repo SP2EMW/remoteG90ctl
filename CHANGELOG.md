@@ -158,6 +158,11 @@ section 11:
 
 ### Fixed
 
+- Documentation: the server protocol lists `accounts_unavailable`,
+  `atu_mismatch` and `unknown_message` and says that a JS8 heartbeat or its
+  acknowledgement above 1000 Hz is refused; the guard's `status` lists
+  `tuning`; the README (EN and PL) describes the JS8 automations (HB, AUTO,
+  the `[js8]` keys).
 - JS8, as JS8Call-improved (code review 2026-12-12): QUERY MSGS counts only
   the asker's own messages, and asked as a group that group's (not every
   group's); a message handed out names the next one waiting ("NEXT MSG ID

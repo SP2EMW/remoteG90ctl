@@ -101,7 +101,12 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   dzierżawie; nadawcy, adresaci, grupy i Twój znak są wyróżnione kolorem.
   Skrzynka jak w JS8Call (MSG, MSG TO:, QUERY MSGS, także dla wybranych grup) i relay; wiadomości innych
   stacji idą na Twoje kliknięcie (same tylko przy relay "auto",
-  wybranym przez administratora).
+  wybranym przez administratora, i zaznaczonym AUTO). Automatyki protokołu
+  są wyłączone, dopóki nie pozwolą na nie klucze `[js8]` w konfiguracji, a
+  wtedy działają tylko przy włączonym odbiorze JS8 i operatorze przy stronie:
+  heartbeaty i ich potwierdzenia (pole HB, poniżej 1000 Hz) oraz
+  automatyczne odpowiedzi na zapytania do Twojej stacji lub jej grup (pole
+  AUTO); oba pola czyści Stop i każde wczytanie strony.
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
   przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.

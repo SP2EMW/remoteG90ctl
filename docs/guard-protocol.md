@@ -54,6 +54,7 @@ No fields. Response fields:
 | `port_detail` | reason for the port state |
 | `identity` | `{state, detail, reply}` — result of the radio identity check (see below); `reply` is the hex data the radio sent, or `null` |
 | `tx` | `null`, or `{lease, source, frequency_hz, elapsed_s, remaining_s}` |
+| `tuning` | `true` while the guard waits for an antenna tuning to end (see `atu_tune`) |
 | `lockout` | `null`, or `{reason, since}`; cleared only by `tx_unlock` |
 | `blockers` | list of reasons other than a lockout why TX cannot start |
 | `duty` | `{used_s, available_in_s}` — transmission time in the current duty window and the wait until a new transmission fits |
