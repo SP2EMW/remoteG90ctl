@@ -172,7 +172,8 @@ region, or the region is unknown, D54),
 needs), `iq_unavailable` (no `[iq]` section, the I/Q input is not running, or a
 recording is already in progress), `accounts_unavailable` (account requests from the CLI
 while the server runs without the web server, so without accounts), `unknown_message`
-(no JS8 mailbox message of this account or the station, or no EmComm message, with this id). Guard codes are passed through unchanged (`tx_locked`,
+(no JS8 mailbox message of this account or the station, or no EmComm message, with this id), `unknown_station`
+(no such station checked in to the net). Guard codes are passed through unchanged (`tx_locked`,
 `tx_blocked`, `tx_active`, `port_unavailable`, `tx_log_failed`, …; see
 [guard-protocol.md](guard-protocol.md)).
 
@@ -186,7 +187,7 @@ in `server/protocol.py`); a request without it is answered with `forbidden`:
 | `receive` | `status`, `get_frequency`, `get_mode`, `get_power_meter`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete`, `emcomm_frequencies` |
 | `control` | `set_frequency`, `set_mode`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split` |
 | `accounts` | `account_list`, `account_password`, `account_delete` (CLI only, D48) |
-| `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete` (the station's EmComm log, D69) |
+| `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete`, `emcomm_stations`, `emcomm_station_in`, `emcomm_station_heard`, `emcomm_station_out`, `emcomm_hand_over` (the station's EmComm log, D69) |
 | `tune` | `atu_tune` (an antenna tuning transmits a short carrier, decisions.md D43) |
 | `transmit` | `tx_request`, `tx_renew`, `tx_release`, `ft8_transmit`, `js8_transmit`, `js8_mailbox_delivered`, `rtty_start`, `rtty_text`, `rtty_end`, `tx_unlock`, `port_open`, `set_tx_output` |
 | `admin` | `server_restart`, `iq_record` (fills the disk), `log_subscribe`, `log_unsubscribe` (the server's log shows logins), `cluster_config`, `cluster_set` (which DX cluster, and with which callsign), `js8_relay_set` (relay for the whole station), `emcomm_frequency_add`, `emcomm_frequency_delete` (the station's emergency frequencies, D69) — the administrator, i.e. the first account, and the CLI |
@@ -346,9 +347,28 @@ no control characters; only `address`, `text` and `signature` may have new lines
 100 versions or events of one message. After a change every logged-in page gets
 an `emcomm_changed` event. `GET /api/emcomm.txt` and `GET /api/emcomm.csv`
 download the whole log (in the CSV one line for each event; a cell that a
-spreadsheet would run as a formula gets a `'` in front).
+spreadsheet would run as a formula gets a `'` in front), then the entries of the
+net (in the CSV with `net` as the direction and the kind of entry as the state).
 
 A request is one line of at most 4096 bytes, counted in UTF-8.
+
+**Stations in the net** and the duty (the same permission and database). Each
+request answers like `emcomm_stations`: `stations` (`call`, `place`, `power`,
+`note`, `account`, `checked_in`, `last_contact`, `mode` of the last contact,
+`checked_out` or `null`; those checked out are listed for a day) and `duty` (the
+latest 20 hand-overs, newest first: `at`, `operator`, `account`, `note`,
+`exercise`).
+
+| Request | Fields |
+|---|---|
+| `emcomm_stations` | — |
+| `emcomm_station_in` | `call`, optional `place` (≤ 60 characters), `power` (≤ 40), `note` (≤ 200), `at`, `freq_hz`, `mode`, `exercise`. A station already in the net: its details change to those given; with the same details it counts as heard |
+| `emcomm_station_heard`, `emcomm_station_out` | `call`, optional `freq_hz`, `mode`, `exercise`; `unknown_station` when it is not checked in |
+| `emcomm_hand_over` | `operator` (≤ 40, who takes over), optional `note` (≤ 200), `exercise` |
+
+A message `received`, `sent`, `confirmed` or `passed_on` is also the last contact
+of its station when that is in the net. `emcomm_full`: 1000 stations or 20000
+entries. After a change every logged-in page gets an `emcomm_stations_changed` event.
 
 **Emergency frequencies** (lists only; "Set radio" on the page is `set_frequency`
 and `set_mode`, decisions.md D64 point 12):

@@ -4455,6 +4455,10 @@ class Js8Window {
             return "the server's clock is not synchronised";
         return "";
     }
+    // For the station list of the EmComm view: the operator checks them in there.
+    get heardStations() {
+        return [...this.heard.values()].map((h) => ({ call: h.call, grid: h.grid, snr: h.lastSnr, at: h.at }));
+    }
     // How a message would go: what is read, and the time it takes.
     async planMessage(to, text) {
         const { encoder, reader } = await this.wordList();
@@ -6612,6 +6616,7 @@ async function main() {
             send: (to, text, progress) => js8.sendMessage(to, text, progress),
             stop: () => js8.stopMessage(),
         },
+        js8Heard: () => js8.heardStations,
     });
     rtty.onMessageReceived = (raw, hz) => emcomm.receive(raw, "RTTY", hz);
     js8.onMessageReceived = (raw, hz) => emcomm.receive(raw, "JS8", hz);

@@ -644,6 +644,7 @@
         <button id="emcomm-tab-log" type="button">Log</button>
         <button id="emcomm-tab-message" type="button">Message</button>
         <button id="emcomm-tab-read" type="button">Read</button>
+        <button id="emcomm-tab-stations" type="button">Stations</button>
         <button id="emcomm-tab-frequencies" type="button">Frequencies</button>
       </span>
       <span id="emcomm-onair" role="status" hidden><span id="emcomm-onair-text"></span> <button id="emcomm-onair-stop" type="button" title="Stop transmitting at once; the message then counts as interrupted">Stop</button></span>
@@ -765,6 +766,39 @@
           <button type="button" data-mark="passed_on">Passed on</button>
         </div>
       </div>
+    </div>
+    <div id="emcomm-stations">
+      <h2>Stations <span id="emcomm-net-count" role="status"></span></h2>
+      <form id="emcomm-net-form" autocomplete="off">
+        <div class="emcomm-line">
+          <label>call <input id="emcomm-net-call" maxlength="20" size="9" autocapitalize="characters" required></label>
+          <label>place <input id="emcomm-net-place" maxlength="60" size="14"></label>
+          <label>power <input id="emcomm-net-power" maxlength="40" size="9"></label>
+          <label>note <input id="emcomm-net-note" maxlength="200" size="16"></label>
+          <button type="submit" title="Into the net, or its details changed; also Enter. Only a note in the log: nothing is transmitted">Check in</button>
+        </div>
+      </form>
+      <div id="emcomm-net-state" role="status"></div>
+      <p id="emcomm-net-empty">Nobody yet: type a callsign and press Enter.</p>
+      <div class="emcomm-net-wrap">
+        <table id="emcomm-net-table">
+          <thead><tr><th>call</th><th>place</th><th>power</th><th>note</th><th><button id="emcomm-net-silence" type="button" aria-pressed="false" title="The longest silent first; again: in the order they checked in">last contact</button></th><th></th></tr></thead>
+          <tbody id="emcomm-net-rows"></tbody>
+        </table>
+      </div>
+      <div id="emcomm-net-heard" hidden>
+        <h2>Heard by JS8, not in the net</h2>
+        <table><tbody id="emcomm-net-heard-rows"></tbody></table>
+      </div>
+      <h2>Duty</h2>
+      <form id="emcomm-duty-form" autocomplete="off">
+        <div class="emcomm-line">
+          <label>taken over by <input id="emcomm-duty-who" maxlength="40" size="12" required></label>
+          <label>note <input id="emcomm-duty-note" maxlength="200" size="24"></label>
+          <button type="submit">Hand over</button>
+        </div>
+      </form>
+      <ul id="emcomm-duty-list"></ul>
     </div>
     <div id="emcomm-frequencies">
       <h2>Emergency frequencies</h2>

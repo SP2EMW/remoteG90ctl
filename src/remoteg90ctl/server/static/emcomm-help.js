@@ -179,6 +179,42 @@ export const HELP = {
             text: "Skąd ją masz, z rokiem, na przykład „regulamin sieci 2026”: żeby można było później sprawdzić, czy nadal obowiązuje.",
         },
     },
+    "emcomm-net-call": {
+        text: "The callsign of the station that reports to the net. Enter checks it in. A station already in the list: its details come up, and you can change them.",
+        polish: {
+            text: "Znak stacji, która zgłasza się do sieci. Enter wpisuje ją na listę. Gdy stacja już na niej jest, pokażą się jej dane i możesz je zmienić.",
+        },
+    },
+    "emcomm-net-place": {
+        text: "Where the station is now, as it says: town, street or locator. It may be somewhere else than its home address.",
+        polish: {
+            text: "Gdzie stacja jest teraz, tak jak podaje: miejscowość, ulica albo lokator. To może być inne miejsce niż jej adres domowy.",
+        },
+    },
+    "emcomm-net-power": {
+        text: "What the station runs on and for how long, for example “battery, 6 h” or “mains”. It tells you who will be there longest.",
+        polish: {
+            text: "Z czego stacja jest zasilana i na jak długo, na przykład „akumulator, 6 h” albo „sieć”. Dzięki temu wiesz, kto zostanie najdłużej.",
+        },
+    },
+    "emcomm-net-note": {
+        text: "Anything useful about the station: which bands it has, whom it can reach, whether it has a car.",
+        polish: {
+            text: "Wszystko, co się przyda: jakie stacja ma pasma, do kogo może dotrzeć, czy ma samochód.",
+        },
+    },
+    "emcomm-duty-who": {
+        text: "The callsign or the name of the operator who takes over this station from now on.",
+        polish: {
+            text: "Znak albo nazwisko operatora, który od teraz przejmuje tę stację.",
+        },
+    },
+    "emcomm-duty-note": {
+        text: "What the next operator has to know: messages waiting, who was promised an answer, what does not work.",
+        polish: {
+            text: "Co następny operator musi wiedzieć: jakie depesze czekają, komu obiecano odpowiedź, co nie działa.",
+        },
+    },
 };
 // In the language of the message's template (owner's decision 2026-12-13). The
 // choice of the template itself is explained in both: it is where somebody

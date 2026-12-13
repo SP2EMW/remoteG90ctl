@@ -44,7 +44,12 @@ from remoteg90ctl.server.audio_service import HEADER as TX_HEADER
 from remoteg90ctl.server.callsign import looks_like_callsign
 from remoteg90ctl.server.cat import Cat, CatError
 from remoteg90ctl.server.cluster import CLUSTER_REQUESTS, ClusterHub, check_target
-from remoteg90ctl.server.emcomm import EMCOMM_REQUESTS, EmcommError, EmcommLog
+from remoteg90ctl.server.emcomm import (
+    EMCOMM_NET_REQUESTS,
+    EMCOMM_REQUESTS,
+    EmcommError,
+    EmcommLog,
+)
 from remoteg90ctl.server.ft8_tx import (
     Ft8Error,
     Ft8Signal,
@@ -691,6 +696,33 @@ class ServerCore:
         logger.info("emcomm_changed", extra=kv(account=account, type=request.type))
         return ok(request.id, message=result)
 
+    # The stations in the net and the duty (D69): entries of the operator only.
+    # Nothing here transmits or changes the radio.
+
+    def _emcomm_net(self, session: Session, request: Request) -> Message:
+        account = session.context.account
+        log = self.emcomm
+        if log is None or account is None:
+            return error(
+                request.id, NO_LOG, "the EmComm log belongs to a logged-in account (web page)"
+            )
+        if request.type != "emcomm_stations":
+            change = {
+                "emcomm_station_in": log.station_in,
+                "emcomm_station_heard": log.station_heard,
+                "emcomm_station_out": log.station_out,
+                "emcomm_hand_over": log.hand_over,
+            }[request.type]
+            try:
+                change(account, dict(request.fields))
+            except EmcommError as exc:
+                return error(request.id, exc.code, exc.message)
+            for other in self._sessions:
+                if other.context.account is not None:
+                    other.send(event("emcomm_stations_changed"))
+            logger.info("emcomm_stations_changed", extra=kv(account=account, type=request.type))
+        return ok(request.id, **log.stations())
+
     # Emergency frequencies (D69): the IARU's centres for the account's region
     # and the station's own list. Nothing here tunes the radio.
 
@@ -914,6 +946,8 @@ class ServerCore:
             return self._mailbox_request(session, request)
         if request.type in EMCOMM_REQUESTS:
             return self._emcomm_request(session, request)
+        if request.type in EMCOMM_NET_REQUESTS:
+            return self._emcomm_net(session, request)
         if request.type.startswith("emcomm_frequenc"):
             return self._emcomm_frequencies(session, request)
         if request.type == "js8_relay_set":

@@ -151,6 +151,7 @@ import {
 } from "./keys.js";
 import { tuneTarget } from "./emcomm.js";
 import { js8Seconds, lastMessage } from "./emcomm-text.js";
+import type { HeardStation } from "./emcomm-stations.js";
 import { EmcommView, type Js8Plan, type SendResult } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
 import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
@@ -4735,6 +4736,11 @@ class Js8Window {
     return "";
   }
 
+  // For the station list of the EmComm view: the operator checks them in there.
+  get heardStations(): HeardStation[] {
+    return [...this.heard.values()].map((h) => ({ call: h.call, grid: h.grid, snr: h.lastSnr, at: h.at }));
+  }
+
   private clockSynchronized = false; // as the server last said; it checks again itself
   private messageStopped: ((why: string) => void) | null = null;
   private messageProgress: (part: number) => void = () => {};
@@ -6906,6 +6912,7 @@ async function main(): Promise<void> {
       send: (to, text, progress) => js8.sendMessage(to, text, progress),
       stop: () => js8.stopMessage(),
     },
+    js8Heard: () => js8.heardStations,
   });
   rtty.onMessageReceived = (raw, hz) => emcomm.receive(raw, "RTTY", hz);
   js8.onMessageReceived = (raw, hz) => emcomm.receive(raw, "JS8", hz);
