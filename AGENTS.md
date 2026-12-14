@@ -34,7 +34,7 @@ private network (e.g. Tailscale), with a browser interface:
 - reading CW in the browser (a skimmer: several signals at once in the U-D/L-D passband),
 - SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36),
 - DX cluster spots (telnet) in a browser window and over the waterfall; read only,
-- an EmComm view for emergency nets: a message log, messages in the IARU form, reading them by voice, sending them by RTTY and JS8, emergency frequencies (D69; being built),
+- an EmComm view for emergency nets: a message log, messages in the IARU form, reading them by voice, sending them by RTTY and JS8, emergency frequencies (D69),
 - audio processing in the browser (filters, notch, noise reduction, compressor),
 - a station log per account (SQLite, ADIF); the operator uploads its ADIF export to LoTW with TQSL on their own computer.
 
@@ -264,7 +264,7 @@ All rules of section 2 apply without exception, and in addition:
 - **Audio to the radio only during a lease** (section 3).
 - **No automation:** a picture is sent only on the operator's click; no queue of pictures, no CQ in a loop, no automatic answer.
 
-### Requirements for the EmComm view (D69; being built)
+### Requirements for the EmComm view (D69)
 
 All rules of section 2 apply without exception, also in an emergency, and in addition:
 
