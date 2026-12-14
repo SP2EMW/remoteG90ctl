@@ -635,8 +635,8 @@ protocol, taken from JS8Call-improved (GPL-3.0) and listed in
 `third-party.md`.
 
 **Exception to AGENTS.md section 6** (owner's decision 2026-12-14): packing a
-message into frames on the page and reading a frame's addressee on the server
-are based on JS8Call-improved, with its authors and source kept in the files
+message into frames on the page, reading a frame's addressee on the server and
+choosing a free tone for a heartbeat are based on JS8Call-improved, with its authors and source kept in the files
 and in `third-party.md`. The format leaves little choice, and the code is under
 the GPL as ours is. The guard, the lease, PTT, the allowlist and the signal
 stay our own code.
