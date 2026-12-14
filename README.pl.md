@@ -107,7 +107,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   heartbeaty i ich potwierdzenia (pole HB, poniżej 1000 Hz) oraz
   automatyczne odpowiedzi na zapytania do Twojej stacji lub jej grup (pole
   AUTO); oba pola czyści Stop i każde wczytanie strony.
-- **EmComm** (sieci kryzysowe; w budowie): widok z dziennikiem komunikatów
+- **EmComm** (sieci kryzysowe): widok z dziennikiem komunikatów
   odebranych i wysłanych, depeszami we wzorze IARU (szablon międzynarodowy i
   polski) z liczeniem słów oraz depeszą pokazaną dużymi literami, część po
   części z literowaniem, do czytania fonią zwykłym PTT. Częstotliwości

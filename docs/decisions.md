@@ -528,8 +528,9 @@ in UTC), address, text, signature.
   (English, the international spelling alphabet) and Polish (Polish phrases
   and spelling alphabet; "stop" between sentences, "X" as a choice). The form
   writes in capitals, Polish letters too (owner's decision 2026-12-13). Both
-  announce the signature when read by voice. The administrator may add
-  templates of local groups, each with its source.
+  announce the signature when read by voice. Templates of local
+  groups, added by the administrator with their source, are put off until a
+  group has one (owner's decision 2026-12-13).
 - The fields and the rules are taken from the procedure and from its Polish
   versions (EmCom Polska); their texts are not copied.
 

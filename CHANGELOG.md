@@ -15,117 +15,70 @@ section 11:
 
 ## [Unreleased]
 
+## [0.13.0rc1] — 2026-12-14
+
+A release candidate with the EmComm view, for emergency nets (decisions.md
+D69): the station's message log, messages in the form of the IARU emergency
+procedure, reading them by voice, sending them by RTTY and JS8, the stations
+in the net, the IARU's emergency frequencies and a guide in Polish and
+English. It works without internet, and no rule is loosened for an emergency.
+Sending has been tried; that another station receives these messages whole has
+not been checked on the air yet.
+
 ### Safety
 
-- EmComm messages by RTTY (decisions.md D69, owner's approval 2026-12-13): a
-  message goes out only on the operator's click on "Transmit", after a preview
-  of the exact text, the time on the air and the share of the duty cycle,
-  through the RTTY window with its lease, its limits and its Stop. Refused
-  before it starts: an incomplete message, one longer than the guard's limits
-  leave room for, signs RTTY does not carry, the RTTY window not running or the
-  radio not in L-D. Nothing is queued or repeated. The guard and the server's
-  transmit path are unchanged.
-- EmComm messages by JS8 (decisions.md D69, owner's approval 2026-12-13): as
-  by RTTY, only on the operator's click on "Transmit" after a preview, through
-  the JS8 window (D68): each frame a lease of its own, with its limits and its
-  Stop. To a station, or to a group with a warning; never to @ALLCALL. Refused before the first frame: a message whose frames do not all fit
-  in what is left of the duty cycle, JS8 reception not started, the radio off
-  the band's JS8 frequency, the server's clock not synchronised. The guard and
-  the server's transmit path are unchanged.
+- EmComm messages by RTTY and JS8 (decisions.md D69, owner's approval
+  2026-12-13): a message goes out only on the operator's click on "Transmit",
+  after a preview of the exact text, the time on the air and the share of the
+  duty cycle, through the mode's own window with its leases, limits and Stop
+  (JS8: each frame a lease of its own). Everything is checked again at that
+  click. Refused before anything is sent: an incomplete message; one longer
+  than the guard's limits leave room for; signs the mode does not carry, or
+  words it takes for separators; the mode's window not running; the radio not
+  in L-D (RTTY) or off the band's JS8 frequency; the server's clock not
+  synchronised (JS8). Nothing is queued or repeated. The guard and the
+  server's transmit path are unchanged.
 - Rules for the EmComm view (decisions.md D69, D64 point 12, AGENTS.md section
-  10): no rule is loosened for an emergency.
+  10): the message log has no path to transmitting, and "Set radio" at a
+  frequency only tunes, on a click.
 
 ### Added
 
-- **EmComm view** (decisions.md D69), for emergency nets: the "Radio / EmComm"
-  switch in the header puts it in place of the waterfall and the setting
-  blocks; the radio's bar and PTT stay. A large UTC clock; the station's
-  message log with search, print and export; messages in the form of the IARU
-  emergency procedure (full or quick preamble, or free text), written, or
-  written down as received, with the words counted against the check; an
-  EXERCISE switch that marks every new message. "Read" shows a message in
-  large type, part by part, in English or Polish, with callsigns and numbers
-  spelled (a click spells any word) and the time on the air; the operator
-  transmits with the ordinary PTT.
-- EmComm view: **sending a message by RTTY** ("Send by RTTY…"): Polish and
-  other letters RTTY has no code for are replaced, visibly. A message sent in
-  full is written to the log as sent; one cut short as "interrupted", with the
-  reason, also when the connection broke. A message received can be passed on
-  the same way. "To EmComm" in the RTTY window puts the selected text, or the
-  last message heard, into the form of a message received, its fields filled in
-  as far as they can be told; you check and save it.
-- EmComm view: **sending a message by JS8** ("Send by JS8…"), as a MSG to a
-  station: one line with the procedure's "=" and "+" and JS8Call's checksum.
-  The preview shows the submode, the frames and how long they take. In an
-  exercise the word goes once before and once after the message. It can go to
-  a group as well (@R1EMCOR), with a warning that no single station answers for
-  it; its stations find it in their mailbox when they keep that group's. "To EmComm" in
-  the JS8 window and beside a message in its mailbox puts it into the form of a
-  message received and says when its checksum does not match.
-- EmComm view: messages are written and kept in capitals, whatever is typed;
-  Polish letters stay Polish ones.
-- **Emergency frequencies on the waterfall's scale and spectrum** (decisions.md
-  D69): the IARU's centres of activity for your region with a line ±20 kHz
-  wide, and the station's own list by name; the scale's tooltip says more.
-- EmComm view: **stations in the net** (decisions.md D69): who is checked in,
-  where, on what power, and the last contact, the longest silent first on a
-  click. Type a callsign and press Enter to check a station in; stations heard
-  in the JS8 window are offered, with their locator. A message received or sent
-  updates the last contact by itself. "send to" puts a station into a message,
-  "Hand over" writes down who takes over the duty; "×" takes a callsign typed
-  by mistake off the list. One list for the station,
-  in the log's export and print. It transmits nothing.
-- EmComm view: **emergency frequencies** (decisions.md D69, D64 point 12): the
-  IARU's centres of activity for the region of your locator, with their
-  source, and the station's own list kept by the administrator (frequency,
-  SSB, CW, RTTY or JS8, name, source). "Set radio" tunes to one, voice in
-  L-D below 10 MHz, U-D above and on 60 m; the ones the radio is near are marked. It
-  transmits nothing and scans nothing.
-- EmComm view: a **guide** in Polish and English (decisions.md D69): what to do
-  on hearing emergency traffic, passing and receiving a message step by step
-  with the words to say, sending by RTTY and JS8, working without internet,
-  both spelling alphabets and the Q codes. It needs no internet.
-- EmComm view: a "?" beside every field opens a bubble that says what to type
-  there, with examples, for somebody new to such messages; another text for a
-  message being written down as received (owner's request 2026-12-13). In
-  Polish with the Polish template, otherwise in English.
-- Server: the EmComm **message log** (decisions.md D69). One log for the station, with
-  the messages received and sent in the form of the IARU emergency procedure:
-  numbers, the check counted, what happened to each message and which account
-  wrote it. Corrections keep the first version, and only drafts can be
-  deleted. Export as text and CSV. The backup and restore scripts include it.
-  It transmits nothing.
-
-### Fixed
-
-- Backup and restore: `restore.sh` also brings back the JS8 mailbox, the JS8
-  relay choice and the DX cluster's settings, which it left out, and
-  `backup.sh` copies the JS8 mailbox consistently while the server runs.
-- EmComm log, after a review: a message can no longer be changed or deleted
-  while it is being sent, and the log keeps the text that went out; a page
-  closed or reloaded in the middle leaves an "interrupted" entry; "Mark as
-  sent" takes the radio's frequency and mode at the click, not those from when
-  the message was opened; the times of entries are the server's, so a wrong
-  clock of the phone does not matter.
-- EmComm: the UTC clock and the filing time of a new message are the server's,
-  not the phone's; the view says when the two differ by more than 5 s, or when
-  the server's clock is not synchronised.
-- EmComm, after the same review: RTTY refuses "BT" and "AR" as words of a
-  message, which separate its parts; "To EmComm" finds the beginning of a
-  message by its preamble, not by the number of a house in it; on a phone the
-  JS8 and RTTY buttons are in the EmComm view too; the preview stays when
-  something else changes in the log, and "Transmit" also checks that the power
-  is still the one shown; a JS8 word list that could not be loaded is loaded
-  again, and the page says so; a message stopped in its first moment counts as
-  interrupted.
-- EmComm messages of the type "free text": the address and the signature, when
-  filled in, now go out by RTTY and JS8 too; only the text went before, while
-  "Read" showed all three. "To EmComm" puts them back into their fields.
-- EmComm, Polish template: the spelling words for G, L, W, X and Y are now
-  Grażyna, Ludwik, Wanda, Xawery and Ypsylon, the address is announced as
-  "adresat" and precedence P as "pilna" (owner's decisions 2026-12-13).
-- README (EN and PL): JS8 was missing from the digital modes listed under
-  what the program can't do.
+- **EmComm view** (decisions.md D69): the "Radio / EmComm" switch in the header
+  puts it in place of the waterfall and the setting blocks; the radio's bar and
+  PTT stay. A large UTC clock by the server's clock, with a warning when this
+  device's differs or the server's is not synchronised; an EXERCISE switch that
+  marks every new message; a "?" beside every field that says what to type
+  there, in Polish with the Polish template, otherwise in English.
+- EmComm: the **message log**, one for the station, with search, print and
+  export (text, CSV). Messages in the form of the IARU emergency procedure (full
+  or quick preamble, or free text), written, or written down as received, in
+  capitals, with the words counted against the check. Each has its history:
+  when, with which station, on what frequency, by which account. A correction
+  keeps the first version, and only drafts can be deleted. The backup and
+  restore scripts include it.
+- EmComm: **"Read"** shows a message in large type, part by part, with the words
+  to say in English or Polish, spelling on a click and the time on the air; the
+  operator transmits with the ordinary PTT.
+- EmComm: **sending by RTTY and JS8** ("Send by RTTY…", "Send by JS8…"): letters
+  the mode has no code for are replaced, visibly. By JS8 a message goes as a MSG
+  with JS8Call's checksum, to a station or, with a warning, to a group
+  (@R1EMCOR). One sent in full is written to the log as sent, one cut short as
+  "interrupted" with the reason, also when the connection broke or the page was
+  closed. A message received can be passed on the same way.
+- EmComm: **"To EmComm"** in the RTTY and JS8 windows and the JS8 mailbox puts
+  received text into the form of a message received, its fields filled in as
+  far as they can be told; you check and save it.
+- EmComm: **stations in the net**: who is checked in, where, on what power, and
+  the last contact, the longest silent first on a click; stations heard in the
+  JS8 window are offered. "Hand over" writes down who takes over the duty.
+- EmComm: **emergency frequencies** (D64 point 12): the IARU's centres of
+  activity for the region of your locator, with their source, and the station's
+  own list kept by the administrator. "Set radio" tunes to one; they are marked
+  on the waterfall's scale and the spectrum too.
+- EmComm: a **guide** in Polish and English: what to do on hearing emergency
+  traffic, passing and receiving a message step by step, working without
+  internet, both spelling alphabets and the Q codes.
 
 ### Changed
 
@@ -133,6 +86,17 @@ section 11:
   each `[js8]` automation with what it needs, the allowed values, and which
   service to restart after a change. No value changed; an existing
   configuration is not touched by an update.
+
+### Fixed
+
+- Backup and restore: `restore.sh` also brings back the JS8 mailbox, the JS8
+  relay choice and the DX cluster's settings, which it left out, and
+  `backup.sh` copies the JS8 mailbox consistently while the server runs.
+- JS8: a word list that could not be loaded is loaded again when it is needed,
+  and the window says so; before, sending did nothing until the page was
+  loaded again.
+- README (EN and PL): JS8 was missing from the digital modes listed under
+  what the program can't do.
 
 ## [0.12.0rc1] — 2026-12-13
 
