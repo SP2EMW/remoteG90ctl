@@ -187,7 +187,7 @@ in `server/protocol.py`); a request without it is answered with `forbidden`:
 | `receive` | `status`, `get_frequency`, `get_mode`, `get_power_meter`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete`, `emcomm_frequencies` |
 | `control` | `set_frequency`, `set_mode`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split` |
 | `accounts` | `account_list`, `account_password`, `account_delete` (CLI only, D48) |
-| `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete`, `emcomm_stations`, `emcomm_station_in`, `emcomm_station_heard`, `emcomm_station_out`, `emcomm_hand_over` (the station's EmComm log, D69) |
+| `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete`, `emcomm_stations`, `emcomm_station_in`, `emcomm_station_heard`, `emcomm_station_out`, `emcomm_station_remove`, `emcomm_hand_over` (the station's EmComm log, D69) |
 | `tune` | `atu_tune` (an antenna tuning transmits a short carrier, decisions.md D43) |
 | `transmit` | `tx_request`, `tx_renew`, `tx_release`, `ft8_transmit`, `js8_transmit`, `js8_mailbox_delivered`, `rtty_start`, `rtty_text`, `rtty_end`, `tx_unlock`, `port_open`, `set_tx_output` |
 | `admin` | `server_restart`, `iq_record` (fills the disk), `log_subscribe`, `log_unsubscribe` (the server's log shows logins), `cluster_config`, `cluster_set` (which DX cluster, and with which callsign), `js8_relay_set` (relay for the whole station), `emcomm_frequency_add`, `emcomm_frequency_delete` (the station's emergency frequencies, D69) — the administrator, i.e. the first account, and the CLI |
@@ -336,7 +336,7 @@ no control characters; only `address`, `text` and `signature` may have new lines
 
 | Request | Fields | Answer |
 |---|---|---|
-| `emcomm_list` | `search` (a part of any field or of a station's call), `limit` (≤ 500) | `messages` (newest first), `total` |
+| `emcomm_list` | `search` (a part of any field or of a station's call), `limit` (≤ 500) | `messages` (newest first), `total`, `now` (the server's clock, UTC seconds), `clock_synchronized` (`null`: not known) |
 | `emcomm_get` | `message_id` | `message` |
 | `emcomm_add` | `direction`, `content`, `event` (for `received`: `station` it came from, optional `at` or `ago_s` (seconds since it happened: by the server's clock, whatever the page's says), `freq_hz`, `mode`, `note`) | `message`. A message of ours (`sent`) begins as a `draft`: without a number it gets the next one, and its check is counted |
 | `emcomm_update` | `message_id`, `content` (whole) | `message`. A draft is changed in place; otherwise the correction is a new version and the earlier ones stay |
@@ -364,6 +364,7 @@ latest 20 hand-overs, newest first: `at`, `operator`, `account`, `note`,
 | `emcomm_stations` | — |
 | `emcomm_station_in` | `call`, optional `place` (≤ 60 characters), `power` (≤ 40), `note` (≤ 200), `at` or `ago_s`, `freq_hz`, `mode`, `exercise`. A station already in the net: its details change to those given; with the same details it counts as heard |
 | `emcomm_station_heard`, `emcomm_station_out` | `call`, optional `freq_hz`, `mode`, `exercise`; `unknown_station` when it is not checked in |
+| `emcomm_station_remove` | `call`, optional `exercise`: one typed by mistake leaves the list, its entries stay; `unknown_station` when it is not there |
 | `emcomm_hand_over` | `operator` (≤ 40, who takes over), optional `note` (≤ 200), `exercise` |
 
 A message `received`, `sent`, `confirmed` or `passed_on` is also the last contact

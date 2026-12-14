@@ -106,6 +106,7 @@ NET_KINDS = {
     "changed": "details changed",
     "heard": "heard",
     "check_out": "checked out",
+    "removed": "taken off the list, a mistake",
     "hand_over": "took over the duty",
 }
 EMCOMM_NET_REQUESTS = frozenset(
@@ -114,6 +115,7 @@ EMCOMM_NET_REQUESTS = frozenset(
         "emcomm_station_in",
         "emcomm_station_heard",
         "emcomm_station_out",
+        "emcomm_station_remove",
         "emcomm_hand_over",
     }
 )
@@ -325,6 +327,9 @@ class EmcommLog:
 
     def close(self) -> None:
         self._db.close()
+
+    def now(self) -> float:
+        return float(self._clock())
 
     @contextlib.contextmanager
     def _transaction(self) -> Iterator[None]:
@@ -736,6 +741,16 @@ class EmcommLog:
                     (min(happened["at"], happened["recorded"]), call),
                 )
             self._net_event(kind, call, account, fields, happened, "")
+
+    def station_remove(self, account: str, fields: dict[str, Any]) -> None:
+        """A callsign typed by mistake leaves the list; what was entered about
+        it stays in the log, with an entry that says so."""
+        call = self._net_call(fields)
+        happened = self._when_and_where(fields)
+        with self._transaction():
+            if self._db.execute("DELETE FROM station WHERE call=?", (call,)).rowcount == 0:
+                raise EmcommError("unknown_station", f"{call} is not in the list")
+            self._net_event("removed", call, account, fields, happened, "")
 
     def hand_over(self, account: str, fields: dict[str, Any]) -> None:
         """Somebody takes over the duty at this station."""

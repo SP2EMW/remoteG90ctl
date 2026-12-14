@@ -471,6 +471,8 @@ body.emcomm #controls { flex: none; overflow: visible; }
 #emcomm { flex: 1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(22em, 1fr) minmax(28em, 1.2fr); gap: 0.6em 1em; padding: 0.4em 0.8em 0.8em; background: #0b1018; border-top: 1px solid #2c3a50; }
 #emcomm-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 1.2em; }
 #emcomm-utc { font-size: 2em; color: #fff; font-variant-numeric: tabular-nums; }
+#emcomm-clock { color: #ffb070; }
+#emcomm-clock:empty { display: none; }
 #emcomm-local, #emcomm-public, #emcomm-total { color: #8fa3bb; font-variant-numeric: tabular-nums; }
 #emcomm-exercise-label { display: flex; align-items: center; gap: 0.3em; font-weight: bold; padding: 0.2em 0.6em; border: 1px solid #2c3a50; border-radius: 4px; }
 #emcomm.exercise #emcomm-exercise-label, .emcomm-exercise-mark { background: #ffb070; color: #1a1000; }

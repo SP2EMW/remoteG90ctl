@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -421,6 +422,21 @@ def test_stations_check_in_are_heard_and_check_out(log: EmcommLog, clock: Clock)
     assert text.count("details changed") == 1
 
 
+def test_a_callsign_typed_by_mistake_leaves_the_list(log: EmcommLog) -> None:
+    for call in ("SP1ABC", "SP1ABD"):
+        log.station_in(ME, {"call": call})
+    log.station_remove(ME, {"call": "sp1abd"})
+    assert [s["call"] for s in log.stations()["stations"]] == ["SP1ABC"]
+    text = log.export("txt")  # what was entered stays
+    assert "SP1ABD checked in" in text
+    assert "SP1ABD taken off the list, a mistake" in text
+    log.station_out(ME, {"call": "SP1ABC"})
+    log.station_remove(ME, {"call": "SP1ABC"})  # also one checked out
+    assert log.stations()["stations"] == []
+    with pytest.raises(EmcommError, match="not in the list"):
+        log.station_remove(ME, {"call": "SP1ABC"})
+
+
 def test_a_message_is_a_contact_with_a_station_in_the_net(log: EmcommLog, clock: Clock) -> None:
     def last() -> float:
         return float(log.stations()["stations"][0]["last_contact"])
@@ -534,6 +550,7 @@ async def test_the_station_requests(web: Any) -> None:  # noqa: F811
     assert (await ask(ws, "emcomm_station_heard", call="SP1ABC", mode="LSB"))["ok"]
     assert (await ask(ws, "emcomm_hand_over", operator="SP2XYZ", note="quiet"))["duty"]
     assert (await ask(ws, "emcomm_station_out", call="SP1ABC"))["stations"][0]["checked_out"]
+    assert (await ask(ws, "emcomm_station_remove", call="SP1ABC"))["stations"] == []
     listed = await ask(ws, "emcomm_stations")
     assert (listed["duty"][0]["operator"], listed["duty"][0]["account"]) == ("SP2XYZ", ME)
     assert not system.ptt_active
@@ -557,7 +574,10 @@ async def test_the_requests(web: Any) -> None:  # noqa: F811
     assert not system.ptt_active
     assert system.harness.tx_events("tx_start") == []
     assert (await ask(ws, "emcomm_get", message_id=message_id))["message"]["history"]
-    assert (await ask(ws, "emcomm_list", search="wrocław"))["total"] == 1
+    listed = await ask(ws, "emcomm_list", search="wrocław")
+    assert listed["total"] == 1
+    assert abs(listed["now"] - time.time()) < 5
+    assert "clock_synchronized" in listed
     assert (await ask(ws, "emcomm_delete", message_id=message_id))["error"] == "invalid_value"
     assert (await ask(ws, "emcomm_get", message_id="1"))["error"] == "invalid_value"
     assert (await ask(ws, "emcomm_get", message_id=99))["error"] == "unknown_message"

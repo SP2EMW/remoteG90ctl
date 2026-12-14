@@ -670,7 +670,14 @@ class ServerCore:
                     search if isinstance(search, str) else "",
                     limit if isinstance(limit, int) and not isinstance(limit, bool) else 100,
                 )
-                return ok(request.id, messages=messages, total=total)
+                return ok(
+                    request.id,
+                    messages=messages,
+                    total=total,
+                    # The filing time of a message is the server's, not the phone's.
+                    now=log.now(),
+                    clock_synchronized=self.audio.clock.synchronized if self.audio else None,
+                )
             if request.type == "emcomm_add":
                 result: dict[str, Any] | None = log.add(
                     account, fields.get("direction"), fields.get("content"), fields.get("event")
@@ -717,6 +724,7 @@ class ServerCore:
                 "emcomm_station_in": log.station_in,
                 "emcomm_station_heard": log.station_heard,
                 "emcomm_station_out": log.station_out,
+                "emcomm_station_remove": log.station_remove,
                 "emcomm_hand_over": log.hand_over,
             }[request.type]
             try:
