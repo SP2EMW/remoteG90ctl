@@ -27,6 +27,7 @@ const MAX_REPORT = 2000; // characters
 const KEEPALIVE_S = 60;
 const FIRST_WAIT_S = 5;
 const LONGEST_WAIT_S = 120;
+const STEADY_MS = 120_000; // a connection that lasted this long: the waits begin anew
 
 // One subscription for each mode; "/" in a call is "." in the feed's topics.
 export function topics(call: string): string[] {
@@ -108,6 +109,7 @@ export class HeardBy {
   private attempt = 0;
   private retry: number | undefined;
   private ping: number | undefined;
+  private steady: number | undefined;
   private lastHeard = 0; // performance.now() of the last bytes
 
   constructor(
@@ -145,6 +147,7 @@ export class HeardBy {
 
   private drop(): void {
     window.clearInterval(this.ping);
+    window.clearTimeout(this.steady);
     if (this.ws !== null) this.ws.onopen = this.ws.onmessage = this.ws.onclose = this.ws.onerror = null;
     this.ws = null;
   }
@@ -174,7 +177,8 @@ export class HeardBy {
             ws.send(subscribePacket(1, topics(this.call)));
           } else if (event.kind === "subscribed") {
             if (!event.ok) throw new Error("the feed refused the subscription");
-            this.attempt = 0;
+            // Not at once: a service in trouble may take connections and drop them.
+            this.steady = window.setTimeout(() => (this.attempt = 0), STEADY_MS);
             this.say("connected");
           } else if (event.kind === "message") {
             const report = parseReport(event.payload, this.call, Date.now());

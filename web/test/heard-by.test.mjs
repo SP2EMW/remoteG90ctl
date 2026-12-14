@@ -133,6 +133,40 @@ test("connected only between start and stop, and back after a break", (t) => {
   assert.equal(sockets.length, 2); // and stays away
 });
 
+test("a service that takes connections and drops them is asked less and less often", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const before = { window: globalThis.window, WebSocket: globalThis.WebSocket };
+  globalThis.window = { setTimeout, clearTimeout, setInterval, clearInterval };
+  globalThis.WebSocket = { OPEN: 1 };
+  t.after(() => Object.assign(globalThis, before));
+  let last;
+  const by = new HeardBy("SP1ABC", () => (last = new FakeSocket()));
+  const up = () => {
+    last.onopen();
+    last.gives(Uint8Array.of(0x20, 2, 0, 0));
+    last.gives(Uint8Array.of(0x90, 4, 0, 1, 0, 0));
+    assert.equal(by.state, "connected");
+  };
+  const drop = () => {
+    last.onclose();
+    return Number(/again in (\d+) s/.exec(by.state)[1]);
+  };
+  by.start();
+  const waits = [];
+  for (let i = 0; i < 6; i++) {
+    up();
+    t.mock.timers.tick(1_000);
+    waits.push(drop());
+    t.mock.timers.tick(150_000);
+  }
+  [5, 10, 20, 40, 80, 120].forEach((s, i) => assert.ok(waits[i] >= s && waits[i] <= s * 1.25 + 1, `${waits}`));
+  // After two good minutes the next break is a new one.
+  up();
+  t.mock.timers.tick(121_000);
+  assert.ok(drop() <= 7);
+  by.stop();
+});
+
 test("a refusal is said and not hammered", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const before = { window: globalThis.window, WebSocket: globalThis.WebSocket };
