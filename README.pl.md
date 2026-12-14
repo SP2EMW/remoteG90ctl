@@ -148,7 +148,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   **Heard by** pokazuje na tej samej mapie, które stacje zgłosiły Twój sygnał FT8
   i FT4 w ostatnich 12 minutach i jak silny. Twoja przeglądarka łączy się w tym
   celu ze strumieniem PSK Reportera (mqtt.pskreporter.info), tylko za Twoją zgodą
-  i tylko przy włączonym przycisku; usługa widzi Twój adres IP i znak.
+  i tylko przy włączonym przycisku (także po zamknięciu okna); usługa widzi Twój
+  adres IP i znak.
 - **Dziennik łączności** dla każdego konta, z importem i eksportem ADIF. Do
   LoTW wysyłasz eksport programem TQSL z ARRL na swoim komputerze („export
   ADIF” w oknie Log, potem „Sign and upload” w TQSL albo

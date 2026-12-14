@@ -92,6 +92,15 @@ class FakeSocket {
   gives(b) { this.onmessage?.({ data: b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }); }
 }
 
+test("a full list lets old reports go for new ones, also when nothing lists it", () => {
+  const heard = new HeardStations();
+  const report = (call) => ({ call, band: "40m", mode: "FT8", snr: 0, grid: "JO62", at: 0 });
+  for (let i = 0; i < 3000; i++) heard.add(report(`A${i}`), 0);
+  heard.add(report("DL1ABC"), HEARD_KEPT_MS); // none is old yet
+  heard.add(report("DL2ABC"), HEARD_KEPT_MS + 1);
+  assert.deepEqual(heard.list(HEARD_KEPT_MS + 1).map((r) => r.call), ["DL2ABC"]);
+});
+
 test("connected only between start and stop, and back after a break", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const timers = { window: globalThis.window, WebSocket: globalThis.WebSocket };

@@ -82,8 +82,11 @@ export class HeardStations {
     }
     add(report, now) {
         const key = `${report.call} ${report.band}`;
-        if (!this.kept.has(key) && this.kept.size >= MAX_STATIONS)
-            return;
+        if (!this.kept.has(key) && this.kept.size >= MAX_STATIONS) {
+            this.list(now); // old ones go: with the window closed nothing else lists them
+            if (this.kept.size >= MAX_STATIONS)
+                return;
+        }
         this.kept.set(key, { report, came: now });
     }
     list(now) {

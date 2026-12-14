@@ -23,7 +23,7 @@ section 11:
   with the country, distance, band and time. Your browser connects for it to
   mqtt.pskreporter.info, a service run by Tom Fanning M0LTE with the data of PSK
   Reporter by Philip Gladstone: only after you agree, only while the button is
-  on, and only for your own callsign. The server does not take part, nothing is
+  on (closing the window does not switch it off), and only for your own callsign. The server does not take part, nothing is
   kept and nothing is transmitted.
 
 ## [0.13.0rc2] — 2026-12-14
