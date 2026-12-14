@@ -15,6 +15,14 @@ section 11:
 
 ## [Unreleased]
 
+## [0.13.0rc2] — 2026-12-14
+
+A release candidate after 0.13.0rc1: "Country" next to calls comes from
+`cty.dat` and names islands and territories on their own, and the files based
+on other projects' code name their authors and licences in full. Nothing
+changes in how the program transmits, except which calls the JS8 automations
+answer by themselves (Safety, below).
+
 ### Safety
 
 - JS8 automations (heartbeat acknowledgements, AUTO) answer calls whose prefix
@@ -34,6 +42,15 @@ section 11:
   air (/MM, /AM) are in no country and not on the map. The rough place of a
   station without a locator and the continent of a spotter come from the same
   file. The same test of a callsign reads CW and RTTY text.
+
+### Fixed
+
+- Authors and licences: the packing of JS8 messages into frames, the reading of
+  a frame's addressee on the server and the choice of a heartbeat's tone are
+  based on JS8Call-improved (GPL-3.0), and their files now say so, with the
+  authors; before, two of them called the code our own. `docs/third-party.md`
+  lists the sources that were missing. The program as a whole is under version 3
+  of the GPL (README, "about").
 
 ## [0.13.0rc1] — 2026-12-14
 
