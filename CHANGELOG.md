@@ -15,6 +15,17 @@ section 11:
 
 ## [Unreleased]
 
+### Added
+
+- Propagation window: **"Heard by"** (decisions.md D70): the stations that
+  reported your FT8 and FT4 signals to PSK Reporter in the last 12 minutes, on
+  the map with a field coloured by how strong they heard you, and in a list
+  with the country, distance, band and time. Your browser connects for it to
+  mqtt.pskreporter.info, a service run by Tom Fanning M0LTE with the data of PSK
+  Reporter by Philip Gladstone: only after you agree, only while the button is
+  on, and only for your own callsign. The server does not take part, nothing is
+  kept and nothing is transmitted.
+
 ## [0.13.0rc2] — 2026-12-14
 
 A release candidate after 0.13.0rc1: "Country" next to calls comes from

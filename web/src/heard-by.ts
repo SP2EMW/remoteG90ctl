@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// "Heard by" in the Propagation window (decisions.md D70): the stations that
+// reported this station's FT8 and FT4 signals to PSK Reporter in the last
+// minutes. The browser asks the live feed for reports of the operator's own
+// callsign, and only while the operator has it switched on; nothing goes
+// through this program's server, nothing is kept, and nothing here reaches
+// the radio. What the feed says is untrusted: checked, limited, and shown as
+// text only.
+//
+// The feed: mqtt.pskreporter.info by Tom Fanning M0LTE, with the data of PSK
+// Reporter by Philip Gladstone. Its terms (read 2026-12-14): one connection a
+// user, for that user's own callsign; a client id with the program's name and a
+// contact; longer and longer waits before connecting again; credit where the
+// user sees it.
+
+import { SPOT_BANDS } from "./cluster.js";
+import { connectPacket, DISCONNECT, MqttReader, PINGREQ, subscribePacket } from "./mqtt.js";
+import type { ScanStation } from "./propagation.js";
+
+export const FEED_URL = "wss://mqtt.pskreporter.info:1886/mqtt";
+export const CREDIT = "Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE.";
+export const HEARD_KEPT_MS = 12 * 60_000; // receivers report about every 5 minutes
+const MODES = ["FT8", "FT4"] as const;
+const MAX_STATIONS = 3000;
+const MAX_REPORT = 2000; // characters
+const KEEPALIVE_S = 60;
+const FIRST_WAIT_S = 5;
+const LONGEST_WAIT_S = 120;
+const STEADY_MS = 120_000; // a connection that lasted this long: the waits begin anew
+
+// One subscription for each mode; "/" in a call is "." in the feed's topics.
+export function topics(call: string): string[] {
+  return MODES.map((mode) => `pskr/filter/v2/+/${mode}/${call.toUpperCase().replace(/\//g, ".")}/#`);
+}
+
+// "remoteG90ctl-SP1ABC-3f9a2c1b": the program, a contact, and something of its own.
+export function clientId(call: string, random: () => number = Math.random): string {
+  const own = Math.floor(random() * 2 ** 32).toString(16).padStart(8, "0");
+  return `remoteG90ctl-${call.toUpperCase().replace(/[^A-Z0-9]/g, ".")}-${own}`;
+}
+
+// Before connecting again: 5 s, 10 s, ... 2 min, up to a quarter longer, so that
+// not everybody comes back at once.
+export function waitBefore(attempt: number, random: () => number = Math.random): number {
+  return Math.min(LONGEST_WAIT_S, FIRST_WAIT_S * 2 ** attempt) * (1 + random() / 4) * 1000;
+}
+
+export interface HeardReport extends ScanStation {
+  grid: string; // the square, as exact as the map needs
+  mode: string;
+}
+
+// A report of the feed about `call`, or null when it is not one to show.
+export function parseReport(payload: string, call: string, now: number): HeardReport | null {
+  if (payload.length > MAX_REPORT) return null;
+  let spot: Record<string, unknown>;
+  try {
+    spot = JSON.parse(payload) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (typeof spot !== "object" || spot === null) return null;
+  const { sc, rc, rl, b, md, rp, t, t_tx } = spot;
+  if (typeof sc !== "string" || sc.toUpperCase() !== call.toUpperCase()) return null;
+  if (typeof rc !== "string" || !/^[A-Za-z0-9/-]{3,20}$/.test(rc)) return null;
+  if (typeof rl !== "string" || !/^[A-Ra-r]{2}\d{2}/.test(rl)) return null;
+  if (typeof b !== "string" || !SPOT_BANDS.some(([name]) => name === b)) return null;
+  if (typeof md !== "string" || !(MODES as readonly string[]).includes(md)) return null;
+  if (typeof rp !== "number" || !Number.isFinite(rp) || Math.abs(rp) > 99) return null;
+  const at = typeof t_tx === "number" ? t_tx : t;
+  return {
+    call: rc.toUpperCase(),
+    band: b,
+    mode: md,
+    snr: Math.round(rp),
+    grid: rl.slice(0, 4).toUpperCase(),
+    at: typeof at === "number" && Number.isFinite(at) && at > 0 && at < 1e11 ? at * 1000 : now,
+  };
+}
+
+// The newest report of each receiver on each band, for HEARD_KEPT_MS after it came.
+export class HeardStations {
+  private readonly kept = new Map<string, { report: HeardReport; came: number }>();
+
+  add(report: HeardReport, now: number): void {
+    const key = `${report.call} ${report.band}`;
+    if (!this.kept.has(key) && this.kept.size >= MAX_STATIONS) return;
+    this.kept.set(key, { report, came: now });
+  }
+
+  list(now: number): HeardReport[] {
+    for (const [key, { came }] of this.kept) if (now - came > HEARD_KEPT_MS) this.kept.delete(key);
+    return [...this.kept.values()].map((k) => k.report);
+  }
+
+  clear(): void {
+    this.kept.clear();
+  }
+}
+
+// The connection, from start() to stop(); it comes back by itself in between.
+export class HeardBy {
+  readonly stations = new HeardStations();
+  state = ""; // for the operator
+  onChange: () => void = () => {};
+  private ws: WebSocket | null = null;
+  private running = false;
+  private attempt = 0;
+  private retry: number | undefined;
+  private ping: number | undefined;
+  private steady: number | undefined;
+  private lastHeard = 0; // performance.now() of the last bytes
+
+  constructor(
+    private readonly call: string,
+    private readonly open: (url: string) => WebSocket = (url) => new WebSocket(url, "mqtt"),
+  ) {}
+
+  get on(): boolean {
+    return this.running;
+  }
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.attempt = 0;
+    this.connect();
+  }
+
+  stop(): void {
+    if (!this.running) return;
+    this.running = false;
+    window.clearTimeout(this.retry);
+    const ws = this.ws;
+    this.drop();
+    if (ws !== null && ws.readyState === WebSocket.OPEN) ws.send(DISCONNECT);
+    ws?.close();
+    this.stations.clear();
+    this.say("");
+  }
+
+  private say(state: string): void {
+    this.state = state;
+    this.onChange();
+  }
+
+  private drop(): void {
+    window.clearInterval(this.ping);
+    window.clearTimeout(this.steady);
+    if (this.ws !== null) this.ws.onopen = this.ws.onmessage = this.ws.onclose = this.ws.onerror = null;
+    this.ws = null;
+  }
+
+  private connect(): void {
+    this.say("connecting to PSK Reporter…");
+    const reader = new MqttReader();
+    let ws: WebSocket;
+    try {
+      ws = this.open(FEED_URL);
+    } catch {
+      this.lost("cannot connect");
+      return;
+    }
+    this.ws = ws;
+    ws.binaryType = "arraybuffer";
+    this.lastHeard = performance.now();
+    ws.onopen = () => ws.send(connectPacket(clientId(this.call), KEEPALIVE_S));
+    ws.onclose = () => this.lost("no connection");
+    ws.onmessage = (e: MessageEvent) => {
+      if (!(e.data instanceof ArrayBuffer)) return;
+      this.lastHeard = performance.now();
+      try {
+        for (const event of reader.push(new Uint8Array(e.data))) {
+          if (event.kind === "connected") {
+            if (event.code !== 0) throw new Error(`the feed refused the connection (${event.code})`);
+            ws.send(subscribePacket(1, topics(this.call)));
+          } else if (event.kind === "subscribed") {
+            if (!event.ok) throw new Error("the feed refused the subscription");
+            // Not at once: a service in trouble may take connections and drop them.
+            this.steady = window.setTimeout(() => (this.attempt = 0), STEADY_MS);
+            this.say("connected");
+          } else if (event.kind === "message") {
+            const report = parseReport(event.payload, this.call, Date.now());
+            if (report === null) continue;
+            this.stations.add(report, Date.now());
+            this.onChange();
+          }
+        }
+      } catch (err) {
+        ws.close();
+        this.lost(err instanceof Error ? err.message : String(err));
+      }
+    };
+    // Twice a keepalive without a word: the connection is dead.
+    this.ping = window.setInterval(() => {
+      if (performance.now() - this.lastHeard > 2 * KEEPALIVE_S * 1000) {
+        ws.close();
+        this.lost("no answer");
+      } else if (ws.readyState === WebSocket.OPEN) ws.send(PINGREQ);
+    }, (KEEPALIVE_S * 1000) / 2);
+  }
+
+  private lost(why: string): void {
+    if (!this.running) return;
+    this.drop();
+    const wait = waitBefore(this.attempt++);
+    this.say(`${why}; again in ${Math.round(wait / 1000)} s`);
+    this.retry = window.setTimeout(() => this.connect(), wait);
+  }
+}

@@ -134,6 +134,7 @@ import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import type { Js8Answer, Js8Request } from "./js8-worker.js";
 import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
+import { CREDIT, HeardBy, type HeardReport } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
@@ -6964,7 +6965,7 @@ async function main(): Promise<void> {
     else window.setTimeout(() => radio.revertControls(), 0); // the controls as the radio is
   };
   cluster.scanRunning = () => scan.running || beacons.running;
-  new PropagationWindow(cluster, account.locator, scan, beacons);
+  new PropagationWindow(cluster, account.locator, scan, beacons, account.callsign.toUpperCase());
   // The EmComm view (D69) keeps and shows messages; it gets no way to transmit,
   // and changes the radio only by the operator's click on "Set radio".
   const emcomm = new EmcommView({
@@ -9204,6 +9205,9 @@ const BEACON_STORE_KEY = "remoteg90ctl.beaconScan"; // localStorage: this browse
 const BEACON_BANDS_KEY = "beaconscan.bands"; // the bands chosen, kept on the account
 const BEACON_SLOTS = BEACONS.length; // a full cycle
 const MAP_ZOOM_MAX = 8;
+const HEARD_BY_KEY = "remoteg90ctl.heardby"; // the account agreed to connect (D70)
+const HEARD_DRAW_MS = 2000;
+const HEARD_LIST_MAX = 500;
 const FIELD_OPACITY = 0.75; // of the FT8 SNR field where many stations were heard
 const BEACON_MARK_STEP = 9; // map pixels between a beacon's band circles
 const BEACON_SLOTS_MAX = BEACON_SLOTS + 6; // slots lost (audio gaps) are waited for this long
@@ -9546,15 +9550,24 @@ class PropagationWindow {
   private estimateTimer: number | undefined;
   private estimates: ({ sp: Estimate; lp: Estimate } | null)[] = [];
   private readonly mapTip = el<HTMLElement>("propagation-map-tip");
-  private readonly mapTitle = this.map.title;
+  private readonly scanMapTitle = this.map.title;
+  private mapTitle = this.scanMapTitle;
+  // "Heard by" (D70): while it is on, the map and the lists show only the
+  // stations that reported this one to PSK Reporter.
+  private readonly heardBy: HeardBy;
+  private heard: HeardReport[] = []; // as last shown
+  private heardDrawnAt = 0;
 
   constructor(
     private readonly cluster: ClusterWindow,
     locator: string,
     private readonly scan: Ft8BandScan,
     private readonly beacons: BeaconScan,
+    mycall: string,
   ) {
     this.home = locatorCentre(locator);
+    this.heardBy = new HeardBy(mycall);
+    this.installHeardBy(mycall);
     this.map.width = MAP_WIDTH;
     this.map.height = MAP_HEIGHT;
     // The stations under the pointer in a bubble; on a phone a touch shows it
@@ -9727,6 +9740,7 @@ class PropagationWindow {
       if (!ok) return;
       this.beacons.stop("the Propagation window was closed");
     }
+    if (!open) this.setHeardBy(false); // connected only while it is seen
     this.box.hidden = !open;
     this.openButton.classList.toggle("active", open);
     this.cluster.want("propagation", open);
@@ -9746,7 +9760,8 @@ class PropagationWindow {
       this.showBands();
     }, ESTIMATE_EVERY_MS);
     this.mapTimer = window.setInterval(() => {
-      this.drawMap();
+      if (this.heardBy.on) this.showHeardBy(); // old reports go
+      else this.drawMap();
       this.showSolar(); // a report older than six hours goes
       this.showBands();
     }, MAP_REDRAW_MS);
@@ -9754,6 +9769,103 @@ class PropagationWindow {
 
   private tick(): void {
     this.clock.textContent = `${new Date().toISOString().slice(11, 19)} UTC`;
+  }
+
+  // ---- Heard by (D70; owner's decision 2026-12-14)
+
+  private installHeardBy(mycall: string): void {
+    const dialog = el<HTMLDialogElement>("heard-dialog");
+    el<HTMLElement>("heard-call").textContent = mycall;
+    el<HTMLElement>("heard-credit").textContent = CREDIT;
+    el<HTMLButtonElement>("heard-start").addEventListener("click", () => {
+      if (this.heardBy.on) this.setHeardBy(false);
+      else if (loadSetting(HEARD_BY_KEY) === "1") this.setHeardBy(true);
+      else dialog.showModal(); // asked once for the account
+    });
+    el<HTMLButtonElement>("heard-cancel").addEventListener("click", () => dialog.close());
+    el<HTMLButtonElement>("heard-go").addEventListener("click", () => {
+      dialog.close();
+      saveSetting(HEARD_BY_KEY, "1");
+      this.setHeardBy(true);
+    });
+    // Reports come in bursts: drawn at most every two seconds.
+    let waiting: number | undefined;
+    this.heardBy.onChange = () => {
+      this.showHeardState();
+      if (waiting !== undefined || !this.heardBy.on) return;
+      waiting = window.setTimeout(() => {
+        waiting = undefined;
+        if (this.heardBy.on) this.showHeardBy();
+      }, Math.max(0, HEARD_DRAW_MS - (performance.now() - this.heardDrawnAt)));
+    };
+  }
+
+  private setHeardBy(on: boolean): void {
+    if (on === this.heardBy.on) return;
+    if (on) this.heardBy.start();
+    else this.heardBy.stop();
+    this.heard = [];
+    this.viewBand = null; // the bands of the one are not those of the other
+    this.box.classList.toggle("heard-by", on);
+    el<HTMLButtonElement>("heard-start").setAttribute("aria-pressed", String(on));
+    for (const id of ["heard-credit", "heard-list-wrap"]) el<HTMLElement>(id).hidden = !on;
+    this.mapTitle = on ? "The stations that reported your FT8 and FT4 signals in the last 12 minutes, at the middle of their locator square. The colours around them: how strong they heard you, as after an FT8 band scan" : this.scanMapTitle;
+    this.hideMapTip();
+    if (on) this.showHeardBy();
+    else this.showScan();
+  }
+
+  private showHeardState(): void {
+    const { on, state } = this.heardBy;
+    const n = new Set(this.heard.map((h) => h.call)).size;
+    const far = this.home === null ? null : this.heard.reduce<number>((km, h) => Math.max(km, this.heardKm(h) ?? 0), 0);
+    el<HTMLElement>("heard-state").textContent =
+      !on ? "" : state !== "connected" ? state : n === 0 ? "connected; nobody yet: receivers report about every 5 minutes" : `${n} station${n === 1 ? "" : "s"} in the last 12 min${far === null ? "" : `, the farthest ${Math.round(far)} km`}`;
+  }
+
+  private heardKm(h: HeardReport): number | null {
+    const at = locatorCentre(h.grid);
+    return at === null || this.home === null ? null : distanceKm(this.home, at);
+  }
+
+  private showHeardBy(): void {
+    this.heardDrawnAt = performance.now();
+    this.heard = this.heardBy.stations.list(Date.now());
+    this.showHeardState();
+    this.showMapBands();
+    this.showHeardList();
+    this.drawMap();
+  }
+
+  private showHeardList(): void {
+    const shown = this.heard.filter((h) => this.shows(h.band)).sort((a, b) => (this.heardKm(b) ?? 0) - (this.heardKm(a) ?? 0) || a.call.localeCompare(b.call));
+    el<HTMLElement>("heard-list").replaceChildren(
+      ...shown.slice(0, HEARD_LIST_MAX).map((h) => {
+        const tr = document.createElement("tr");
+        const cell = (text: string): HTMLTableCellElement => {
+          const td = document.createElement("td");
+          td.textContent = text;
+          return td;
+        };
+        const km = this.heardKm(h);
+        const band = cell(h.band);
+        band.style.color = BAND_COLOURS[h.band] ?? "";
+        tr.append(cell(h.call), countryCell(h.call.split("-")[0]), cell(h.grid), cell(km === null ? "" : String(Math.round(km))), band, cell(h.mode), cell(signedDb(h.snr)), cell(new Date(h.at).toISOString().slice(11, 16)));
+        return tr;
+      }),
+    );
+  }
+
+  // The stations on the map: those that heard this one, or those the scan heard.
+  private mapStations(): Iterable<ScanStation> {
+    return this.heardBy.on ? this.heard : this.scan.stations.values();
+  }
+
+  // The band whose field is drawn; with one band only, "all" is that band.
+  private fieldBand(): string | null {
+    if (this.viewBand !== null || !this.heardBy.on) return this.viewBand;
+    const bands = new Set(this.heard.map((h) => h.band));
+    return bands.size === 1 ? [...bands][0] : null;
   }
 
   // The scan's progress, the stations without a locator, and the map.
@@ -9826,6 +9938,10 @@ class PropagationWindow {
 
   // The bands the switch above the map offers: scanned, or spotted lately.
   private mapBandNames(): string[] {
+    if (this.heardBy.on) {
+      const reported = new Set(this.heard.map((h) => h.band));
+      return SPOT_BANDS.map(([name]) => name).filter((band) => reported.has(band));
+    }
     const have = new Set([...this.scannedBands(), ...this.recentSpots().map((s) => s.band)]);
     return SPOT_BANDS.map(([name]) => name).filter((band) => have.has(band));
   }
@@ -9850,17 +9966,19 @@ class PropagationWindow {
           this.viewBand = band;
           this.showMapBands();
           this.hideMapTip();
+          if (this.heardBy.on) this.showHeardList();
           this.drawMap();
         });
         return button;
       }),
     );
     // The field's colours, while a band with FT8 stations is shown.
-    const field = this.viewBand !== null && [...this.scan.stations.values()].some((st) => st.band === this.viewBand && st.grid !== null);
+    const fieldBand = this.fieldBand();
+    const field = fieldBand !== null && [...this.mapStations()].some((st) => st.band === fieldBand && st.grid !== null);
     if (field) {
       const legend = document.createElement("span");
       legend.className = "snr-legend";
-      legend.title = "The field on the map, like a hypsometric map: the SNR the FT8 band scan heard around its stations, in 5 dB bands from blue (-20 dB and below) through green and yellow to red (+10 dB and above); opaque where many stations were heard, faint around a lone one";
+      legend.title = (this.heardBy.on ? "The field on the map, like a hypsometric map: how strong the stations heard you," : "The field on the map, like a hypsometric map: the SNR the FT8 band scan heard around its stations,") + " in 5 dB bands from blue (-20 dB and below) through green and yellow to red (+10 dB and above); opaque where many stations were heard, faint around a lone one";
       const bar = document.createElement("span");
       bar.className = "snr-bar";
       // The bands as they are drawn: one colour each.
@@ -9873,7 +9991,7 @@ class PropagationWindow {
         bands.push(`rgb(${r}, ${g}, ${b}) ${(100 * k) / count}% ${(100 * (k + 1)) / count}%`);
       }
       bar.style.background = `linear-gradient(to right, ${bands.join(", ")})`;
-      legend.append(`FT8 ${SNR_COLOURS[0][0]} dB`, bar, `+${SNR_COLOURS[SNR_COLOURS.length - 1][0]} dB`);
+      legend.append(`${this.heardBy.on ? "FT8/FT4" : "FT8"} ${SNR_COLOURS[0][0]} dB`, bar, `+${SNR_COLOURS[SNR_COLOURS.length - 1][0]} dB`);
       this.mapBands.append(legend);
     }
   }
@@ -10143,7 +10261,7 @@ class PropagationWindow {
     // A finger is less precise than a mouse.
     const reach = (e.pointerType === "mouse" ? 6 : 14) * point.perPx;
     const near: ScanStation[] = [];
-    for (const st of this.scan.stations.values()) {
+    for (const st of this.mapStations()) {
       const at = this.shows(st.band) ? this.placeOf(st) : null;
       if (at === null) continue;
       const sx = ((at.lon + 180) / 360) * MAP_WIDTH;
@@ -10152,7 +10270,7 @@ class PropagationWindow {
     }
     // DX cluster spots there (the last 30 minutes, roughly placed).
     const spotLines: string[] = [];
-    for (const r of this.recentSpots()) {
+    for (const r of this.heardBy.on ? [] : this.recentSpots()) {
       if (!this.shows(r.band)) continue;
       const sx = ((r.lon + 180) / 360) * MAP_WIDTH;
       const sy = ((90 - r.lat) / 180) * MAP_HEIGHT;
@@ -10161,7 +10279,7 @@ class PropagationWindow {
     }
     // The NCDXF beacons there (their row of circles is wider than a station).
     const beaconLines: string[] = [];
-    BEACONS.forEach((beacon, index) => {
+    (this.heardBy.on ? [] : BEACONS).forEach((beacon, index) => {
       const at = locatorCentre(beacon.grid);
       const results = this.beacons.bands
         .filter((band) => this.shows(band))
@@ -10193,7 +10311,7 @@ class PropagationWindow {
       const km = at === null || this.home === null ? "" : `, ${at.approx === null ? "" : "~"}${Math.round(distanceKm(this.home, at))} km`;
       const time = new Date(st.at).toISOString().slice(11, 16);
       const where = at?.approx != null ? `approx. ${at.approx} (no locator sent)` : (st.grid ?? "");
-      return `${st.band} ${st.call} — ${countryOf(st.call) ?? "country unknown"}, ${where}, ${signedDb(st.snr)} dB, ${time} UTC${km}`;
+      return `${st.band} ${st.call} — ${countryOf(st.call.split("-")[0]) ?? "country unknown"}, ${where}, ${signedDb(st.snr)} dB, ${time} UTC${km}`;
     });
     if (near.length > MAP_TIP_MAX) lines.push(`+${near.length - MAP_TIP_MAX} more`);
     lines.unshift(...beaconLines);
@@ -10272,10 +10390,11 @@ class PropagationWindow {
     // coloured by the SNR heard in 5 dB bands, like a hypsometric map: opaque
     // where many stations were heard, a faint glow around a lone one, nothing
     // where nobody was heard (owner's choice 2026-12-09).
-    if (this.viewBand !== null) {
+    const fieldBand = this.fieldBand();
+    if (fieldBand !== null) {
       const stations: { lat: number; lon: number; snr: number; weight: number }[] = [];
-      for (const st of this.scan.stations.values()) {
-        const at = st.band === this.viewBand ? this.placeOf(st) : null;
+      for (const st of this.mapStations()) {
+        const at = st.band === fieldBand ? this.placeOf(st) : null;
         // A place guessed from the callsign weighs half (owner's choice 2026-12-09).
         if (at !== null) stations.push({ lat: at.lat, lon: at.lon, snr: st.snr, weight: at.approx === null ? 1 : 0.5 });
       }
@@ -10302,7 +10421,7 @@ class PropagationWindow {
     // the band's colour; the weaker the dash still heard, the thicker; dashed
     // when the callsign was not read.
     const home = this.home;
-    if (home !== null) {
+    if (home !== null && !this.heardBy.on) {
       for (const h of this.beacons.heard.values()) {
         const at = h.dashes === 0 || !this.shows(h.band) ? null : locatorCentre(BEACONS[h.beacon].grid);
         if (at === null) continue;
@@ -10322,7 +10441,7 @@ class PropagationWindow {
     }
     // Stations heard by the scan, by band: a square at the locator sent, an
     // empty one where the callsign alone places it (roughly).
-    for (const st of this.scan.stations.values()) {
+    for (const st of this.mapStations()) {
       const at = this.shows(st.band) ? this.placeOf(st) : null;
       if (at === null) continue;
       if (at.approx === null) {
@@ -10336,7 +10455,7 @@ class PropagationWindow {
     }
     // The DX cluster's spots of the last 30 minutes: a small cross in the
     // band's colour where the spotted call places the station, roughly.
-    for (const r of this.recentSpots()) {
+    for (const r of this.heardBy.on ? [] : this.recentSpots()) {
       if (!this.shows(r.band)) continue;
       ctx.strokeStyle = BAND_COLOURS[r.band] ?? "#fff";
       ctx.lineWidth = 1.2;
@@ -10350,7 +10469,7 @@ class PropagationWindow {
     }
     // The NCDXF beacons of the last beacon scan: a circle for each band
     // scanned, in a row at the beacon's place.
-    BEACONS.forEach((beacon, index) => {
+    (this.heardBy.on ? [] : BEACONS).forEach((beacon, index) => {
       const at = locatorCentre(beacon.grid);
       const results = this.beacons.bands
         .filter((band) => this.shows(band))

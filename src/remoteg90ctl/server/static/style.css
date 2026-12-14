@@ -322,6 +322,17 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #scan-start.active { background: #8a5a1a; color: #fff; }
 #scan-state { color: #8fa3bb; font-size: 12px; }
 #scan-legend { display: flex; flex-wrap: wrap; gap: 0 0.5em; font-size: 11px; }
+#heard-controls { display: flex; flex-wrap: wrap; gap: 0.3em 0.8em; align-items: center; margin-bottom: 0.4em; }
+#heard-start[aria-pressed="true"] { background: #2a6a3a; color: #fff; }
+#heard-state, #heard-credit { color: #8fa3bb; font-size: 12px; }
+#heard-list-wrap { max-height: 11em; overflow-y: auto; margin-top: 0.3em; flex-shrink: 0; }
+#heard-table { border-collapse: collapse; font: 12px monospace; }
+#heard-table td, #heard-table th { padding: 0 0.8em 0 0; white-space: nowrap; text-align: left; font-weight: normal; }
+#heard-table th { color: #8fa3bb; position: sticky; top: 0; background: #0b1018; }
+#heard-table td:nth-child(4), #heard-table td:nth-child(7) { text-align: right; }
+#heard-dialog { max-width: 34em; }
+/* While "Heard by" is on, the lists of the scans are not those of the map. */
+#propagation.heard-by :is(#beacon-list-title, #beacon-list-wrap, #scan-list-title, #scan-list-wrap) { display: none; }
 #beacon-list-wrap { max-height: 8.5em; overflow-y: auto; margin-top: 0.3em; flex-shrink: 0; }
 #beacon-list-title { color: #8fa3bb; font-size: 0.85em; margin-top: 0.3em; }
 #beacon-table { border-collapse: collapse; font: 12px monospace; }

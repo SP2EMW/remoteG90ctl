@@ -490,6 +490,37 @@ outside. No locator or no frequency reading means refusal.
 - Accepted risk: a locator that does not match the transmitter's location
   gives the region of another place.
 
+## D70. "Heard by": who reported our signal
+
+**Decision** (owner, 2026-12-14): the Propagation window has a "Heard by"
+button. While it is on, the map shows only the stations that reported this
+station's FT8 and FT4 signals to PSK Reporter in the last 12 minutes, with a
+field coloured by how strong they heard it, as after an FT8 band scan, and a
+list of them under the map. The scans and the spots come back when it is off.
+
+- **The browser connects, not the server.** It listens to the live feed
+  `mqtt.pskreporter.info` (M0LTE) over an encrypted WebSocket, for reports of
+  the account's own callsign only. The server still reaches only loopback. It
+  is the only thing on the page that connects to anything but this program's
+  server.
+- **Only while it is wanted:** nothing is connected before the button is
+  pressed; the first time the page says what the service sees (the IP address
+  and the callsign) and asks. Switching it off or closing the window ends the
+  connection. Reports are not kept, and earlier ones are not fetched.
+- **The feed's terms** (2026-12-14): free to use without asking, one connection
+  a user for that user's callsign, a client id with the program's name and a
+  contact (the callsign), longer and longer waits before connecting again, and
+  credit under the map.
+- **No path to the radio:** nothing it receives transmits, tunes or changes
+  anything. Reports are untrusted: checked, limited, shown as text, placed only
+  to the locator's square.
+
+**Why:** it is the quickest answer to "does my signal get out, and where". The
+MQTT client is our own, only able to listen: no new dependency.
+
+**Consequences:** it needs internet in the browser, and says so without it;
+everything else works as before.
+
 ## D69. Emergency communication: the EmComm view
 
 The page gets an EmComm view for an operator in an emergency net (owner's
