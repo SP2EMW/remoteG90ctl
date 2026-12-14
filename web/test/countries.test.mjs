@@ -1,70 +1,105 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The country of a callsign from the ITU's call sign series (web/src/countries.ts).
+// The country of a callsign from cty.dat (web/src/countries.ts).
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { countryOf, shortCountry } from "../../src/remoteg90ctl/server/static/countries.js";
+import { COUNTRIES, CTY_VERSION, PREFIXES } from "../../src/remoteg90ctl/server/static/countries-data.js";
+import { countryAt, countryOf, knownPrefix, otherPlaces } from "../../src/remoteg90ctl/server/static/countries.js";
 
-test("calls get the country of their series", () => {
+test("calls get the country of their prefix", () => {
   for (const [call, country] of [
     ["SP2EMW", "Poland"],
-    ["SQ9DKS", "Poland"],
     ["3Z0X", "Poland"],
-    ["DL1XYZ", "Germany"],
+    ["HF100PZK", "Poland"],
+    ["DL1XYZ", "Fed. Rep. of Germany"],
     ["9A1A", "Croatia"],
-    ["A61AB", "United Arab Emirates"],
-    ["2E0ABC", "United Kingdom of Great Britain and Northern Ireland"],
+    ["2E0ABC", "England"],
+    ["G4ABC", "England"],
+    ["GM4ABC", "Scotland"],
     ["JA1ABC", "Japan"],
-    ["VK9XY", "Australia"],
-    ["4X1AB", "Israel"],
-    ["E73A", "Bosnia and Herzegovina"],
-    ["PH40EUDXF", "Netherlands"],
-    ["PJ4A", "Netherlands"], // PJ: three parts of the Kingdom, one series
-    ["ua9abc", "Russian Federation"],
+    ["K1ABC", "United States"],
+    ["AA9XX", "United States"],
+    ["KH6ABC", "Hawaii"],
+    ["KL7XYZ", "Alaska"],
+    ["EA3ABC", "Spain"],
+    ["EA8ABC", "Canary Islands"],
+    ["UA3ABC", "European Russia"],
+    ["ua9abc", "Asiatic Russia"],
+    ["UA2FAA", "Kaliningrad"],
+    ["VP8ABC", "Falkland Islands"],
+    ["3D2ABC", "Fiji"],
+    ["1A0KM", "Sov Mil Order of Malta"],
+    ["PJ4A", "Bonaire"],
+    ["IT9ABC", "Sicily"],
   ]) {
     assert.equal(countryOf(call), country, call);
   }
 });
 
-test("one-letter prefixes with a digit", () => {
-  assert.equal(countryOf("K1ABC"), "United States of America");
-  assert.equal(countryOf("W1AW"), "United States of America");
-  assert.equal(countryOf("N9CO"), "United States of America");
-  assert.equal(countryOf("F5XYZ"), "France");
-  assert.equal(countryOf("G4ABC"), "United Kingdom of Great Britain and Northern Ireland");
-  assert.equal(countryOf("M0XYZ"), "United Kingdom of Great Britain and Northern Ireland");
-  assert.equal(countryOf("I2ABC"), "Italy");
-  assert.equal(countryOf("R1ANF"), "Russian Federation");
+test("a whole call in the file goes before its prefix", () => {
+  assert.equal(countryOf("3D2RI"), "Rotuma Island");
+  assert.equal(countryOf("3D2RI/P"), "Rotuma Island");
+  assert.equal(countryOf("3D2CCC"), "Conway Reef");
+  // In two entries: the more exact one.
+  assert.equal(countryOf("GB4LER"), "Shetland Islands");
+});
+
+test("KG4 is Guantanamo Bay only with two letters after it", () => {
+  assert.equal(countryOf("KG4AB"), "Guantanamo Bay");
+  assert.equal(countryOf("KG4AB/P"), "Guantanamo Bay");
+  assert.equal(countryOf("KG4/SP2EMW"), "Guantanamo Bay");
+  assert.equal(countryOf("KG4ABC"), "United States");
+  assert.equal(countryOf("KG4A"), "United States");
+  assert.equal(countryOf("KG5AB"), "United States");
 });
 
 test("portable and other parts after a slash", () => {
   assert.equal(countryOf("SP2EMW/P"), "Poland");
-  assert.equal(countryOf("DL/SP2EMW"), "Germany");
-  assert.equal(countryOf("SP2EMW/DL"), "Germany");
+  assert.equal(countryOf("DL/SP2EMW"), "Fed. Rep. of Germany");
+  assert.equal(countryOf("SP2EMW/DL"), "Fed. Rep. of Germany");
   assert.equal(countryOf("F/SP2EMW/P"), "France");
-  assert.equal(countryOf("W1ABC/4"), "United States of America");
-  assert.equal(countryOf("SP2EMW/MM"), "Poland");
+  assert.equal(countryOf("KH6/W1ABC"), "Hawaii");
+  assert.equal(countryOf("W1ABC/4"), "United States");
 });
 
-test("the ITU allocation, not a DXCC entity; unknown calls give nothing", () => {
-  assert.equal(countryOf("KH6ABC"), "United States of America");
-  assert.equal(countryOf("VP8ABC"), "United Kingdom of Great Britain and Northern Ireland");
-  // 3D is split: 3DA-3DM Eswatini, 3DN-3DZ Fiji; a digit there is not told apart.
-  assert.equal(countryOf("3DA0XX"), "Eswatini");
-  assert.equal(countryOf("3D2AG"), null);
-  assert.equal(countryOf("<...>"), null);
-  assert.equal(countryOf(""), null);
-  assert.equal(countryOf("1A0KM"), null); // no ITU series
-  assert.equal(countryOf("CQ DX"), null);
+test("at sea or in the air a station is in no country, and its call is still one", () => {
+  for (const call of ["SP2EMW/MM", "SP2EMW/AM", "DL/SP2EMW/mm"]) {
+    assert.equal(countryOf(call), null, call);
+    assert.ok(knownPrefix(call), call);
+    assert.deepEqual(otherPlaces(call), []);
+  }
 });
 
-test("short names for the column; the full name stays for the tooltip", () => {
-  assert.equal(shortCountry("United Kingdom of Great Britain and Northern Ireland"), "United Kingdom");
-  assert.equal(shortCountry("Russian Federation"), "Russia");
-  assert.equal(shortCountry("United States of America"), "United States");
-  assert.equal(shortCountry("Netherlands - Aruba"), "Aruba");
-  assert.equal(shortCountry("China - Hong Kong"), "Hong Kong");
-  assert.equal(shortCountry("Poland"), "Poland");
+test("unknown calls and words give nothing", () => {
+  for (const text of ["<...>", "", "Q0QQQ", "CQ DX", "/P", "DE1ABC"]) {
+    assert.equal(countryOf(text), null, text);
+    assert.ok(!knownPrefix(text), text);
+  }
+});
+
+test("where else a prefix is used", () => {
+  assert.deepEqual(otherPlaces("3D2ABC"), ["Conway Reef", "Rotuma Island"]);
+  assert.deepEqual(otherPlaces("3D2RI"), []); // known by the whole call
+  assert.deepEqual(otherPlaces("SP2EMW"), []);
+  assert.ok(otherPlaces("VP8ABC").length >= 3);
+});
+
+test("the continent and a point", () => {
+  const at = countryAt("EA8ABC");
+  assert.equal(at.continent, "AF");
+  assert.ok(Math.abs(at.lat - 28) < 2 && Math.abs(at.lon + 16) < 2, `${at.lat} ${at.lon}`); // west is negative here
+  assert.equal(countryAt("JA1ABC").continent, "AS");
+  assert.ok(countryAt("JA1ABC").lon > 130);
+});
+
+test("the table is made from the file in the repository, with its licence", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  assert.ok(read("../data/cty.dat").includes(`=VER${CTY_VERSION}`));
+  assert.equal(COUNTRIES.length, PREFIXES.length);
+  const licence = read("../data/cty-LICENSE.txt").split("\n").filter((l) => l !== "");
+  const served = read("../../src/remoteg90ctl/server/static/countries-data.js");
+  for (const line of licence) assert.ok(served.includes(`// ${line}`), line);
 });

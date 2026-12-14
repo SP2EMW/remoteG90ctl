@@ -4,11 +4,10 @@
 // Propagation window counts the spots of spotters on this station's
 // continent). A place: inside the states' outlines (continents-data.ts,
 // Natural Earth, Russia split at 60 E), or the nearest outline within
-// NEAR_KM (islands, coasts). A call: the continent of its ITU state; Russian
-// call areas 8, 9 and 0 are Asia. The ITU table gives the state, so EA8 counts
-// as Europe and KH6 as North America (not DXCC).
-import { CONTINENT_OF_COUNTRY, CONTINENT_RINGS } from "./continents-data.js";
-import { countryOf } from "./countries.js";
+// NEAR_KM (islands, coasts). A call: the continent of its country
+// (countries.ts): EA8 is Africa, KH6 Oceania, UA9 Asia.
+import { CONTINENT_RINGS } from "./continents-data.js";
+import { countryAt } from "./countries.js";
 import { locatorCentre } from "./propagation.js";
 export const CONTINENT_NAMES = {
     EU: "Europe",
@@ -70,16 +69,9 @@ export function continentAt(lat, lon) {
     }
     return nearest === null ? null : resolve(nearest.tag, lon);
 }
-// The continent of a call's ITU state, or null.
+// The continent of a call's country, or null.
 export function continentOfCall(call) {
-    const country = countryOf(call);
-    if (country === null)
-        return null;
-    if (country === "Russian Federation") {
-        const digit = /\d/.exec(call)?.[0];
-        return digit !== undefined && "890".includes(digit) ? "AS" : "EU";
-    }
-    return CONTINENT_OF_COUNTRY[country] ?? null;
+    return countryAt(call)?.continent ?? null;
 }
 // A spotter's continent: from the locator its spot carries (some cluster
 // nodes add the spotter's), else from its call.

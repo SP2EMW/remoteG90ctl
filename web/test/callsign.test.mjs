@@ -12,13 +12,14 @@ test("ordinary, special event and portable calls are callsigns", () => {
     "SP2EMW", "K1ABC", "4U1UN", "8J1RL", "3DA0XYZ", "2E0ABC", "E73ABC", "KH6ABC", "7K1ABC",
     "HF100PZK", "DR2026XMAS", "DM4RLENE", "SN0WFF", "3Z0SOS", "TM50ABC", "SO25PZK", "HF0POL",
     "SP2EMW/P", "DL/SP2EMW", "W1ABC/4", "VK9/SP2EMW", "OK1ABC/QRP", "sp2emw",
+    "SP2EMW/MM", "3D2ABC", "Z61AB", "S01WS", "CG3ABC",
   ]) {
     assert.ok(isCallsign(call), call);
   }
 });
 
 test("decoding errors and words are not", () => {
-  for (const word of ["5MURAVO5F", "JO93", "RR73", "599", "HEARTBEAT", "SNR", "CQ", "OP4ABCDEFGH", "Q0QQQ", "SP2EMW/PORTABLE", "@HB", ""]) {
+  for (const word of ["5MURAVO5F", "JO93", "RR73", "599", "HEARTBEAT", "SNR", "CQ", "OP4ABCDEFGH", "Q0QQQ", "SP2EMW/PORTABLE", "@HB", "", "DE1ABC", "2B0ABC"]) {
     assert.ok(!isCallsign(word), word);
   }
 });

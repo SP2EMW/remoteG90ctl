@@ -26,7 +26,7 @@ test("places on each continent", () => {
   assert.equal(continentAt(-40, -120), null); // the open Pacific
 });
 
-test("calls by their ITU state; Russia by its call area", () => {
+test("calls by their country; Russia and Turkey by the part", () => {
   assert.equal(continentOfCall("SP2EMW"), "EU");
   assert.equal(continentOfCall("UA3ABC"), "EU");
   assert.equal(continentOfCall("UA9ABC"), "AS");
@@ -36,8 +36,12 @@ test("calls by their ITU state; Russia by its call area", () => {
   assert.equal(continentOfCall("PY2ABC"), "SA");
   assert.equal(continentOfCall("VK2ABC"), "OC");
   assert.equal(continentOfCall("ZS6ABC"), "AF");
-  assert.equal(continentOfCall("TA1ABC"), "AS");
-  assert.equal(continentOfCall("4U1ITU"), null); // United Nations
+  assert.equal(continentOfCall("TA2ABC"), "AS");
+  assert.equal(continentOfCall("TA1ABC"), "EU"); // European Turkey
+  assert.equal(continentOfCall("4U1ITU"), "EU"); // Geneva
+  assert.equal(continentOfCall("EA8ABC"), "AF");
+  assert.equal(continentOfCall("KH6ABC"), "OC");
+  assert.equal(continentOfCall("SP2EMW/MM"), null); // at sea
 });
 
 test("a spotter: its locator first, else its call", () => {

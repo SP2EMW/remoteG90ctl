@@ -215,7 +215,7 @@
     </div>
     <div id="ft8-table-wrap">
       <table id="ft8-table">
-        <thead><tr title="Click a message to answer its station"><th>UTC</th><th title="Signal-to-noise ratio in 2500 Hz">dB</th><th title="Time offset, s">DT</th><th title="Audio frequency, Hz">Hz</th><th>message</th><th title="The country of the sender's call sign series (ITU), not a DXCC entity">Country</th></tr></thead>
+        <thead><tr title="Click a message to answer its station"><th>UTC</th><th title="Signal-to-noise ratio in 2500 Hz">dB</th><th title="Time offset, s">DT</th><th title="Audio frequency, Hz">Hz</th><th>message</th><th title="The country of the sender's callsign, by its prefix (cty.dat)">Country</th></tr></thead>
         <tbody id="ft8-rows"></tbody>
       </table>
     </div>
@@ -262,7 +262,7 @@
     </div>
     <div id="cw-table-wrap">
       <table id="cw-table">
-        <thead><tr><th title="Audio frequency of the tone">Hz</th><th title="Radio frequency">kHz</th><th title="Speed">WPM</th><th title="The country of the call read last (ITU call sign series)">Country</th><th>text</th></tr></thead>
+        <thead><tr><th title="Audio frequency of the tone">Hz</th><th title="Radio frequency">kHz</th><th title="Speed">WPM</th><th title="The country of the call read last, by its prefix (cty.dat)">Country</th><th>text</th></tr></thead>
         <tbody id="cw-rows"></tbody>
       </table>
     </div>
@@ -306,7 +306,7 @@
     <div id="cluster-state" role="status"></div>
     <div id="cluster-table-wrap">
       <table id="cluster-table">
-        <thead><tr><th>UTC</th><th>kHz</th><th>DX</th><th title="The country of the DX call sign series (ITU), not a DXCC entity">Country</th><th>mode</th><th>spotter</th><th>comment</th></tr></thead>
+        <thead><tr><th>UTC</th><th>kHz</th><th>DX</th><th title="The country of the DX callsign, by its prefix (cty.dat)">Country</th><th>mode</th><th>spotter</th><th>comment</th></tr></thead>
         <tbody id="cluster-rows"></tbody>
       </table>
     </div>
@@ -333,7 +333,7 @@
     <div id="propagation-map-tip" hidden role="tooltip"></div>
     <div id="beacon-list-title" hidden title="The last beacon scan: for each band scanned, the level above the noise (dB, in 47 Hz) of each dash heard, in the order 100 W, 10 W, 1 W, 0.1 W; a question mark: the callsign was not read; a dash: not heard (no propagation, or the beacon is off the air)">Beacons, last scan: dB of the dashes heard (100, 10, 1, 0.1 W)</div>
     <div id="beacon-list-wrap"><table id="beacon-table"><thead id="beacon-list-head"></thead><tbody id="beacon-list"></tbody></table></div>
-    <div id="scan-list-title" hidden title="Stations the FT8 band scan heard that sent no locator and whose callsign gives no country (special calls, the ITU table has none for them)">Stations not on the map</div>
+    <div id="scan-list-title" hidden title="Stations the FT8 band scan heard that sent no locator and whose callsign gives no country (special calls, stations at sea)">Stations not on the map</div>
     <div id="scan-list-wrap" title="Stations heard by the scan that could not be placed on the map"><table id="scan-table"><tbody id="scan-list"></tbody></table></div>
   </aside>
   <dialog id="scan-dialog" aria-label="FT8 band scan">

@@ -1,17 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Where a station heard without a locator roughly is, from its callsign
-// alone (owner's request 2026-12-09): the state its call sign series belongs
-// to (countries.ts, the ITU's table), at a point inside it
-// (country-places-data.ts, Natural Earth); in the largest states, the call
+// alone (owner's request 2026-12-09): the country its prefix belongs to, at
+// the point cty.dat gives for it (countries.ts); in the largest ones, the call
 // district its digit names (the region's middle, by hand, below). An
 // approximation for the Propagation map and the station lists, shown as such:
 // a portable or moved station can be anywhere. Pure functions.
-import { COUNTRY_PLACE } from "./country-places-data.js";
-import { countryOf } from "./countries.js";
+import { countryAt, placeParts } from "./countries.js";
+const RUSSIA = {
+    "1": [59.9, 30.3, "the Northwest"],
+    "3": [55.7, 37.6, "Central Russia"],
+    "4": [53.2, 50.1, "the Volga"],
+    "5": [55.7, 37.6, "Central Russia"],
+    "6": [45.0, 40.0, "the South"],
+    "7": [43.5, 44.0, "the North Caucasus"],
+    "8": [56.0, 85.0, "Siberia"],
+    "9": [56.0, 65.0, "the Urals and Western Siberia"],
+    "0": [55.0, 120.0, "Eastern Siberia and the Far East"],
+};
 // By the call's digit: [lat, lon, region]. The usual call districts.
 const BY_DIGIT = {
-    "United States of America": {
+    "United States": {
         "1": [43.0, -71.5, "New England"],
         "2": [41.5, -74.5, "New York, New Jersey"],
         "3": [40.0, -77.0, "Pennsylvania, Maryland, Delaware"],
@@ -34,18 +43,8 @@ const BY_DIGIT = {
         "8": [62.5, -114.0, "Northwest Territories"],
         "9": [46.5, -66.0, "New Brunswick"],
     },
-    "Russian Federation": {
-        "1": [59.9, 30.3, "the Northwest"],
-        "2": [54.7, 20.5, "Kaliningrad"],
-        "3": [55.7, 37.6, "Central Russia"],
-        "4": [53.2, 50.1, "the Volga"],
-        "5": [55.7, 37.6, "Central Russia"],
-        "6": [45.0, 40.0, "the South"],
-        "7": [43.5, 44.0, "the North Caucasus"],
-        "8": [56.0, 85.0, "Siberia"],
-        "9": [56.0, 65.0, "the Urals and Western Siberia"],
-        "0": [55.0, 120.0, "Eastern Siberia and the Far East"],
-    },
+    "European Russia": RUSSIA,
+    "Asiatic Russia": RUSSIA,
     Japan: {
         "1": [35.7, 139.7, "Kanto"],
         "2": [35.2, 137.0, "Tokai"],
@@ -94,37 +93,17 @@ const BY_DIGIT = {
 };
 // Calls whose prefix, not their digit, names the place.
 const BY_PREFIX = [
-    [/^[AKNW]H[67]/, 20.8, -156.3, "Hawaii"],
-    [/^[AKNW]H2/, 13.45, 144.8, "Guam"],
-    [/^[AKNW]H0/, 15.2, 145.75, "the Northern Mariana Islands"],
-    [/^[AKNW]H8/, -14.3, -170.7, "American Samoa"],
-    // Every KL digit is Alaska; the other KH islands are not the mainland
-    // districts their digit names (code review 2026-12-11, E3).
-    [/^[AKNW]L\d/, 63.0, -150.0, "Alaska"],
-    [/^[AKNW]H1/, 0.2, -176.5, "Baker and Howland Islands"],
-    [/^[AKNW]H3/, 16.7, -169.5, "Johnston Atoll"],
-    [/^[AKNW]H4/, 28.2, -177.4, "Midway"],
-    [/^[AKNW]H5/, 5.9, -162.1, "Palmyra and Jarvis"],
-    [/^[AKNW]H9/, 19.3, 166.6, "Wake Island"],
-    [/^[KNW]P[34]/, 18.2, -66.5, "Puerto Rico"],
-    [/^[KNW]P2/, 18.3, -64.8, "the US Virgin Islands"],
     [/^VO1/, 48.5, -56.0, "Newfoundland"],
     [/^VO2/, 53.5, -60.0, "Labrador"],
     [/^VY0/, 64.0, -90.0, "Nunavut"],
     [/^VY1/, 61.0, -135.0, "Yukon"],
     [/^VY2/, 46.3, -63.2, "Prince Edward Island"],
 ];
-const NOT_A_PLACE = /^(P|M|MM|AM|QRP|QRPP|A|B|LH|\d)$/;
 export function approxPlace(call) {
-    const country = countryOf(call);
+    const country = countryAt(call);
     if (country === null)
         return null;
-    const parts = call
-        .trim()
-        .toUpperCase()
-        .split("/")
-        .filter((p) => p !== "" && !NOT_A_PLACE.test(p));
-    const prefix = parts.length === 0 ? "" : parts.reduce((a, b) => (b.length < a.length ? b : a));
+    const prefix = placeParts(call)?.part ?? "";
     for (const [pattern, lat, lon, area] of BY_PREFIX) {
         if (pattern.test(prefix))
             return { lat, lon, area };
@@ -133,11 +112,10 @@ export function approxPlace(call) {
     // (code review 2026-12-11, E2).
     const match = /[A-Z](\d)/.exec(prefix);
     const digit = match?.[1];
-    const district = digit === undefined ? undefined : BY_DIGIT[country]?.[digit];
+    const district = digit === undefined ? undefined : BY_DIGIT[country.name]?.[digit];
     if (match !== null && district !== undefined)
         return { lat: district[0], lon: district[1], area: `${prefix.slice(0, match.index + 2)}: ${district[2]}` };
-    const point = COUNTRY_PLACE[country];
-    return point === undefined ? null : { lat: point[0], lon: point[1], area: country };
+    return { lat: country.lat, lon: country.lon, area: country.name };
 }
 // The 4-character locator of a point, e.g. for "~JO72" in a list.
 export function locatorOf(lat, lon) {
