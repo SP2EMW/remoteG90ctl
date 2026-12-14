@@ -690,7 +690,8 @@ the window sends nothing (before every frame, as FT8/FT4), clears HB and
 AUTO, and pauses reception until the radio is back (owner's decision
 2026-12-11). The automations answer only what looks like a callsign — a
 prefix, one to four digits, one to seven letters, as special event calls
-(HF100PZK, DR2026XMAS), with its prefix in the ITU's table on the page — never
+(HF100PZK, DR2026XMAS), with its prefix in use according to the page's table
+(`cty.dat`, owner's decision 2026-12-14) — never
 a decoding error such as 5MURAVO5F; the server checks the shape of the
 addressee of every automatic acknowledgement and reply; by hand the operator
 may still send to anything (owner's decisions 2026-12-11). A call that does

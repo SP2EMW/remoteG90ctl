@@ -1,70 +1,81 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Builds web/src/countries-data.ts from the ITU's Table of allocation of
-// international call sign series (Radio Regulations, Appendix 42), as the ITU
-// publishes it at https://www.itu.int/gladapp/Allocation/CallSigns (linked
-// from https://www.itu.int/en/ITU-R/terrestrial/fmd/Pages/call_sign_series.aspx).
-// Facts, not code; see docs/third-party.md. Run by hand when the ITU changes
-// the table, with the page saved first:
+// Builds web/src/countries-data.ts from web/data/cty.dat (Amateur Radio
+// Country Files by Jim Reisert AD1C, MIT licence: web/data/cty-LICENSE.txt;
+// owner's decision 2026-12-14). A new file comes out every few weeks; for a
+// release, put the newest cty.dat (not "Big CTY") in web/data and run
 //
-//   curl -o callsigns.html https://www.itu.int/gladapp/Allocation/CallSigns
-//   node web/scripts/country-table.mjs callsigns.html 2026-11-27
+//   node web/scripts/country-table.mjs
 //
-// (the second argument: the date the page was read).
+// Format (https://www.country-files.com/cty-dat-format/): a line with name,
+// CQ zone, ITU zone, continent, latitude, longitude (+ for West), offset from
+// GMT and the primary prefix ("*" in front: only in some contest lists), then
+// prefixes and "=" whole calls until ";". The zones after a prefix, "(…)"
+// and "[…]", are not used here.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [page, read] = process.argv.slice(2);
-if (!page || !/^\d{4}-\d{2}-\d{2}$/.test(read ?? "")) {
-  console.error("usage: node country-table.mjs CALLSIGNS.html YYYY-MM-DD");
-  process.exit(2);
-}
-const decode = (s) =>
-  s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"');
-const html = readFileSync(page, "utf8");
-const rows = [];
-for (const [, row] of html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
-  const series = [...row.matchAll(/class="button-style"[^>]*>\s*([^<]+?)\s*<\/span>/g)].map((m) => m[1]);
-  const cells = [...row.matchAll(/<td>\s*([^<]+?)\s*<\/td>/g)].map((m) => decode(m[1]));
-  if (series.length === 0 || cells.length === 0) continue;
-  // "Poland (Republic of)" -> "Poland": the name without the form of state.
-  const name = cells[cells.length - 1].replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
-  for (const s of series) {
-    const m = /^([A-Z0-9]{2})([A-Z]) - ([A-Z0-9]{2})([A-Z])$/.exec(s);
-    if (m === null || m[1] !== m[3]) throw new Error(`unexpected series ${s}`);
-    rows.push([m[1], m[2], m[4], name]);
+const web = join(dirname(fileURLToPath(import.meta.url)), "..");
+const licence = readFileSync(join(web, "data", "cty-LICENSE.txt"), "utf8").trimEnd();
+const entries = readFileSync(join(web, "data", "cty.dat"), "latin1")
+  .split(";")
+  .map((e) => e.trim())
+  .filter((e) => e !== "");
+
+let version = "";
+const countries = [];
+const prefixes = [];
+const calls = new Map(); // whole call -> [index, starred]
+entries.forEach((entry, index) => {
+  const fields = entry.split(":").map((f) => f.trim());
+  if (fields.length !== 9) throw new Error(`entry ${index + 1}: 8 fields and the prefixes expected: ${entry.slice(0, 60)}`);
+  const [name, , , continent, lat, lon, , primary, aliases] = fields;
+  const starred = primary.startsWith("*");
+  const [latitude, longitude] = [Number(lat), -Number(lon)];
+  if (name === "" || !/^(EU|AS|AF|NA|SA|OC|AN)$/.test(continent) || !(Math.abs(latitude) <= 90) || !(Math.abs(longitude) <= 180)) {
+    throw new Error(`entry ${index + 1}: ${entry.slice(0, 60)}`);
   }
-}
-if (rows.length < 900) throw new Error(`only ${rows.length} series read`);
-// A series listed for several parts of one state (PJ: three parts of the
-// Kingdom of the Netherlands) goes to their common name; with none, it is left
-// out (no guess).
-for (let i = 0; i < rows.length; i++) {
-  const same = rows.filter((r) => r[0] === rows[i][0] && r[1] === rows[i][1] && r[2] === rows[i][2]);
-  if (same.length < 2) continue;
-  const bases = new Set(same.map((r) => r[3].split(" - ")[0]));
-  const common = bases.size === 1 ? [...bases][0] : null;
-  for (let j = rows.length - 1; j >= 0; j--) if (same.includes(rows[j])) rows.splice(j, 1);
-  if (common !== null) rows.splice(i, 0, [same[0][0], same[0][1], same[0][2], common]);
-  i--;
-}
-const names = [...new Set(rows.map((r) => r[3]))].sort();
-// "SP:123" for a whole two-character series, "3DA-3DM:45" for part of one.
-const entries = rows.map(([key, from, to, name]) =>
-  from === "A" && to === "Z" ? `${key}:${names.indexOf(name)}` : `${key}${from}-${key}${to}:${names.indexOf(name)}`,
-);
-const out = `// SPDX-License-Identifier: GPL-3.0-or-later
+  countries.push([name, continent, latitude, longitude === 0 ? 0 : longitude, primary.replace("*", "")]);
+  const own = [];
+  for (const alias of aliases.split(",").map((a) => a.trim()).filter((a) => a !== "")) {
+    const text = alias.replace(/[([<{~].*$/, "");
+    if (!/^=?[A-Z0-9/]+$/.test(text)) throw new Error(`${name}: ${alias}`);
+    if (!text.startsWith("=")) own.push(text);
+    else if (/^=VER\d{8}$/.test(text)) version = text.slice(4);
+    else if (text !== "=VERSION") {
+      // The same call in two entries: the starred one is the more exact place.
+      const before = calls.get(text.slice(1));
+      if (before === undefined || (starred && !before[1])) calls.set(text.slice(1), [index, starred]);
+    }
+  }
+  prefixes.push(own.join(" "));
+});
+if (version === "" || countries.length < 300) throw new Error("not a whole cty.dat");
+const whole = countries.map(() => []);
+for (const [call, [index]] of calls) whole[index].push(call);
+
+const list = (items) => `[\n${items.map((i) => `  ${JSON.stringify(i)},`).join("\n")}\n]`;
+const out = `// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
 //
-// Generated by web/scripts/country-table.mjs; do not edit. Data: the ITU's
-// Table of allocation of international call sign series (Radio Regulations,
-// Appendix 42), https://www.itu.int/gladapp/Allocation/CallSigns, read ${read};
-// ${rows.length} series. See docs/third-party.md.
+// Generated by web/scripts/country-table.mjs; do not edit. Data from
+// web/data/cty.dat, version ${version}. Its licence:
+//
+${licence
+  .split("\n")
+  .map((l) => `// ${l}`.trimEnd())
+  .join("\n")}
 
-export const COUNTRY_NAMES: readonly string[] = ${JSON.stringify(names, null, 0)};
+export const CTY_VERSION = "${version}";
 
-export const CALL_SERIES = "${entries.join(" ")}";
+// Name, continent, latitude, longitude (degrees, + for East), primary prefix.
+export const COUNTRIES: readonly (readonly [string, string, number, number, string])[] = ${list(countries)};
+
+// For each country its prefixes, and the whole calls that are there whatever their prefix says.
+export const PREFIXES: readonly string[] = ${list(prefixes)};
+
+export const CALLS: readonly string[] = ${list(whole.map((w) => w.join(" ")))};
 `;
-writeFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "countries-data.ts"), out);
-console.log(`${rows.length} series, ${names.length} names`);
+writeFileSync(join(web, "src", "countries-data.ts"), out);
+console.log(`version ${version}: ${countries.length} countries, ${prefixes.join(" ").split(/\s+/).length} prefixes, ${calls.size} calls, ${out.length} bytes`);

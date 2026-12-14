@@ -4,8 +4,8 @@
 The same shape as the page's test (web/src/callsign.ts): a prefix (K, SP,
 3DA, 4U, E7), one to four digits (special event calls: HF100PZK,
 DR2026XMAS), one to seven letters (DM4RLENE), optionally a prefix before "/"
-and a part after it (/P, /4). The page also wants the prefix in the ITU's
-table of call series; the server checks the shape only. Decoding errors such
+and a part after it (/P, /4). The page also wants the prefix to be one
+in use (cty.dat); the server checks the shape only. Decoding errors such
 as 5MURAVO5F do not pass.
 """
 

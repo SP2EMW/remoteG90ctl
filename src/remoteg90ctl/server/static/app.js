@@ -17,7 +17,7 @@ import { DEFAULT_MACROS, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_
 import { SPOT_BANDS, SPOT_MODES, recentSpots, spotBand, spotMode, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
 import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
-import { countryOf, shortCountry } from "./countries.js";
+import { countryOf, otherPlaces } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
 import { CwSkimmer, splitCalls } from "./cw.js";
 import { makeFloating } from "./floating.js";
@@ -6610,13 +6610,14 @@ function signedDb(snr) {
     const db = Math.round(snr);
     return db > 0 ? `+${db}` : String(db);
 }
-// The Country cell of a call: the short name, the full ITU name in the tooltip.
+// The Country cell of a call; in the tooltip also where else its prefix is used.
 function countryCell(call) {
     const td = document.createElement("td");
-    const full = call === null ? null : countryOf(call);
-    if (full !== null) {
-        td.textContent = shortCountry(full);
-        td.title = full;
+    const country = call === null ? null : countryOf(call);
+    if (call !== null && country !== null) {
+        const others = otherPlaces(call);
+        td.textContent = country;
+        td.title = others.length === 0 ? country : `${country}; may also be ${others.join(", ")}`;
     }
     return td;
 }
@@ -8429,7 +8430,7 @@ class ClusterWindow {
                 if (index === 3) {
                     // Roughly where, from the call (owner's choice 2026-12-09).
                     const guess = approxPlace(spot.dx);
-                    if (guess !== null && guess.area !== td.title)
+                    if (guess !== null && guess.area !== td.textContent)
                         td.title = `${td.title ? `${td.title}; ` : ""}approx. ${guess.area}`;
                 }
                 if (index !== 3)

@@ -15,6 +15,26 @@ section 11:
 
 ## [Unreleased]
 
+### Safety
+
+- JS8 automations (heartbeat acknowledgements, AUTO) answer calls whose prefix
+  is in `cty.dat` instead of the ITU's table of call series (owner's decision
+  2026-12-14). Answered now: 3D2, S0, Z6, 1A, U0 to U9, L1, SS, H5, S4, V9. No
+  longer: series not in use, such as DE, DI and Y2 to Y9, most of 2A to 2Z, and
+  some special Canadian ones (CI3, XJ3…). By hand anything may still be sent,
+  and the server's check is unchanged.
+
+### Changed
+
+- "Country" next to calls comes from `cty.dat` (Amateur Radio Country Files by
+  Jim Reisert AD1C, MIT licence) and names islands and territories on their
+  own: KH6 Hawaii, EA8 Canary Islands, GM Scotland, UA9 Asiatic Russia. Whole
+  calls listed there go before the prefix; the tooltip says where else a
+  prefix is used (3D2: Fiji, Conway Reef or Rotuma); stations at sea or in the
+  air (/MM, /AM) are in no country and not on the map. The rough place of a
+  station without a locator and the continent of a spotter come from the same
+  file. The same test of a callsign reads CW and RTTY text.
+
 ## [0.13.0rc1] — 2026-12-14
 
 A release candidate with the EmComm view, for emergency nets (decisions.md

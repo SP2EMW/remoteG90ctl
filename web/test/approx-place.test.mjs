@@ -18,7 +18,7 @@ const near = (call, lat, lon, km = 600) => {
 test("a state's point for most calls", () => {
   assert.equal(near("SP2EMW", 52.2, 19.1), "Poland");
   assert.equal(near("F5XYZ", 46.6, 2.5), "France");
-  assert.equal(near("DL1ABC", 51.0, 10.0), "Germany");
+  assert.equal(near("DL1ABC", 51.0, 10.0), "Fed. Rep. of Germany");
   near("ZL2ABC", -41, 174, 1000);
   assert.equal(approxPlace("Q0QQQ"), null);
   assert.equal(approxPlace("<...>"), null);
@@ -43,11 +43,16 @@ test("the call district in the largest states", () => {
   assert.equal(near("7N4XYZ", 34.4, 132.5, 800), "7N4: Chugoku");
   assert.equal(near("KL4AB", 61.2, -149.9, 800), "Alaska");
   assert.equal(near("AL0X", 61.2, -149.9, 800), "Alaska");
-  assert.equal(near("KH4AA", 28.2, -177.4), "Midway");
+  assert.equal(near("KH4AA", 28.2, -177.4), "Midway Island");
   assert.equal(near("KH9XX", 19.3, 166.6), "Wake Island");
   assert.equal(near("VK6ABC", -31.95, 115.86, 1000), "VK6: Western Australia");
   assert.equal(near("PY2ABC", -23.55, -46.6), "PY2: São Paulo");
   assert.equal(near("BY1PK", 39.9, 116.4), "BY1: Beijing");
+  assert.equal(near("UA2FAA", 54.7, 20.5), "Kaliningrad");
+  assert.equal(near("EA8ABC", 28.1, -15.4), "Canary Islands");
+  assert.equal(near("KG4AB", 19.9, -75.2), "Guantanamo Bay");
+  assert.equal(near("KG4ABC", 33.5, -83.5), "KG4: the Southeast");
+  assert.equal(approxPlace("SP2EMW/MM"), null); // at sea
   // A portable call: the shortest part is the place.
   assert.equal(near("W6/SP2EMW", 36.8, -119.4), "W6: California");
   assert.equal(near("SP2EMW/P", 52.2, 19.1), "Poland");
