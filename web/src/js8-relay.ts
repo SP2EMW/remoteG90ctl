@@ -9,7 +9,7 @@
 // Our own code after JS8Call-improved's relay
 // (https://github.com/JS8Call-improved/JS8Call-improved, files
 // JS8_Mainwindow/processCommandActivity.cpp and JS8_UI/mainwindow.cpp
-// parseRelayPathCallsigns; GPL-3.0-or-later; (C) 2018 Jordan Sherer KN4CRD
+// parseRelayPathCallsigns; GPL-3.0; (C) 2018 Jordan Sherer KN4CRD
 // and the JS8Call-improved developers): only to this station itself, never
 // through a group or @ALLCALL; a message whose checksum does not match is
 // not passed on.

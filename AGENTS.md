@@ -143,7 +143,7 @@ A new dependency needs a reason in the pull request. For the guard, see rule 11.
   - Code may be copied from GPL-3.0, GPL-2.0-or-later, LGPL, MIT, BSD, Apache-2.0 and other GPL-3.0-compatible licences. Check the licence in the source repository itself.
   - AGPL-3.0: ideas only, unless the maintainer agrees.
   - No licence, GPL-2.0-only or incompatible licences: ideas only.
-  - **Transmit paths are always our own code:** the guard, the lease, PTT, the allowlist and anything that can cause a transmission are never copied from other projects, even with a compatible licence.
+  - **Transmit paths are always our own code:** the guard, the lease, PTT, the allowlist and anything that can cause a transmission are never copied from other projects, even with a compatible licence. Exception (D68): packing JS8 messages into frames on the page, reading a frame's addressee on the server and choosing a free tone for a heartbeat are based on JS8Call-improved (GPL-3.0), with its authors and source kept.
 - Repository layout:
   ```
   src/remoteg90ctl/guard/      # guard process

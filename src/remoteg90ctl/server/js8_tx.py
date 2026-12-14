@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later AND GPL-3.0-only
 """JS8 transmission (decisions.md D68; AGENTS.md section 10): the signal is made here.
 
 The page packs the operator's message into JS8 frames as JS8Call does (12
@@ -13,7 +13,8 @@ The encoder is our own code (AGENTS.md section 6: transmit paths are never
 copied). The protocol's tables must be JS8Call's for other stations to
 decode us; they are data, taken from JS8Call-improved
 (https://github.com/JS8Call-improved/JS8Call-improved, JS8_Mode/JS8.cpp and
-JS8.h, JS8_Include/commons.h, commit a455f08; GPL-3.0-or-later): the LDPC
+JS8.h, JS8_Include/commons.h, commit a455f08; GPL-3.0; (C) Jordan Sherer
+KN4CRD, Allan Bazinet W6BAZ and the JS8Call-improved developers): the LDPC
 (174,87) generator matrix, the CRC-12 (polynomial 0xC06, augmented, XOR 42),
 the Costas arrays and the submodes' timing. The page's decoder (js8.ts)
 checks the signal in the tests.
@@ -273,7 +274,8 @@ _NBASECALL = 37 * 36 * 10 * 27 * 27 * 27
 
 
 def _unpack_callsign(value: int, portable: bool) -> str | None:
-    """A 28-bit callsign of a directed frame (JS8Call's Varicode::unpackCallsign);
+    """A 28-bit callsign of a directed frame, closely after JS8Call-improved's
+    Varicode::unpackCallsign (GPL-3.0; (C) 2018 Jordan Sherer KN4CRD; D68);
     None for a group or the compound marker, which are not callsigns."""
     if value >= _NBASECALL:
         return None
@@ -299,7 +301,8 @@ def _unpack_callsign(value: int, portable: bool) -> str | None:
 
 
 def _unpack_alphanumeric50(value: int) -> str:
-    """A compound call of 50 bits (JS8Call's Varicode::unpackAlphaNumeric50)."""
+    """A compound call of 50 bits, closely after JS8Call-improved's
+    Varicode::unpackAlphaNumeric50 (GPL-3.0; (C) 2018 Jordan Sherer KN4CRD; D68)."""
     word = [""] * 11
     for i, base in ((10, 38), (9, 38), (8, 38), (7, 2), (6, 38), (5, 38), (4, 38), (3, 2)):
         digit = value % base

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-3.0-only
 //
 // JS8 reception (decisions.md D67): from a decoded frame to its text. A JS8
 // frame carries 12 characters of a 64-character alphabet (72 bits) and 3 bits
@@ -10,8 +10,8 @@
 // Our own TypeScript port of the unpacking in JS8Call-improved
 // (https://github.com/JS8Call-improved/JS8Call-improved, files
 // JS8_Main/Varicode.cpp, JS8_JSC/JSC.cpp and JS8_Mode/DecodedText.cpp;
-// GPL-3.0-or-later; (C) 2018 Jordan Sherer KN4CRD and the JS8Call-improved
-// developers). Reception only: none of the packing for transmission is here.
+// GPL-3.0, JSC.cpp GPL-3.0-or-later; (C) 2018 Jordan Sherer KN4CRD and the
+// JS8Call-improved developers). Reception only: none of the packing for transmission is here.
 
 import { isCallsign } from "./callsign.js";
 

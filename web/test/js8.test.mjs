@@ -1,9 +1,9 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-3.0-only
 //
 // The JS8 decoder (web/src/js8.ts, decisions.md D67). Signals are made here
 // with the encoding of JS8Call-improved's JS8.cpp (JS8::encode: the CRC, the
-// LDPC generator, the tone order; GPL-3.0-or-later), written again for the
-// tests only: the program itself never transmits JS8.
+// LDPC generator, the tone order; GPL-3.0; (C) 2025 Allan Bazinet W6BAZ and the
+// JS8Call-improved developers), written again for the tests only.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

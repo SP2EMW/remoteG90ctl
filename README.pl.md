@@ -383,4 +383,6 @@ uv sync && uv run pytest        # testy działają na wbudowanym symulatorze rad
 
 ## Licencja
 
-GPL-3.0-or-later — patrz [LICENSE](LICENSE).
+GPL-3.0-or-later — patrz [LICENSE](LICENSE). Program jako całość jest na
+licencji GPL w wersji 3, bo zawiera części dostępne tylko na niej; szczegóły
+w [third-party.md](docs/third-party.md).

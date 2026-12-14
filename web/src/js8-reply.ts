@@ -8,7 +8,7 @@
 // Our own code after JS8Call-improved's answers to queries
 // (https://github.com/JS8Call-improved/JS8Call-improved, files
 // JS8_Mainwindow/processCommandActivity.cpp and JS8_UI/mainwindow.h since();
-// GPL-3.0-or-later; (C) 2018 Jordan Sherer KN4CRD and the JS8Call-improved
+// GPL-3.0; (C) 2018 Jordan Sherer KN4CRD and the JS8Call-improved
 // developers): only to this station or one of its groups, never to @ALLCALL.
 
 export type Js8QueryKind = "SNR?" | "GRID?" | "INFO?" | "STATUS?" | "HEARING?" | "QUERY CALL" | "AGN?";

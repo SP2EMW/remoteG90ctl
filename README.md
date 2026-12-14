@@ -384,4 +384,6 @@ uv sync && uv run pytest        # tests run on a built-in radio simulator, never
 
 ## Licence
 
-GPL-3.0-or-later — see [LICENSE](LICENSE).
+GPL-3.0-or-later — see [LICENSE](LICENSE). The program as a whole is under
+version 3 of the GPL, because it contains parts available only under that
+version; details in [third-party.md](docs/third-party.md).
