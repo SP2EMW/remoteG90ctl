@@ -1,9 +1,9 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-3.0-only
 //
 // JS8 frames to text (web/src/js8-message.ts, decisions.md D67). The frames
 // are made here with the packing of JS8Call-improved's Varicode.cpp and
-// JSC.cpp (GPL-3.0-or-later), written again for the tests only: the program
-// itself never packs JS8 (reception only).
+// JSC.cpp (GPL-3.0, JSC.cpp or later; (C) 2018 Jordan Sherer KN4CRD and the
+// JS8Call-improved developers), written again for the tests only.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

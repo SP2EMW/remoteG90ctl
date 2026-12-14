@@ -7,7 +7,7 @@
 //
 // Our own code after JS8Call-improved's message storage
 // (https://github.com/JS8Call-improved/JS8Call-improved, file
-// JS8_Mainwindow/processCommandActivity.cpp; GPL-3.0-or-later; (C) 2018
+// JS8_Mainwindow/processCommandActivity.cpp; GPL-3.0; (C) 2018
 // Jordan Sherer KN4CRD and the JS8Call-improved developers): only to this
 // station itself or a group chosen in the mailbox (owner's decisions
 // 2026-12-11), never to @ALLCALL; a message whose checksum does not match

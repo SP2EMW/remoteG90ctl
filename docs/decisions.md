@@ -631,8 +631,15 @@ and sends it to the radio within the page's lease, as FT8 (D53). The encoder
 is our own code (AGENTS.md section 6); the protocol's tables — the LDPC
 generator matrix, the CRC polynomial, the Costas arrays, the JSC word list —
 must be JS8Call's for other stations to decode us: they are data of the
-protocol, taken from JS8Call-improved (GPL-3.0-or-later) and listed in
+protocol, taken from JS8Call-improved (GPL-3.0) and listed in
 `third-party.md`.
+
+**Exception to AGENTS.md section 6** (owner's decision 2026-12-14): packing a
+message into frames on the page and reading a frame's addressee on the server
+are based on JS8Call-improved, with its authors and source kept in the files
+and in `third-party.md`. The format leaves little choice, and the code is under
+the GPL as ours is. The guard, the lease, PTT, the allowlist and the signal
+stay our own code.
 
 **In the window** (owner's decisions 2026-12-10): the sender of a message
 is shown green, the station addressed blue, groups violet and the

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-3.0-only
 //
 // JS8 transmission (decisions.md D68): the operator's message as JS8 frames,
 // packed as JS8Call packs them, so that its users read us: a heartbeat or a
@@ -9,10 +9,14 @@
 // 12 characters and 3 flag bits; the server encodes and sends one a period
 // (js8_tx.py), within the page's lease.
 //
-// Our own code (AGENTS.md section 6: transmit paths are never copied),
-// written to JS8's format (the same layout js8-message.ts reads back); the
-// tables of the protocol (the alphabets, the commands, the groups, the
-// Huffman code, the word list) are JS8Call's data. Pure functions.
+// Based on JS8Call-improved (https://github.com/JS8Call-improved/JS8Call-improved,
+// JS8_Main/Varicode.cpp, GPL-3.0, and JS8_JSC/JSC.cpp, GPL-3.0-or-later; commit
+// a455f08; (C) 2018 Jordan Sherer KN4CRD and the JS8Call-improved developers):
+// the tables of the protocol, and pack72, packAlphaNumeric50, packCallsign and
+// JscEncoder, which follow the original closely. The rest is our own code,
+// written to the same format (js8-message.ts reads it back). An exception to
+// AGENTS.md section 6, decided by the maintainer (decisions.md D68). Pure
+// functions.
 
 import { FLAG_DATA, FLAG_FIRST, FLAG_LAST } from "./js8-message.js";
 

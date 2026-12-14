@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-3.0-only
 //
 // JS8 reception (decisions.md D67): the decoder. One period of receive audio
 // at 12 kHz in, the frames found in it out (12 characters and 3 flag bits
@@ -9,7 +9,7 @@
 // (174,87) with a 12-bit CRC) at the timing of each submode. Our own
 // TypeScript decoder, after the decoder of JS8Call-improved
 // (https://github.com/JS8Call-improved/JS8Call-improved, JS8_Mode/JS8.cpp,
-// JS8_Include/commons.h, commit a455f08; GPL-3.0-or-later; (C) Jordan Sherer
+// JS8_Include/commons.h, commit a455f08; GPL-3.0; (C) Jordan Sherer
 // KN4CRD, Allan Bazinet W6BAZ and the JS8Call-improved developers): the same
 // submodes, Costas arrays, LDPC parity-check table, CRC and bit order; the
 // search and the demodulation are the plain ones of its first, Fortran
@@ -97,7 +97,8 @@ export function addFrame(lines, frame, startMs, kept = 200) {
         line.open = false;
     return line;
 }
-// A free place for a heartbeat, as JS8Call-improved finds it (owner's
+// A free place for a heartbeat, closely after JS8Call-improved's
+// findFreeFreqOffset (JS8_UI/mainwindow.cpp, GPL-3.0; owner's
 // decision 2026-12-10): a tone in fmin..fmax (steps of `step` first, then any)
 // with nothing heard within `step` Hz in the last 30 s; fmin when none is.
 export function findFreeTone(activity, nowMs, random, fmin = 500, fmax = 1000, step = 50) {
