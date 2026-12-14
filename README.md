@@ -125,8 +125,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
 - **DX cluster:** spots in a window and over the waterfall, filtered by band
   and mode, with the country next to each call; a click tunes the radio and
   opens the matching window (FT8/FT4, RTTY, CW, SSTV). The administrator sets
-  the cluster on the page. A separate process holds the only internet
-  connection; it reads spots and, at most once an hour, asks for the solar
+  the cluster on the page. A separate process holds the station's only
+  internet connection; it reads spots and, at most once an hour, asks for the solar
   figures — it never posts anything.
 - **Propagation window:** SFI, A and K from the cluster's WWV and WCY reports,
   a grey-line map with the UTC time, and a table of the bands: spots by
@@ -143,6 +143,10 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   a line runs to each beacon heard, and for one band (a switch above the
   map: one band or all) a field around the FT8 scan's stations is colored by
   the SNR heard.
+  **Heard by** shows on the same map which stations reported your FT8 and FT4
+  signals in the last 12 minutes, and how strong. For it your browser connects
+  to PSK Reporter's live feed (mqtt.pskreporter.info), only after you agree and
+  only while the button is on; the service sees your IP address and callsign.
 - **A station log** per account, with ADIF import and export. To LoTW you
   upload the export with ARRL's TQSL on your own computer ("export ADIF" in
   the Log window, then "Sign and upload" in TQSL, or

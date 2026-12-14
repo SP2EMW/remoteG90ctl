@@ -327,10 +327,16 @@
       <button id="beacon-start" type="button" title="NCDXF/IARU beacon scan: on each beacon band chosen (14.100, 18.110, 21.150, 24.930, 28.200 MHz) the radio listens 1 kHz below the beacon in U-D, with PRE and ATT off and RF gain 50 %, for one full 3-minute cycle (all 18 beacons); the beacons heard go on the map (by band). Nothing is transmitted. Afterwards the radio goes back to the frequency, mode and PRE/ATT from before">Scan beacons</button>
       <span id="beacon-state" role="status"></span>
     </div>
+    <div id="heard-controls">
+      <button id="heard-start" type="button" aria-pressed="false" title="The stations that reported your FT8 and FT4 signals to PSK Reporter in the last 12 minutes, on the map in place of the scans and the spots. This browser connects to mqtt.pskreporter.info for it, only while this is on; nothing is transmitted">Heard by</button>
+      <span id="heard-state" role="status"></span>
+    </div>
     <table id="prop-bands" title="Band conditions: measured (DX cluster, FT8 scan, NCDXF beacons) and a grey estimate"></table>
     <div id="map-bands" hidden title="The band shown on the map: its stations and its beacons, and the field of the SNR the FT8 band scan heard; all: the stations and beacons of every band scanned, without the field"></div>
     <div id="propagation-view"><canvas id="propagation-map" title="Day, night and the grey line (the Sun 0-6 degrees below the horizon); yellow: the Sun overhead; red: this station's locator. Squares: stations heard by the FT8 band scan; empty squares: stations that sent no locator, placed roughly by their callsign (the middle of their country, or of their call district in the largest countries). Small crosses: DX cluster spots of the last 30 minutes, placed roughly by the spotted callsign. Circles in a row: the NCDXF beacons, one circle for each band scanned, in the band's colour: filled when heard and the callsign read, a ring when heard without the callsign, a grey dot when not heard; the larger, the weaker the dash still heard (100, 10, 1, 0.1 W). Lines: to each beacon heard, in the band's colour; the weaker the dash still heard, the thicker; dashed when the callsign was not read. With one band chosen above the map, a field around the FT8 scan's stations coloured by the SNR heard in 5 dB bands (blue -20 dB to red +10 dB), like a hypsometric map: opaque where many stations were heard, a faint glow around a lone one, empty where nobody was heard"></canvas><div id="map-zoom"><button id="map-zoom-in" type="button" title="Zoom in (or the mouse wheel, two fingers)" aria-label="Zoom in">+</button><button id="map-zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button><button id="map-zoom-reset" type="button" title="The whole map (or a double click)" aria-label="The whole map">⤢</button></div></div>
     <div id="propagation-map-tip" hidden role="tooltip"></div>
+    <div id="heard-credit" hidden></div>
+    <div id="heard-list-wrap" hidden><table id="heard-table"><thead><tr><th>call</th><th>Country</th><th>locator</th><th>km</th><th>band</th><th>mode</th><th title="How strong it heard you, dB in 2500 Hz">dB</th><th>UTC</th></tr></thead><tbody id="heard-list"></tbody></table></div>
     <div id="beacon-list-title" hidden title="The last beacon scan: for each band scanned, the level above the noise (dB, in 47 Hz) of each dash heard, in the order 100 W, 10 W, 1 W, 0.1 W; a question mark: the callsign was not read; a dash: not heard (no propagation, or the beacon is off the air)">Beacons, last scan: dB of the dashes heard (100, 10, 1, 0.1 W)</div>
     <div id="beacon-list-wrap"><table id="beacon-table"><thead id="beacon-list-head"></thead><tbody id="beacon-list"></tbody></table></div>
     <div id="scan-list-title" hidden title="Stations the FT8 band scan heard that sent no locator and whose callsign gives no country (special calls, stations at sea)">Stations not on the map</div>
@@ -344,6 +350,15 @@
     <div class="dialog-buttons">
       <button type="button" id="scan-cancel">Cancel</button>
       <button type="button" id="scan-go">Start</button>
+    </div>
+  </dialog>
+  <dialog id="heard-dialog" aria-label="Heard by">
+    <h2>Heard by</h2>
+    <p>This shows which stations reported your FT8 and FT4 signals to PSK Reporter. For it this browser connects to a service on the internet that is not a part of this program: <strong>mqtt.pskreporter.info</strong>, run by volunteers.</p>
+    <p>The service sees your IP address and your callsign (<span id="heard-call"></span>): it is asked for, and given as a contact, as its operators want. It is connected only while “Heard by” is on and this window is open. Nothing is kept, and nothing is transmitted.</p>
+    <div class="dialog-buttons">
+      <button type="button" id="heard-cancel">Cancel</button>
+      <button type="button" id="heard-go">Connect</button>
     </div>
   </dialog>
   <dialog id="beacon-dialog" aria-label="NCDXF beacon scan">

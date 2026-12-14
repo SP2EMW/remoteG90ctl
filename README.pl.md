@@ -128,7 +128,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **DX cluster:** spoty w oknie i nad wodospadem, z filtrem pasma i emisji,
   z krajem przy każdym znaku; kliknięcie stroi radio i otwiera odpowiednie
   okno (FT8/FT4, RTTY, CW, SSTV). Klaster ustawia administrator na stronie.
-  Jedyne połączenie z internetem trzyma osobny proces; czyta spoty i najwyżej
+  Jedyne połączenie stacji z internetem trzyma osobny proces; czyta spoty i najwyżej
   raz na godzinę pyta o dane słoneczne — niczego nie wysyła do sieci klastra.
 - **Okno Propagation:** SFI, A i K z raportów WWV i WCY klastra, mapa szarej
   linii z czasem UTC i tabela pasm: spoty od spotterów z Twojego kontynentu,
@@ -145,6 +145,10 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   każdego usłyszanego beacona biegnie linia, a dla jednego pasma (przełącznik
   nad mapą: jedno pasmo albo wszystkie) pole wokół stacji z przeglądu FT8 ma
   kolor według usłyszanego SNR.
+  **Heard by** pokazuje na tej samej mapie, które stacje zgłosiły Twój sygnał FT8
+  i FT4 w ostatnich 12 minutach i jak silny. Twoja przeglądarka łączy się w tym
+  celu ze strumieniem PSK Reportera (mqtt.pskreporter.info), tylko za Twoją zgodą
+  i tylko przy włączonym przycisku; usługa widzi Twój adres IP i znak.
 - **Dziennik łączności** dla każdego konta, z importem i eksportem ADIF. Do
   LoTW wysyłasz eksport programem TQSL z ARRL na swoim komputerze („export
   ADIF” w oknie Log, potem „Sign and upload” w TQSL albo
