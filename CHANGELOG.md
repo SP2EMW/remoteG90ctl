@@ -15,6 +15,14 @@ section 11:
 
 ## [Unreleased]
 
+## [0.13.0rc3] — 2026-12-15
+
+A release candidate after 0.13.0rc2: the duty cycle allows 420 s of
+transmission in 10 minutes instead of 300 s, a transmission is no longer cut at
+its start on a slow link before the first renewal arrives, and the Propagation
+window shows who heard your FT8 and FT4 signals ("Heard by"). The EmComm help
+has examples of our own, and vendored files name their sources and licences.
+
 ### Safety
 
 - **Duty cycle raised** (decisions.md D71, owner's decision): the guard now
@@ -38,8 +46,9 @@ section 11:
   with the country, distance, band and time. Your browser connects for it to
   mqtt.pskreporter.info, a service run by Tom Fanning M0LTE with the data of PSK
   Reporter by Philip Gladstone: only after you agree, only while the button is
-  on (closing the window does not switch it off), and only for your own callsign. The server does not take part, nothing is
-  kept and nothing is transmitted.
+  on (closing the window does not switch it off), and only for your own
+  callsign. The server does not take part, nothing is kept and nothing is
+  transmitted.
 
 ### Changed
 
