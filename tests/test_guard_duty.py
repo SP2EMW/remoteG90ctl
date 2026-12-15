@@ -57,6 +57,23 @@ def test_limit_ends_the_transmission(h: Harness) -> None:
     assert h.core.lockout is None
 
 
+def test_the_largest_allowed_limit_ends_at_420_s(tmp_path: Path) -> None:
+    # D71: with the largest limit, transmissions of 170 s (under the 180 s hard
+    # limit) add up until 420 s; the third one is ended by the duty cycle.
+    h = Harness(make_config(tmp_path, duty_window_s=600.0, duty_max_tx_s=420.0))
+    h.core.start()
+    for _ in range(2):
+        lease = transmit(h, 170)
+        assert h.send("tx_release", lease=lease)["ok"]
+    transmit(h, 170)
+    assert not h.core.tx_active
+    assert not h.ptt_active
+    end = h.tx_events("tx_end")[-1]
+    assert end["reason"] == "duty_limit"
+    assert end["duration_s"] == pytest.approx(80.0)
+    assert h.tx_request()["error"] == "tx_blocked"
+
+
 def test_full_window_refuses_new_transmissions_until_it_has_room(h: Harness) -> None:
     transmit(h, 11)  # ended by the limit at 10 s; now is 11 s after the start
     response = h.tx_request()

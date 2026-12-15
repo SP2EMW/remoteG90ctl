@@ -107,9 +107,9 @@ hard_limit_s = 180             # one transmission never lasts longer; then locke
 # Duty cycle (decisions.md D31): at most duty_max_tx_s of transmission within any
 # duty_window_s. Reaching it ends the transmission; the next one is allowed once
 # the window has room again (no tx_unlock). Stricter only: the window may be
-# longer than 600 s, the transmission time shorter than 300 s. Both required.
+# longer than 600 s, the transmission time shorter than 420 s (D71). Both required.
 duty_window_s = 600
-duty_max_tx_s = 300
+duty_max_tx_s = 420
 
 # The guard: the only process that opens the radio's port.
 [guard]

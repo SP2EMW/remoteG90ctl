@@ -252,7 +252,7 @@ whole design:
   seconds without a renewal — closed tab, lost signal, crashed program — and
   the radio goes back to receive.
 - One transmission lasts **at most 180 s**, and then needs an explicit unlock.
-  At most **300 s of transmitting in any 10 minutes**. These limits survive
+  At most **420 s of transmitting in any 10 minutes**. These limits survive
   restarts.
 - If the guard hangs, systemd kills it and the kernel drops the PTT line.
 - No audio reaches the radio outside a lease, the browser may transmit only

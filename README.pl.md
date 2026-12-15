@@ -254,7 +254,7 @@ projekt:
   sekundy bez odnowienia — zamknięta karta, brak zasięgu, awaria programu — i
   radio wraca do odbioru.
 - Jedno nadawanie trwa **najwyżej 180 s**, a potem wymaga jawnego
-  odblokowania. Najwyżej **300 s nadawania w dowolnych 10 minutach**. Limity
+  odblokowania. Najwyżej **420 s nadawania w dowolnych 10 minutach**. Limity
   przetrwają restart.
 - Jeśli strażnik się zawiesi, systemd go zabija, a jądro opuszcza linię PTT.
 - Poza dzierżawą żaden dźwięk nie trafia do radia, przeglądarka może nadawać

@@ -4588,7 +4588,7 @@ const JS8_FIXED_GROUPS = ["@R1EMCOR"];
 const JS8_WATCHDOG_MS = 6 * 60 * 1000; // AGENTS.md section 10 (D68): everything stops
 const JS8_LEASE_AHEAD_MS = 300; // the lease is asked for this long before the period
 const JS8_SENT_GRACE_MS = 2500; // the server's confirmation may come this late
-const JS8_DUTY_S = 300; // D31: in any 600 s
+const JS8_DUTY_S = 420; // D31, D71: in any 600 s; the guard's own limit replaces it
 const JS8_NO_AUDIO_MS = 3000;
 const JS8_HB_INTERVAL_MS = 30 * 60 * 1000; // D68: an automatic heartbeat at most this often
 const JS8_ACK_AGAIN_MS = 30 * 60 * 1000; // one acknowledgement a station in this time
@@ -5532,6 +5532,7 @@ class Js8Window {
   // clears the checkbox, and a page load starts with it clear.
   private readonly hbBox = el<HTMLInputElement>("js8-hb-auto");
   private keys: Js8Keys | null = null;
+  private dutyS = JS8_DUTY_S; // the guard's duty_max_tx_s, once the status has come
   // Automatic replies (D68, AGENTS.md section 10): only with [js8] auto_reply,
   // the AUTO checkbox ticked and reception on; Stop clears it, and a page
   // load starts with it clear.
@@ -5551,6 +5552,8 @@ class Js8Window {
   private async loadKeys(): Promise<void> {
     const status = await this.connection.request("status");
     this.setKeys(status.js8);
+    const most = (status.guard as { limits?: { duty_max_tx_s?: unknown } } | null | undefined)?.limits?.duty_max_tx_s;
+    if (typeof most === "number" && most > 0) this.dutyS = most;
   }
 
   private setKeys(value: unknown): void {
@@ -5870,7 +5873,7 @@ class Js8Window {
       // What the other stations will read, frame by frame joined.
       this.previewBox.textContent = `→ ${frames.map((f) => unpackFrame(f.frame, f.flags, reader).text).join("").trim()}`;
       const onAir = frames.length * 79 * (mode.nsps / RATE);
-      this.txState.textContent = `${frames.length} frame${frames.length === 1 ? "" : "s"}, ${Math.round(onAir)} s on the air in ${Math.ceil((frames.length * mode.seconds) / 60)} min (${Math.round((100 * onAir) / JS8_DUTY_S)} % of the ${JS8_DUTY_S} s allowed in 10 min)`;
+      this.txState.textContent = `${frames.length} frame${frames.length === 1 ? "" : "s"}, ${Math.round(onAir)} s on the air in ${Math.ceil((frames.length * mode.seconds) / 60)} min (${Math.round((100 * onAir) / this.dutyS)} % of the ${this.dutyS} s allowed in 10 min)`;
     });
   }
 

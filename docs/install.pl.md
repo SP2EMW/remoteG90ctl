@@ -630,7 +630,8 @@ sudo apt install libportaudio2
   prędkość i kabel. Po poprawce: restart strażnika (`remoteg90ctl port-open`
   przy otwartym porcie nie sprawdza tożsamości ponownie).
 - **`duty cycle` w `TX blocked by`** — w ostatnich 600 s nadawanie trwało już
-  300 s (`docs/decisions.md` D31). Nadawanie wróci samo, gdy okno się zwolni;
+  tyle, ile pozwala `safety.duty_max_tx_s` (najwyżej 420 s; `docs/decisions.md`
+  D31, D71). Nadawanie wróci samo, gdy okno się zwolni;
   `remoteg90ctl status` pokazuje, za ile sekund. Bez `tx-unlock`. Jeśli powodem
   jest nieczytelna albo niezapisana historia (`tx_history.json`), sprawdź
   katalog stanu `/var/lib/remoteg90ctl` (miejsce na dysku, uprawnienia).
