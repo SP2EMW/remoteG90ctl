@@ -56,10 +56,10 @@ export const HELP = {
         },
     },
     "emcomm-place": {
-        text: "The town or village of the person the message is from, for example Bydgoszcz. Not necessarily where your radio is.",
+        text: "The town or village of the person the message is from, for example Łódź. Not necessarily where your radio is.",
         received: "The town or village the message comes from, as the other station said it.",
         polish: {
-            text: "Miejscowość osoby, od której jest depesza, na przykład Bydgoszcz. Niekoniecznie miejsce, w którym stoi radio.",
+            text: "Miejscowość osoby, od której jest depesza, na przykład Łódź. Niekoniecznie miejsce, w którym stoi radio.",
             received: "Miejscowość, z której pochodzi depesza, tak jak podała druga stacja.",
         },
     },
@@ -82,20 +82,20 @@ export const HELP = {
     },
     "emcomm-address": {
         text: "Who the message is for, so that the last station can find them without asking you: name or office, town, and a phone number if there is one. " +
-            "Example: City Hospital, Bydgoszcz. Remember that everyone can hear it.",
+            "Example: Municipal Office, Łódź. Remember that everyone can hear it.",
         received: "Who the message is for, exactly as received.",
         polish: {
-            text: "Dla kogo jest depesza, tak żeby ostatnia stacja znalazła tę osobę bez pytania Ciebie: nazwisko lub urząd, miejscowość i telefon, jeśli jest. Przykład: Szpital Miejski, Bydgoszcz. Pamiętaj, że każdy może to usłyszeć.",
+            text: "Dla kogo jest depesza, tak żeby ostatnia stacja znalazła tę osobę bez pytania Ciebie: nazwisko lub urząd, miejscowość i telefon, jeśli jest. Przykład: Urząd Miasta, Łódź. Pamiętaj, że każdy może to usłyszeć.",
             received: "Dla kogo jest depesza, dokładnie tak, jak ją odebrałeś.",
         },
     },
     "emcomm-text": {
         text: "What has to be said, short, as in a telegram: what happened, where, what is needed, how much, by when. " +
             "Write “stop” between sentences instead of a full stop (in Polish messages X is also used). " +
-            "Example: two more ambulances needed at harbour street stop road from the north closed. Best up to 25 words; split a longer one.",
+            "Example: station ready stop battery power for twelve hours stop road to the north closed. Best up to 25 words; split a longer one.",
         received: "The text word for word, also “stop” or X, and also what looks like a mistake. Ask for a repeat of what you missed; do not guess.",
         polish: {
-            text: "Co trzeba przekazać, krótko, jak w telegramie: co się stało, gdzie, czego potrzeba, ile i na kiedy. Między zdaniami pisz „stop” zamiast kropki (używa się też X). Przykład: potrzebne jeszcze dwa ambulanse na ulicę Pilicką stop droga od północy zamknięta. Najlepiej do 25 słów; dłuższą podziel.",
+            text: "Co trzeba przekazać, krótko, jak w telegramie: co się stało, gdzie, czego potrzeba, ile i na kiedy. Między zdaniami pisz „stop” zamiast kropki (używa się też X). Przykład: stacja gotowa stop zasilanie akumulatorowe na dwanaście godzin stop droga na północ zamknięta. Najlepiej do 25 słów; dłuższą podziel.",
             received: "Tekst słowo w słowo, razem ze „stop” albo X, także to, co wygląda na pomyłkę. O to, czego nie usłyszałeś, poproś jeszcze raz; nie zgaduj.",
         },
     },

@@ -63,6 +63,16 @@ for (let m = entry.exec(body); m !== null; m = entry.exec(body)) {
   if (words.length === 262144) break;
 }
 if (words.length !== 262144) throw new Error(`${words.length} entries, 262144 expected`);
+const LICENSE_NOTE =
+  "SPDX-License-Identifier: GPL-3.0-or-later\n" +
+  "\n" +
+  "js8-words.json: the word list of JS8's JSC compression, 262144 entries, extracted by\n" +
+  "web/scripts/js8-words.mjs from JS8_JSC/JSC_map.cpp of JS8Call-improved\n" +
+  "(https://github.com/JS8Call-improved/JS8Call-improved, commit a455f08).\n" +
+  "Copyright (C) Jordan Sherer KN4CRD and the JS8Call-improved developers.\n" +
+  "Licence: GPL-3.0-or-later. See docs/third-party.md.\n";
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "remoteg90ctl", "server", "static", "js8-words.json");
 writeFileSync(out, `${JSON.stringify(words)}\n`);
+// JSON has no comments: the source and the licence go next to it (AGENTS.md section 6).
+writeFileSync(`${out}.license`, LICENSE_NOTE);
 console.log(`${out}: ${words.length} words`);

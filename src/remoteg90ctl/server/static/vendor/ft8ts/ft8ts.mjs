@@ -1,3 +1,8 @@
+// ft8ts 0.0.18 (npm package @e04/ft8ts, https://github.com/e04/ft8ts), by e04:
+// a port of the FT8/FT4 decoder and encoder of WSJT-X (K1JT, K9AN and others).
+// Licence: GPL-3.0 (LICENSE next to this file). Copied unchanged by
+// web/scripts/vendor.mjs of remoteG90ctl, except for this header and the removed
+// source-map reference; see docs/third-party.md.
 /** Shared constants used by FT8, FT4, pack77, etc. */
 const SAMPLE_RATE = 12_000;
 /** LDPC(174,91) code (shared by FT8 and FT4). */

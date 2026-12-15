@@ -8,8 +8,8 @@ import { carriesRtty, sendable } from "../../src/remoteg90ctl/server/static/rtty
 
 const C = {
   form: "full", template: "polish", exercise: false, number: 4, precedence: "R", origin: "SP1ABC", check: 7,
-  place: "Bydgoszcz", time: "1820", date: "2026-12-13", address: "Szpital Miejski w Bydgoszczy",
-  text: "Potrzebne jeszcze dwa ambulanse na ulicę Pilicką", signature: "Karol Iksiński OSP",
+  place: "Łódź", time: "1916", date: "2026-12-14", address: "Urząd Miasta w Łodzi",
+  text: "Stacja gotowa zasilanie akumulatorowe na dwanaście godzin", signature: "Ewa Malinowska OSP",
 };
 
 test("letters a mode has no code for are replaced, and it is said", () => {
@@ -26,13 +26,13 @@ test("the RTTY transmission, as approved by the owner", () => {
   const p = toPlain(rttyMessage(C, "SP1ABC", "DL1ABC"), carriesRtty);
   assert.equal(
     p.text,
-    "\nDL1ABC DE SP1ABC\nNR 4 R SP1ABC 7 BYDGOSZCZ 1820 2026-12-13\nBT\nSZPITAL MIEJSKI W BYDGOSZCZY\nBT\n" +
-      "POTRZEBNE JESZCZE DWA AMBULANSE NA ULICE PILICKA\nBT\nKAROL IKSINSKI OSP\nAR\nDL1ABC DE SP1ABC K\n",
+    "\nDL1ABC DE SP1ABC\nNR 4 R SP1ABC 7 LODZ 1916 2026-12-14\nBT\nURZAD MIASTA W LODZI\nBT\n" +
+      "STACJA GOTOWA ZASILANIE AKUMULATOROWE NA DWANASCIE GODZIN\nBT\nEWA MALINOWSKA OSP\nAR\nDL1ABC DE SP1ABC K\n",
   );
   assert.equal(sendable(p.text), p.text); // the RTTY window drops nothing of it
-  assert.equal(countWords("POTRZEBNE JESZCZE DWA AMBULANSE NA ULICE PILICKA"), C.check);
-  // Measured with the server's encoder: 36.2 s.
-  assert.ok(Math.abs(rttySeconds(p.text) - 36.2) < 0.1, String(rttySeconds(p.text)));
+  assert.equal(countWords("STACJA GOTOWA ZASILANIE AKUMULATOROWE NA DWANASCIE GODZIN"), C.check);
+  // Measured with the server's encoder: 35.5 s.
+  assert.ok(Math.abs(rttySeconds(p.text) - 35.5) < 0.1, String(rttySeconds(p.text)));
 });
 
 test("an exercise says so before and after the message", () => {
@@ -56,7 +56,7 @@ function overJs8(c, fast = false, to = "DL1ABC") {
 }
 
 test("the JS8 message: one line, an exercise marked once before and once after", () => {
-  const body = "NR 4 R SP1ABC 7 BYDGOSZCZ 1820 2026-12-13 = SZPITAL MIEJSKI W BYDGOSZCZY = POTRZEBNE JESZCZE DWA AMBULANSE NA ULICE PILICKA = KAROL IKSINSKI OSP +";
+  const body = "NR 4 R SP1ABC 7 LODZ 1916 2026-12-14 = URZAD MIASTA W LODZI = STACJA GOTOWA ZASILANIE AKUMULATOROWE NA DWANASCIE GODZIN = EWA MALINOWSKA OSP +";
   const plain = (c) => toPlain(js8Message(c), carriesJs8).text;
   assert.equal(plain(C), `MSG ${body}`);
   assert.equal(plain({ ...C, exercise: true }), `MSG CWICZENIA ${body} CWICZENIA`);
@@ -79,9 +79,9 @@ test("a JS8 message is read back into the same fields, its checksum checked", ()
     const free = readReceived(overJs8({ ...C, form: "free", address: "", signature: "", exercise: true, text: "All well" }, fast).text);
     assert.deepEqual([free.content.form, free.content.text, free.content.exercise, free.content.template], ["free", "ALL WELL", true, "polish"]);
   }
-  const spoilt = readReceived(overJs8(C).text.replace("AMBULANSE", "AMBULANCE"));
+  const spoilt = readReceived(overJs8(C).text.replace("AKUMULATOROWE", "AKUMULATOROWA"));
   assert.equal(spoilt.checksum, false);
-  assert.match(spoilt.content.text, /AMBULANCE/);
+  assert.match(spoilt.content.text, /AKUMULATOROWA/);
   assert.equal(readReceived("NR 4 R SP1ABC").checksum, null);
 });
 
@@ -134,11 +134,11 @@ test("BT and AR as words of the text: refused by RTTY, and AR read back whole fr
   for (const exercise of [false, true]) {
     const sent = toPlain(rttyMessage({ ...C, exercise, text: "wyslijcie zespol AR na miejsce" }, "SP1ABC", "DL1ABC"), carriesRtty).text;
     const { content } = readReceived(sent);
-    assert.deepEqual([content.text, content.signature, content.exercise], ["WYSLIJCIE ZESPOL AR NA MIEJSCE", "KAROL IKSINSKI OSP", exercise]);
+    assert.deepEqual([content.text, content.signature, content.exercise], ["WYSLIJCIE ZESPOL AR NA MIEJSCE", "EWA MALINOWSKA OSP", exercise]);
   }
   // Two messages in what was selected: the first, whole.
   const one = toPlain(rttyMessage(C, "SP1ABC", "DL1ABC"), carriesRtty).text;
-  assert.equal(readReceived(one + one).content.signature, "KAROL IKSINSKI OSP");
+  assert.equal(readReceived(one + one).content.signature, "EWA MALINOWSKA OSP");
 });
 
 test("the last message heard is found by its preamble, not by the number of a house", () => {
@@ -166,7 +166,7 @@ test("the time a JS8 message keys the transmitter", () => {
 test("preambles", () => {
   assert.equal(preamble({ ...C, precedence: "E", template: "international" }).split(" ")[2], "EMERGENCY");
   assert.equal(preamble({ ...C, precedence: "E" }).split(" ")[2], "E");
-  assert.equal(preamble({ ...C, form: "quick" }), "NR 4 SP1ABC 1820");
+  assert.equal(preamble({ ...C, form: "quick" }), "NR 4 SP1ABC 1916");
   assert.equal(preamble({ ...C, form: "free" }), "");
 });
 
@@ -187,10 +187,10 @@ test("what was sent is read back into the same fields", () => {
     for (const name of ["place", "address", "text", "signature"]) assert.equal(content[name], plain(c[name]), name);
   }
   const quick = readReceived(rttyMessage({ ...C, form: "quick" }, "SP1ABC", "DL1ABC")).content;
-  assert.deepEqual([quick.form, quick.number, quick.origin, quick.time, quick.check], ["quick", 4, "SP1ABC", "1820", null]);
+  assert.deepEqual([quick.form, quick.number, quick.origin, quick.time, quick.check], ["quick", 4, "SP1ABC", "1916", null]);
   // As JS8 will send it: one line, the procedure's own separators.
-  const line = readReceived("NR 32 P SP1ABC 4 POOL-TOWN 2215 2026-01-14 = RED CROSS = TWO AMBULANCES NEEDED STOP = OSP +").content;
-  assert.deepEqual([line.place, line.address, line.text, line.signature], ["POOL-TOWN", "RED CROSS", "TWO AMBULANCES NEEDED STOP", "OSP"]);
+  const line = readReceived("NR 12 P SP1ABC 4 LAKETOWN 0940 2026-01-14 = WATER BOARD = GENERATOR NEEDED URGENTLY STOP = OSP +").content;
+  assert.deepEqual([line.place, line.address, line.text, line.signature], ["LAKETOWN", "WATER BOARD", "GENERATOR NEEDED URGENTLY STOP", "OSP"]);
 });
 
 test("a text that is no message, or is spoilt, is kept whole", () => {

@@ -15,6 +15,16 @@ section 11:
 
 ## [Unreleased]
 
+### Changed
+
+- The examples in the EmComm help and the message guide (and the test data)
+  are new ones of our own: a station reporting readiness to a municipal office.
+- Licence notices: the vendored ft8ts and the JS8 word list now name their
+  source, author and licence in or next to the file; the comment in the receive
+  processing names no-sdr's licence correctly (GPL-3.0-or-later) and the FFT
+  possibly derived from it; the README says the project is not affiliated with
+  Xiegu.
+
 ### Added
 
 - Propagation window: **"Heard by"** (decisions.md D70): the stations that

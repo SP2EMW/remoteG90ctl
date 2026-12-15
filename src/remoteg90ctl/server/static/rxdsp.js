@@ -6,8 +6,11 @@
 // removes what is predictable and steady: carriers, heterodynes) — and a
 // spectral noise reduction (Wiener-like gain from a tracked noise floor).
 // Our own code; the ideas are the classic ones, as in WDSP (Thetis, piHPSDR)
-// and no-sdr (MIT), see docs/third-party.md. Pure functions of the samples, no
-// Web Audio, so they run in the AudioWorklet and in the tests alike.
+// and no-sdr (https://github.com/gbozo/no-sdr, by gbozo, GPL-3.0-or-later),
+// see docs/third-party.md. The in-place radix-2 FFT (`fft`) is nearly the same
+// as no-sdr's `fftInPlace` (client/src/engine/noise-reduction.ts) and is
+// treated as possibly derived from it. Pure functions of the samples, no Web
+// Audio, so they run in the AudioWorklet and in the tests alike.
 // Normalised LMS adaptive line enhancer. Each sample is predicted from the
 // samples `delay` steps earlier; `predicted` holds the prediction (the noise
 // reduction output) and `error` what was not predicted (the notch output).
