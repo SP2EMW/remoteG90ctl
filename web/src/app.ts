@@ -6206,6 +6206,8 @@ class DigitalReceiver {
   private readonly clockWarning = el<HTMLElement>("ft8-clock");
   private readonly cycleNow = el<HTMLElement>("ft8-cycle-now");
   private readonly rows = el<HTMLElement>("ft8-rows");
+  /** Decoding started (true) or stopped (false): "Heard by" follows it (D70). */
+  onListening: (on: boolean) => void = () => {};
   private stored: Ft8Stored = { mode: "FT8", band: "20m", depth: 3, tone: 1500, level: -10, parity: 0, onlyCq: false, cqTo: "" };
   // Transmission (stage 7).
   private readonly toneInput = el<HTMLInputElement>("ft8-tone");
@@ -6391,6 +6393,7 @@ class DigitalReceiver {
     this.run.textContent = "Stop";
     this.run.classList.add("active");
     el<HTMLButtonElement>("ft8-open").classList.add("listening"); // as Start, seen with the window closed (owner's request 2026-12-12)
+    this.onListening(true);
   }
 
   private stop(): void {
@@ -6429,6 +6432,7 @@ class DigitalReceiver {
     this.run.textContent = "Start";
     this.run.classList.remove("active");
     el<HTMLButtonElement>("ft8-open").classList.remove("listening"); // as Start, seen with the window closed (owner's request 2026-12-12)
+    this.onListening(false);
     this.state.textContent = "";
     this.clockWarning.hidden = true;
   }
@@ -7005,7 +7009,8 @@ async function main(): Promise<void> {
     else window.setTimeout(() => radio.revertControls(), 0); // the controls as the radio is
   };
   cluster.scanRunning = () => scan.running || beacons.running;
-  new PropagationWindow(cluster, account.locator, scan, beacons, account.callsign.toUpperCase());
+  const propagation = new PropagationWindow(cluster, account.locator, scan, beacons, account.callsign.toUpperCase());
+  digital.onListening = (on) => propagation.followFt8(on);
   // The EmComm view (D69) keeps and shows messages; it gets no way to transmit,
   // and changes the radio only by the operator's click on "Set radio".
   const emcomm = new EmcommView({
@@ -9595,6 +9600,9 @@ class PropagationWindow {
   // "Heard by" (D70): while it is on, the map and the lists show only the
   // stations that reported this one to PSK Reporter.
   private readonly heardBy: HeardBy;
+  private heardByWithFt8 = false; // switched on by FT8/FT4 Start, so its Stop switches it off
+  private heardDialogFromFt8 = false; // the consent dialog was opened by FT8/FT4 Start
+  private heardAsked = false; // FT8/FT4 Start asked for the consent in this page load
   private heard: HeardReport[] = []; // as last shown
   private heardDrawnAt = 0;
 
@@ -9813,11 +9821,37 @@ class PropagationWindow {
 
   // ---- Heard by (D70; owner's decision 2026-12-14)
 
+  /**
+   * FT8/FT4 decoding started or stopped: "Heard by" goes on and off with it
+   * (owner's decision 2026-12-15, D70). Only with the account's consent: the
+   * first Start asks for it, once a page load. A "Heard by" switched on by
+   * hand stays on after Stop.
+   */
+  followFt8(on: boolean): void {
+    if (!on) {
+      if (this.heardByWithFt8) this.setHeardBy(false);
+      this.heardByWithFt8 = false;
+      this.heardDialogFromFt8 = false;
+      return;
+    }
+    if (this.heardBy.on) return;
+    if (loadSetting(HEARD_BY_KEY) === "1") {
+      this.setHeardBy(true);
+      this.heardByWithFt8 = true;
+    } else if (!this.heardAsked) {
+      this.heardAsked = true;
+      this.heardDialogFromFt8 = true;
+      el<HTMLDialogElement>("heard-dialog").showModal();
+    }
+  }
+
   private installHeardBy(mycall: string): void {
     const dialog = el<HTMLDialogElement>("heard-dialog");
     el<HTMLElement>("heard-call").textContent = mycall;
     el<HTMLElement>("heard-credit").textContent = CREDIT;
     el<HTMLButtonElement>("heard-start").addEventListener("click", () => {
+      this.heardByWithFt8 = false; // by hand: Stop of FT8/FT4 leaves it as it is
+      this.heardDialogFromFt8 = false;
       if (this.heardBy.on) this.setHeardBy(false);
       else if (loadSetting(HEARD_BY_KEY) === "1") this.setHeardBy(true);
       else dialog.showModal(); // asked once for the account
@@ -9827,6 +9861,8 @@ class PropagationWindow {
       dialog.close();
       saveSetting(HEARD_BY_KEY, "1");
       this.setHeardBy(true);
+      this.heardByWithFt8 = this.heardDialogFromFt8;
+      this.heardDialogFromFt8 = false;
     });
     // Reports come in bursts: drawn at most every two seconds.
     let waiting: number | undefined;

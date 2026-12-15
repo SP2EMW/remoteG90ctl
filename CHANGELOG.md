@@ -20,6 +20,13 @@ section 11:
 - Resources window: the **open pages** (administrator only): which account,
   which browser, how long connected and how much was sent and received.
 
+### Changed
+
+- **"Heard by" goes with FT8/FT4 reception** (decisions.md D70): Start of
+  FT8/FT4 decoding switches it on and Stop switches it off. The first time it
+  still asks for your consent to connect to PSK Reporter's feed; a "Heard by"
+  switched on with its button stays on after Stop.
+
 ## [0.13.0rc3] — 2026-12-15
 
 A release candidate after 0.13.0rc2: the duty cycle allows 420 s of

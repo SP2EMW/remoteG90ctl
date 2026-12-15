@@ -147,7 +147,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   signals in the last 12 minutes, and how strong. For it your browser connects
   to PSK Reporter's live feed (mqtt.pskreporter.info), only after you agree and
   only while the button is on (also with the window closed); the service sees
-  your IP address and callsign.
+  your IP address and callsign. It goes on with Start of FT8/FT4 decoding and
+  off with its Stop.
 - **A station log** per account, with ADIF import and export. To LoTW you
   upload the export with ARRL's TQSL on your own computer ("export ADIF" in
   the Log window, then "Sign and upload" in TQSL, or
