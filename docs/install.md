@@ -662,8 +662,9 @@ sudo apt install libportaudio2
   address, the speed and the cable. After a fix: restart the guard
   (`remoteg90ctl port-open` with the port already open does not check the
   identity again).
-- **`duty cycle` in `TX blocked by`** — in the last 600 s there have already
-  been 300 s of transmitting (`docs/decisions.md` D31). Transmitting comes
+- **`duty cycle` in `TX blocked by`** — in the last 600 s the transmitting has
+  already reached what `safety.duty_max_tx_s` allows (at most 420 s;
+  `docs/decisions.md` D31, D71). Transmitting comes
   back by itself when the window frees up; `remoteg90ctl status` shows in how
   many seconds. No `tx-unlock` needed. If the reason is an unreadable or
   unwritten history (`tx_history.json`), check the state directory

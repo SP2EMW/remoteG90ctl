@@ -310,7 +310,7 @@ from the run marker, with `reason: "unclean_shutdown"` and
 
 The guard counts the transmission time within a sliding window of
 `safety.duty_window_s` (at least 600 s). When it reaches `safety.duty_max_tx_s`
-(at most 300 s), the active lease ends with `duty_limit` and `tx_request` is
+(at most 420 s, D71), the active lease ends with `duty_limit` and `tx_request` is
 refused with `tx_blocked` until enough old transmission time has left the
 window — no `tx_unlock` is needed (decisions.md D31). The 180 s hard limit and
 its lockout apply independently.

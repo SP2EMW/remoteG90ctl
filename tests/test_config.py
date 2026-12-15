@@ -340,11 +340,17 @@ def test_duty_cycle_may_be_stricter() -> None:
 
 
 @pytest.mark.parametrize(
-    ("key", "value"), [("duty_window_s", 599), ("duty_max_tx_s", 301), ("duty_max_tx_s", 0)]
+    ("key", "value"), [("duty_window_s", 599), ("duty_max_tx_s", 421), ("duty_max_tx_s", 0)]
 )
 def test_duty_cycle_cannot_be_looser(key: str, value: float) -> None:
     problems = problems_of(config_with(safety={key: value}))
     assert any(p.startswith(f"safety.{key}") for p in problems), problems
+
+
+def test_duty_cycle_allows_420_s_in_600_s() -> None:
+    # D71: the limit was raised from 300 s to 420 s.
+    config = parse_config(config_with(safety={"duty_window_s": 600, "duty_max_tx_s": 420}))
+    assert config.safety.duty_max_tx_s == 420.0
 
 
 # [iq] (stage 2, decisions.md D35)

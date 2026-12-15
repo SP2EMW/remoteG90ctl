@@ -27,7 +27,7 @@ MAX_HARD_LIMIT_S = 180.0
 # Duty cycle (decisions.md D31): at most this much transmission in the window.
 # Stricter means a longer window or less transmission time, so the window has a
 # minimum and the transmission time a maximum.
-MAX_DUTY_TX_S = 300.0
+MAX_DUTY_TX_S = 420.0
 MIN_DUTY_WINDOW_S = 600.0
 MAX_DUTY_WINDOW_S = 86_400.0
 # The G90's RF power range (safety.max_rf_power_w, D44).
@@ -781,7 +781,7 @@ def _parse_safety(s: _Section) -> SafetyConfig | None:
 
 
 def _duty_cycle(s: _Section) -> tuple[float | None, float | None]:
-    """``duty_window_s`` (at least 600) and ``duty_max_tx_s`` (at most 300), D31."""
+    """``duty_window_s`` (at least 600) and ``duty_max_tx_s`` (at most 420), D31 and D71."""
     duty_max_tx = s.duration("duty_max_tx_s", MAX_DUTY_TX_S)
     window = s.duration("duty_window_s", MAX_DUTY_WINDOW_S)
     if window is not None and window < MIN_DUTY_WINDOW_S:

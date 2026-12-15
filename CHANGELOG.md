@@ -17,6 +17,12 @@ section 11:
 
 ### Safety
 
+- **Duty cycle raised** (decisions.md D71, owner's decision): the guard now
+  allows at most **420 s** of transmission in any 600 s instead of 300 s; a
+  configuration above 420 s is refused. Not based on a measurement of the
+  radio's temperature. An existing installation keeps its value: set
+  `duty_max_tx_s = 420` in `/etc/remoteg90ctl/config.toml` to use it. The JS8
+  and EmComm previews show the guard's own limit instead of a fixed 300 s.
 - The page renews a transmit lease **at once** when it gets it, then every
   0.5 s as before (voice, FT8/FT4, JS8, RTTY, SSTV). Until now the first
   renewal waited 0.5 s, so on a slow link (LTE) a transmission could end with

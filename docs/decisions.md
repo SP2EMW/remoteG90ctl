@@ -196,7 +196,8 @@ operator's computer, not on the server.
 
 ## D31. Duty cycle in the guard
 
-At most **300 s of transmission in any sliding 600 s window**. The 180 s limit
+At most **300 s of transmission in any sliding 600 s window** (raised to
+**420 s** by D71). The 180 s limit
 applies to one transmission, so releasing and immediately requesting again
 would bypass it, while the reason for the limit — the radio heating up — is
 about the total. With FT8 every window is a separate lease; without a window
@@ -489,6 +490,28 @@ outside. No locator or no frequency reading means refusal.
   displayed above the waterfall as a recommendation, not enforced.
 - Accepted risk: a locator that does not match the transmitter's location
   gives the region of another place.
+
+## D71. Duty cycle raised to 420 s in 600 s
+
+**Decision** (owner, 2026-12-15): the guard allows at most **420 s of
+transmission in any sliding 600 s window** (70 %), instead of 300 s (D31).
+Everything else in D31 stays: the guard counts it, a full window ends the
+transmission with `duty_limit`, the block clears by itself, the history is
+persistent, and an unreadable or unsaved history means a full window. The
+180 s limit of one transmission (rule 4) is unchanged. As before, a
+configuration may only be stricter: `duty_max_tx_s` above 420 s is refused.
+
+- Not based on a measurement: the radio's temperature under transmission has
+  not been measured (the G90 is at the remote station). Both 300 s and 420 s
+  are chosen limits, not measured ones.
+- An existing installation keeps its configuration (`install.sh` never
+  overwrites `config.toml`): the new limit applies only after the operator
+  sets `duty_max_tx_s = 420` there.
+- The pages show the guard's own limit in their previews (JS8, EmComm)
+  instead of a fixed 300 s.
+
+**Why:** owner's decision, to allow longer working sessions (RTTY, JS8
+messages of many frames, SSTV) before the duty cycle stops them.
 
 ## D70. "Heard by": who reported our signal
 
