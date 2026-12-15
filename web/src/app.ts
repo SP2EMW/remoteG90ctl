@@ -2832,6 +2832,7 @@ class ResourceWindow {
   private readonly body = el<HTMLElement>("resources-body");
   private readonly system = el<HTMLElement>("resources-system");
   private readonly network = el<HTMLElement>("resources-network");
+  private readonly pages = el<HTMLElement>("resources-pages");
   private open = false;
   // Previous sample, for rates over the last interval.
   private last: { at: number; browser: Traffic; server: Traffic } | null = null;
@@ -2942,6 +2943,25 @@ class ResourceWindow {
     this.system.append(clock);
     const net = message.network as NetworkStats | undefined;
     if (net !== undefined) this.showNetwork(net);
+    this.showPages(message.pages as OpenPage[] | undefined);
+  }
+
+  // The open pages, sent only to the administrator (owner's request 2026-12-15).
+  private showPages(pages: OpenPage[] | undefined): void {
+    this.pages.hidden = pages === undefined;
+    if (pages === undefined) return;
+    el<HTMLElement>("resources-pages-head").textContent = `open pages: ${pages.length}`;
+    el<HTMLElement>("resources-pages-body").replaceChildren(
+      ...pages.map((p) => {
+        const row = document.createElement("tr");
+        for (const text of [p.account, p.browser, connectedFor(p.connected_s), `↓ ${formatBytes(p.sent_bytes)}`, `↑ ${formatBytes(p.received_bytes)}`]) {
+          const cell = document.createElement("td");
+          cell.textContent = text;
+          row.append(cell);
+        }
+        return row;
+      }),
+    );
   }
 
   // Rates from the difference to the previous sample; the monthly figure assumes
@@ -2967,8 +2987,25 @@ class ResourceWindow {
   }
 }
 
+interface OpenPage {
+  account: string;
+  browser: string;
+  connected_s: number;
+  sent_bytes: number;
+  received_bytes: number;
+}
+
+// "2 h 05 min", "7 min", "40 s".
+function connectedFor(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
+
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes < 1024 ** 2) return `${Math.round(bytes / 1024)} kB`;
   return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 }
 

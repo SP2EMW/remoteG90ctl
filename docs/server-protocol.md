@@ -537,6 +537,11 @@ browser (`browser`) and for all browsers since the server started (`server`),
 each split into `waterfall`, `audio`, `messages` (sent) and `received`, plus
 `connected_s`. The page computes rates from consecutive samples.
 
+To an administrator's page `system_stats` also carries `pages`: the browser
+pages open now, longest connected first, each with `account`, `browser` (a
+short name from its `User-Agent`, e.g. `Chrome, Android`), `connected_s`,
+`sent_bytes` and `received_bytes`. Other accounts do not get it.
+
 
 ## Voice from the browser
 

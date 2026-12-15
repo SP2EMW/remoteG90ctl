@@ -152,6 +152,8 @@ legend { color: #8fa3bb; padding: 0 0.3em; }
 #resources th, #resources td { padding: 0.1em 0.6em 0.1em 0; text-align: right; }
 #resources th:first-child, #resources td:first-child { text-align: left; }
 #resources-actions { margin-top: 0.4em; text-align: right; }
+#resources-pages { margin-top: 0.4em; }
+#resources-pages-head { color: #8fa3bb; }
 /* About: like the resources window, bottom right. */
 #about { position: fixed; right: 12px; bottom: 12px; z-index: 10; width: min(34em, calc(100vw - 24px)); background: #0b1018; border: 1px solid #2c3a50; border-radius: 4px; padding: 0.4em 0.6em; font-size: 12px; box-shadow: 0 2px 12px #000a; color: #c8d3e0; }
 #about-title { display: flex; justify-content: space-between; align-items: center; gap: 1em; color: #8fa3bb; margin-bottom: 0.3em; }

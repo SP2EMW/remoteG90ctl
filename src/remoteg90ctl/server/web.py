@@ -141,6 +141,30 @@ def allowed_hosts(listen: tuple[str, ...]) -> frozenset[str]:
     return frozenset(hosts)
 
 
+def browser_of(user_agent: str) -> str:
+    """A short name of the browser and its system, e.g. "Chrome, Android"."""
+    ua = user_agent
+    names = (
+        ("Edg/", "Edge"),
+        ("OPR/", "Opera"),
+        ("Firefox/", "Firefox"),
+        ("Chrome/", "Chrome"),
+        ("Safari/", "Safari"),
+    )
+    name = next((n for key, n in names if key in ua), "")
+    systems = (
+        ("Android", "Android"),
+        ("iPhone", "iOS"),
+        ("iPad", "iOS"),
+        ("Windows", "Windows"),
+        ("Mac OS X", "macOS"),
+        ("CrOS", "ChromeOS"),
+        ("Linux", "Linux"),
+    )
+    system = next((n for key, n in systems if key in ua), "")
+    return ", ".join(x for x in (name, system) if x) or "unknown"
+
+
 @dataclass
 class Traffic:
     """Bytes over browser WebSockets, by kind (waterfall lines, audio, messages)."""
@@ -181,6 +205,9 @@ class WebTransport:
         core.close_pages = self._close_pages
         # Open pages: their callsign and session (token hash).
         self._pages: dict[web.WebSocketResponse, tuple[str, str]] = {}
+        # The open pages for the administrator's Resources window: account,
+        # browser and the connection's own traffic (owner's request 2026-12-15).
+        self._page_clients: dict[web.WebSocketResponse, tuple[str, str, _WebClient]] = {}
         # When the active account opened its first page now open (UTC seconds).
         self._active_since: float | None = None
         self._session_check: asyncio.Task[None] | None = None
@@ -308,7 +335,19 @@ class WebTransport:
         )
         outgoing: asyncio.Queue[Message | None] = asyncio.Queue()
         session = self._core.open_session(context, outgoing.put_nowait)
-        client = _WebClient(self._core, ws, session, outgoing, self.traffic)
+        client = _WebClient(
+            self._core,
+            ws,
+            session,
+            outgoing,
+            self.traffic,
+            pages=self._open_pages if account.admin else None,
+        )
+        self._page_clients[ws] = (
+            account.callsign,
+            browser_of(request.headers.get("User-Agent", "")),
+            client,
+        )
         try:
             await client.serve()
         finally:
@@ -322,6 +361,7 @@ class WebTransport:
                 client.stop()
                 self._sockets.discard(ws)
                 self._pages.pop(ws, None)
+                self._page_clients.pop(ws, None)
                 await ws.close()
                 # Why the page went, for the System log window (owner's request
                 # 2026-12-02: a phone's page dropping in the background).
@@ -329,6 +369,14 @@ class WebTransport:
         return ws
 
     # Accounts and sessions (D48)
+
+    def _open_pages(self) -> list[dict[str, object]]:
+        """The open browser pages, longest connected first (Resources, admin only)."""
+        pages = [
+            {"account": callsign, "browser": browser, **client.summary()}
+            for callsign, browser, client in self._page_clients.values()
+        ]
+        return sorted(pages, key=lambda p: -float(p["connected_s"]))  # type: ignore[arg-type]
 
     def _active_callsign(self) -> str | None:
         """The account with a page open now: only it may open more (one at a time)."""
@@ -682,15 +730,18 @@ def _lease_keeping(text: str) -> bool:
 class _WebClient:
     """One browser connection: requests in, responses, events and lines out."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913  (keyword-only option after the transport inputs)
         self,
         core: ServerCore,
         ws: web.WebSocketResponse,
         session: Session,
         outgoing: asyncio.Queue[Message | None],
         server_traffic: Traffic,
+        *,
+        pages: Callable[[], list[dict[str, object]]] | None = None,
     ) -> None:
         self._core = core
+        self._pages = pages  # the open pages, given only to an administrator's page
         self._traffic = Traffic()  # this browser since it connected
         self._server_traffic = server_traffic
         self._connected_at = time.monotonic()
@@ -919,6 +970,15 @@ class _WebClient:
         for traffic in (self._traffic, self._server_traffic):
             setattr(traffic, kind, getattr(traffic, kind) + size)
 
+    def summary(self) -> dict[str, object]:
+        """This page's connection: how long and how many bytes each way."""
+        t = self._traffic
+        return {
+            "connected_s": round(time.monotonic() - self._connected_at, 1),
+            "sent_bytes": t.waterfall + t.audio + t.messages,
+            "received_bytes": t.received,
+        }
+
     def _network(self) -> dict[str, object]:
         return {
             "browser": self._traffic.as_dict(),
@@ -934,7 +994,8 @@ class _WebClient:
             clock_synchronized=lambda: core.audio.clock.synchronized if core.audio else None,
         )
         while True:
-            stats = event("system_stats", **monitor.sample(), network=self._network())
+            extra: dict[str, object] = {} if self._pages is None else {"pages": self._pages()}
+            stats = event("system_stats", **monitor.sample(), network=self._network(), **extra)
             self._outgoing.put_nowait(stats)
             await asyncio.sleep(INTERVAL_S)
 
