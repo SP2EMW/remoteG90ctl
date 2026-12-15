@@ -146,7 +146,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   **Heard by** shows on the same map which stations reported your FT8 and FT4
   signals in the last 12 minutes, and how strong. For it your browser connects
   to PSK Reporter's live feed (mqtt.pskreporter.info), only after you agree and
-  only while the button is on; the service sees your IP address and callsign.
+  only while the button is on (also with the window closed); the service sees
+  your IP address and callsign.
 - **A station log** per account, with ADIF import and export. To LoTW you
   upload the export with ARRL's TQSL on your own computer ("export ADIF" in
   the Log window, then "Sign and upload" in TQSL, or

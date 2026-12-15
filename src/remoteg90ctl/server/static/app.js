@@ -9448,8 +9448,6 @@ class PropagationWindow {
                 return;
             this.beacons.stop("the Propagation window was closed");
         }
-        if (!open)
-            this.setHeardBy(false); // connected only while it is seen
         this.box.hidden = !open;
         this.openButton.classList.toggle("active", open);
         this.cluster.want("propagation", open);
@@ -9462,7 +9460,10 @@ class PropagationWindow {
             return;
         this.showSolar();
         this.tick();
-        this.drawMap();
+        if (this.heardBy.on)
+            this.showHeardBy(); // it went on while the window was closed
+        else
+            this.drawMap();
         this.clockTimer = window.setInterval(() => this.tick(), 1000);
         this.estimate();
         this.showBands();
@@ -9505,11 +9506,12 @@ class PropagationWindow {
         let waiting;
         this.heardBy.onChange = () => {
             this.showHeardState();
-            if (waiting !== undefined || !this.heardBy.on)
+            // With the window closed the reports are only collected (owner's decision 2026-12-14).
+            if (waiting !== undefined || !this.heardBy.on || this.box.hidden)
                 return;
             waiting = window.setTimeout(() => {
                 waiting = undefined;
-                if (this.heardBy.on)
+                if (this.heardBy.on && !this.box.hidden)
                     this.showHeardBy();
             }, Math.max(0, HEARD_DRAW_MS - (performance.now() - this.heardDrawnAt)));
         };
