@@ -306,6 +306,27 @@ class AccountStore:
             self._save_accounts()
             self.revoke_account(callsign)
 
+    def set_locator(self, callsign: str, locator: object) -> tuple[str, str]:
+        """A new QTH locator, checked as when the account is made; (old, new).
+
+        The ITU region of the account, and so where it may transmit (rule 17),
+        follows it (owner's decision 2026-12-15: changed by importing settings).
+        """
+        self._usable()
+        place = normalize_locator(locator)
+        with self._lock:
+            account = self._accounts.get(callsign)
+            if account is None:
+                raise AccountsError("unknown_account", f"no account {callsign}")
+            old = account.locator
+            account.locator = place
+            try:
+                self._save_accounts()
+            except OSError as exc:
+                account.locator = old
+                raise AccountsError("accounts_unavailable", f"the accounts file: {exc}") from exc
+            return old, place
+
     def save_settings(self, callsign: str, settings: dict[str, Any]) -> None:
         with self._lock:
             account = self._accounts.get(callsign)

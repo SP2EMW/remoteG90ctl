@@ -321,6 +321,36 @@ async def test_password_change(site: tuple[System, TestClient[Any, Any]]) -> Non
     await ws.close()
 
 
+async def test_locator_change_is_checked_and_not_while_transmitting(
+    site: tuple[System, TestClient[Any, Any]],
+) -> None:
+    """The ITU region follows the locator (rule 17): checked, and never changed during TX."""
+    system, client = site
+    _, _, token = await post(client, "/api/first-account", FIRST)
+    headers = {**OURS, "Cookie": f"{COOKIE}={token}"}
+
+    async def put(locator: object) -> tuple[int, dict[str, Any]]:
+        response = await client.put(
+            "/api/locator", data=json.dumps({"locator": locator}), headers=headers
+        )
+        return response.status, await response.json()
+
+    assert await put("fn31pr") == (200, {"ok": True, "locator": "FN31pr"})
+    session = await (await client.get("/api/session", headers=headers)).json()
+    assert session["account"]["locator"] == "FN31pr"
+    status, body = await put("XYZ")
+    assert (status, body["error"]) == (400, "invalid_value")
+    ws = await page(client, token)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    assert (await ask(ws, "tx_request", antenna_confirmed=True))["ok"]
+    status, body = await put("JO82")
+    assert (status, body["error"]) == (409, "account_busy")
+    assert system.ptt_active
+    await ws.close()
+    response = await client.put("/api/locator", data=json.dumps({"locator": "JO82"}), headers=OURS)
+    assert response.status == 401
+
+
 async def test_cli_manages_accounts(
     site: tuple[System, TestClient[Any, Any]], capsys: pytest.CaptureFixture[str]
 ) -> None:

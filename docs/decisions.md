@@ -490,6 +490,11 @@ outside. No locator or no frequency reading means refusal.
   displayed above the waterfall as a recommendation, not enforced.
 - Accepted risk: a locator that does not match the transmitter's location
   gives the region of another place.
+- **Changing the locator** (owner, 2026-12-15): only by importing an exported
+  settings file in the Account window, after a question that names the old and
+  the new locator. The server checks it as when an account is made, refuses it
+  while the account transmits (`account_busy`) and logs the change
+  (`account_locator_changed`); the next `tx_request` uses the new region.
 
 ## D71. Duty cycle raised to 420 s in 600 s
 

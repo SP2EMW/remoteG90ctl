@@ -85,6 +85,12 @@
       <label>current password <input id="old-password" type="password" autocomplete="current-password" required></label>
       <label>new password <input id="new-password" type="password" autocomplete="new-password" minlength="10" required></label>
       <label>new password again <input id="new-password2" type="password" autocomplete="new-password" minlength="10" required></label>
+      <h3>Settings</h3>
+      <p>
+        <button type="button" id="settings-export" title="A file with this account's page settings, its QTH locator and this browser's window layout; not the radio's settings">Export settings</button>
+        <button type="button" id="settings-import" title="Settings from an exported file: page settings, window layout and the QTH locator (checked as for a new account; it sets the ITU region, rule 17). The radio's settings are not changed. Asks first">Import settings</button>
+        <input type="file" id="settings-file" accept=".json,application/json" hidden>
+      </p>
       <p class="dialog-error" id="account-error" role="alert"></p>
       <div class="dialog-buttons">
         <button type="button" id="add-account" hidden>Add account</button>
