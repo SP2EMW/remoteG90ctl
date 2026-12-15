@@ -2607,6 +2607,7 @@ class ResourceWindow {
         this.body = el("resources-body");
         this.system = el("resources-system");
         this.network = el("resources-network");
+        this.pages = el("resources-pages");
         this.open = false;
         // Previous sample, for rates over the last interval.
         this.last = null;
@@ -2715,6 +2716,23 @@ class ResourceWindow {
         const net = message.network;
         if (net !== undefined)
             this.showNetwork(net);
+        this.showPages(message.pages);
+    }
+    // The open pages, sent only to the administrator (owner's request 2026-12-15).
+    showPages(pages) {
+        this.pages.hidden = pages === undefined;
+        if (pages === undefined)
+            return;
+        el("resources-pages-head").textContent = `open pages: ${pages.length}`;
+        el("resources-pages-body").replaceChildren(...pages.map((p) => {
+            const row = document.createElement("tr");
+            for (const text of [p.account, p.browser, connectedFor(p.connected_s), `↓ ${formatBytes(p.sent_bytes)}`, `↑ ${formatBytes(p.received_bytes)}`]) {
+                const cell = document.createElement("td");
+                cell.textContent = text;
+                row.append(cell);
+            }
+            return row;
+        }));
     }
     // Rates from the difference to the previous sample; the monthly figure assumes
     // the current rate all month (what matters on a metered mobile link).
@@ -2738,9 +2756,19 @@ class ResourceWindow {
                 `Whole server: ${kbps(total(net.server) - total(last.server), dt)}, total ${formatBytes(total(net.server))}`;
     }
 }
+// "2 h 05 min", "7 min", "40 s".
+function connectedFor(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    if (s < 60)
+        return `${s} s`;
+    const m = Math.floor(s / 60);
+    return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
 function formatBytes(bytes) {
     if (bytes >= 1024 ** 3)
         return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+    if (bytes < 1024 ** 2)
+        return `${Math.round(bytes / 1024)} kB`;
     return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 }
 // Errors in a window in the middle of the page (owner's request): it opens on a

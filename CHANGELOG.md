@@ -15,6 +15,11 @@ section 11:
 
 ## [Unreleased]
 
+### Added
+
+- Resources window: the **open pages** (administrator only): which account,
+  which browser, how long connected and how much was sent and received.
+
 ## [0.13.0rc3] — 2026-12-15
 
 A release candidate after 0.13.0rc2: the duty cycle allows 420 s of

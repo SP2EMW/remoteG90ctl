@@ -21,6 +21,7 @@ from aiohttp import DummyCookieJar, WSServerHandshakeError
 from aiohttp.test_utils import TestClient, TestServer
 
 from remoteg90ctl import cli
+from remoteg90ctl.server import web as web_module
 from remoteg90ctl.server.accounts import (
     ACCOUNTS_FILE,
     FREE_FAILURES,
@@ -29,7 +30,7 @@ from remoteg90ctl.server.accounts import (
     AccountsError,
     AccountStore,
 )
-from remoteg90ctl.server.web import COOKIE, WebTransport
+from remoteg90ctl.server.web import COOKIE, WebTransport, browser_of
 from server_helpers import System, async_wait_for, running_system
 from test_web import FIRST, LISTEN, OURS, ask, web_config
 
@@ -735,3 +736,54 @@ def test_only_one_first_account_even_at_once(tmp_path: Path) -> None:
     assert sorted(results) == ["forbidden", "made"]
     assert len(store.accounts()) == 1
     assert store.accounts()[0].admin
+
+
+async def next_stats(ws: Any) -> dict[str, Any]:
+    while True:
+        message = await ws.receive(timeout=5)
+        if message.type.name == "TEXT" and message.json().get("event") == "system_stats":
+            data: dict[str, Any] = message.json()
+            return data
+
+
+async def test_only_the_administrator_sees_the_open_pages(
+    site: tuple[System, TestClient[Any, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Resources window (owner's request 2026-12-15): account, browser, traffic.
+    monkeypatch.setattr(web_module, "INTERVAL_S", 0.05)
+    _, client = site
+    _, _, admin = await post(client, "/api/first-account", FIRST)
+    await post(client, "/api/accounts", SECOND, admin)
+    agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+    first = await client.ws_connect(
+        "/ws", headers={**OURS, "Cookie": f"{COOKIE}={admin}", "User-Agent": agent}
+    )
+    second = await page(client, admin)
+    assert (await ask(first, "system_subscribe"))["ok"]
+    stats = await next_stats(first)
+    pages = stats["pages"]
+    assert [p["account"] for p in pages] == [FIRST["callsign"], FIRST["callsign"]]
+    assert pages[0]["browser"] == "Chrome, Linux"  # the longest connected first
+    assert {"connected_s", "sent_bytes", "received_bytes"} <= set(pages[0])
+    await first.close()
+    await second.close()
+    await asyncio.sleep(0.05)
+    _, _, other = await post(client, "/api/login", SECOND)
+    theirs = await page(client, other)
+    assert (await ask(theirs, "system_subscribe"))["ok"]
+    assert "pages" not in await next_stats(theirs)
+    await theirs.close()
+
+
+def test_browser_names_are_short() -> None:
+    android = (
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36"
+        " Chrome/131.0 Mobile Safari/537.36"
+    )
+    assert browser_of(android) == "Chrome, Android"
+    assert (
+        browser_of("Mozilla/5.0 (Windows NT 10.0; rv:133.0) Gecko/20100101 Firefox/133.0")
+        == "Firefox, Windows"
+    )
+    assert browser_of("curl/8.5") == "unknown"
