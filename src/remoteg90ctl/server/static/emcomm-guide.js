@@ -22,8 +22,8 @@ const text = (t) => ({ kind: "text", text: t });
 const list = (...items) => ({ kind: "list", items });
 const steps = (...items) => ({ kind: "steps", items });
 // The message every example uses: the quick preamble is enough for voice.
-const NUMBER = "4";
-const TIME = "1820";
+const NUMBER = "7";
+const TIME = "1916";
 function english() {
     const t = "international";
     const p = PHRASES[t];
@@ -61,11 +61,11 @@ function english() {
                         ["DL1ABC", "This is DL1ABC. I am ready, over."],
                         [
                             "you",
-                            `${p.begin}. ${p.number} ${spell(NUMBER, t)}. ${p.origin} ${spell("SP1ABC", t)}. ${p.time} ${spell(TIME, t)}. ${p.address}: City Hospital. ${p.text}: two more ambulances needed at Harbour Street. ${p.signature}: fire brigade. ${p.end}.`,
+                            `${p.begin}. ${p.number} ${spell(NUMBER, t)}. ${p.origin} ${spell("SP1ABC", t)}. ${p.time} ${spell(TIME, t)}. ${p.address}: Municipal Office. ${p.text}: station ready, battery power for twelve hours. ${p.signature}: station operator. ${p.end}.`,
                         ],
-                        ["DL1ABC", "Repeat the word after “more”, over."],
-                        ["you", "More ambulances, over."],
-                        ["DL1ABC", "Received number four. DL1ABC out."],
+                        ["DL1ABC", "Repeat the word after “ready”, over."],
+                        ["you", "Battery, over."],
+                        ["DL1ABC", "Received number seven. DL1ABC out."],
                     ],
                 },
                 list("Read slowly: the other operator writes by hand.", "Release PTT between parts. After 180 s without a break the transmitter is locked until you unlock it.", "When you have read it, press “Mark as sent”. The station has it only when it says “received” with the number: then press “Confirmed” under “Message”.", "In an exercise turn EXERCISE on, and say it before and after the message."),
@@ -152,11 +152,11 @@ function polish() {
                         ["SP2XYZ", "Tu SP2XYZ. Jestem gotowy, odbiór."],
                         [
                             "Ty",
-                            `${p.begin}. ${p.number} ${spell(NUMBER, t)}. ${p.origin} ${spell("SP1ABC", t)}. ${p.time} ${spell(TIME, t)}. ${p.address}: Szpital Miejski. ${p.text}: potrzebne jeszcze dwie karetki na ulicę Portową. ${p.signature}: straż pożarna. ${p.end}.`,
+                            `${p.begin}. ${p.number} ${spell(NUMBER, t)}. ${p.origin} ${spell("SP1ABC", t)}. ${p.time} ${spell(TIME, t)}. ${p.address}: Urząd Miasta. ${p.text}: stacja gotowa, zasilanie akumulatorowe na dwanaście godzin. ${p.signature}: operator stacji. ${p.end}.`,
                         ],
-                        ["SP2XYZ", "Powtórz słowo po „jeszcze”, odbiór."],
-                        ["Ty", "Jeszcze dwie, odbiór."],
-                        ["SP2XYZ", "Odebrałem numer cztery. Tu SP2XYZ, bez odbioru."],
+                        ["SP2XYZ", "Powtórz słowo po „gotowa”, odbiór."],
+                        ["Ty", "Zasilanie, odbiór."],
+                        ["SP2XYZ", "Odebrałem numer siedem. Tu SP2XYZ, bez odbioru."],
                     ],
                 },
                 list("Czytaj powoli: druga osoba pisze ręcznie.", "Puszczaj PTT między częściami. Po 180 s bez przerwy nadajnik się blokuje, aż go odblokujesz.", "Po przeczytaniu kliknij „Mark as sent”. Depesza jest odebrana dopiero wtedy, gdy stacja powie „odebrałem” i poda numer: wtedy kliknij „Confirmed” w zakładce „Message”.", "W ćwiczeniach włącz EXERCISE i mów „ćwiczenia” przed depeszą i po niej."),

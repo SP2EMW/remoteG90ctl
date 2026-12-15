@@ -38,8 +38,8 @@ const list = (...items: string[]): Block => ({ kind: "list", items });
 const steps = (...items: string[]): Block => ({ kind: "steps", items });
 
 // The message every example uses: the quick preamble is enough for voice.
-const NUMBER = "4";
-const TIME = "1820";
+const NUMBER = "7";
+const TIME = "1916";
 
 function english(): Section[] {
   const t = "international";
@@ -95,11 +95,11 @@ function english(): Section[] {
             ["DL1ABC", "This is DL1ABC. I am ready, over."],
             [
               "you",
-              `${p.begin}. ${p.number} ${spell(NUMBER, t)}. ${p.origin} ${spell("SP1ABC", t)}. ${p.time} ${spell(TIME, t)}. ${p.address}: City Hospital. ${p.text}: two more ambulances needed at Harbour Street. ${p.signature}: fire brigade. ${p.end}.`,
+              `${p.begin}. ${p.number} ${spell(NUMBER, t)}. ${p.origin} ${spell("SP1ABC", t)}. ${p.time} ${spell(TIME, t)}. ${p.address}: Municipal Office. ${p.text}: station ready, battery power for twelve hours. ${p.signature}: station operator. ${p.end}.`,
             ],
-            ["DL1ABC", "Repeat the word after “more”, over."],
-            ["you", "More ambulances, over."],
-            ["DL1ABC", "Received number four. DL1ABC out."],
+            ["DL1ABC", "Repeat the word after “ready”, over."],
+            ["you", "Battery, over."],
+            ["DL1ABC", "Received number seven. DL1ABC out."],
           ],
         },
         list(
@@ -227,11 +227,11 @@ function polish(): Section[] {
             ["SP2XYZ", "Tu SP2XYZ. Jestem gotowy, odbiór."],
             [
               "Ty",
-              `${p.begin}. ${p.number} ${spell(NUMBER, t)}. ${p.origin} ${spell("SP1ABC", t)}. ${p.time} ${spell(TIME, t)}. ${p.address}: Szpital Miejski. ${p.text}: potrzebne jeszcze dwie karetki na ulicę Portową. ${p.signature}: straż pożarna. ${p.end}.`,
+              `${p.begin}. ${p.number} ${spell(NUMBER, t)}. ${p.origin} ${spell("SP1ABC", t)}. ${p.time} ${spell(TIME, t)}. ${p.address}: Urząd Miasta. ${p.text}: stacja gotowa, zasilanie akumulatorowe na dwanaście godzin. ${p.signature}: operator stacji. ${p.end}.`,
             ],
-            ["SP2XYZ", "Powtórz słowo po „jeszcze”, odbiór."],
-            ["Ty", "Jeszcze dwie, odbiór."],
-            ["SP2XYZ", "Odebrałem numer cztery. Tu SP2XYZ, bez odbioru."],
+            ["SP2XYZ", "Powtórz słowo po „gotowa”, odbiór."],
+            ["Ty", "Zasilanie, odbiór."],
+            ["SP2XYZ", "Odebrałem numer siedem. Tu SP2XYZ, bez odbioru."],
           ],
         },
         list(

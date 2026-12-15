@@ -392,3 +392,7 @@ uv sync && uv run pytest        # tests run on a built-in radio simulator, never
 GPL-3.0-or-later — see [LICENSE](LICENSE). The program as a whole is under
 version 3 of the GPL, because it contains parts available only under that
 version; details in [third-party.md](docs/third-party.md).
+
+remoteG90ctl is an independent project, not affiliated with or endorsed by
+Xiegu. Xiegu, G90 and other names of products and companies belong to their
+owners and are used here only to say which equipment the program works with.

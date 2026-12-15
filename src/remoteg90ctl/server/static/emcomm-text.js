@@ -41,7 +41,7 @@ const EXERCISE = {
     polish: "CWICZENIA",
 };
 const RTTY_LINE = 68; // printers and windows of 69 columns and more
-// "NR 4 R SP1ABC 7 BYDGOSZCZ 1820 2026-12-13": what is there, in the order of
+// "NR 7 R SP1ABC 7 LODZ 1916 2026-12-14": what is there, in the order of
 // the procedure.
 export function preamble(c) {
     if (c.form === "free")

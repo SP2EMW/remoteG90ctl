@@ -391,3 +391,8 @@ uv sync && uv run pytest        # testy działają na wbudowanym symulatorze rad
 GPL-3.0-or-later — patrz [LICENSE](LICENSE). Program jako całość jest na
 licencji GPL w wersji 3, bo zawiera części dostępne tylko na niej; szczegóły
 w [third-party.md](docs/third-party.md).
+
+remoteG90ctl jest niezależnym projektem, niezwiązanym z firmą Xiegu ani przez
+nią nieaprobowanym. Xiegu, G90 i inne nazwy produktów oraz firm należą do ich
+właścicieli i są tu użyte tylko po to, by powiedzieć, z jakim sprzętem program
+działa.
