@@ -532,6 +532,11 @@ list of them under the map. The scans and the spots come back when it is off.
   connection; closing only the Propagation window does not (owner, 2026-12-14):
   the reports go on being collected and are there when it is opened again.
   Reports are not stored, and earlier ones are not fetched.
+- **With FT8/FT4 reception** (owner, 2026-12-15): Start of FT8/FT4 decoding
+  switches it on and Stop switches it off, with the window closed too. The
+  consent is still asked once for the account: if it has not been given, the
+  first Start in a page load asks, and the decoding starts either way. A
+  "Heard by" switched on with the button stays on after Stop.
 - **The feed's terms** (2026-12-14): free to use without asking, one connection
   a user for that user's callsign, a client id with the program's name and a
   contact (the callsign), longer and longer waits before connecting again, and
