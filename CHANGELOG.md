@@ -15,6 +15,15 @@ section 11:
 
 ## [Unreleased]
 
+### Safety
+
+- The page renews a transmit lease **at once** when it gets it, then every
+  0.5 s as before (voice, FT8/FT4, JS8, RTTY, SSTV). Until now the first
+  renewal waited 0.5 s, so on a slow link (LTE) a transmission could end with
+  `lease_expired` before any renewal arrived. The renewals still come only from
+  the page; the 2 s without a renewal that release PTT, the other limits, the
+  server and the guard are unchanged.
+
 ### Added
 
 - Propagation window: **"Heard by"** (decisions.md D70): the stations that

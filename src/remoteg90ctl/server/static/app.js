@@ -32,6 +32,7 @@ import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
 import { CREDIT, HeardBy } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
+import { startRenewing } from "./lease.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
@@ -3405,7 +3406,6 @@ function installTxDsp(tx) {
         return changed || tx.localSpectrumAnalyser !== null || tx.spectrumAnalyser !== null;
     });
 }
-const RENEW_MS = 500;
 const TX_CALL_INTERVAL_KEY = "remoteg90ctl.callInterval";
 // Automatic calling stops after this long without the operator touching the
 // page (owner's decision 2026-11-09).
@@ -3679,12 +3679,12 @@ function installTxControls(connection) {
             tx.skipped = 0;
             tx.sending = true;
             button.classList.add("transmitting");
-            renew = window.setInterval(() => {
+            renew = startRenewing(() => {
                 if (lease === null)
                     return;
                 renewSentAt = performance.now();
                 renewId = connection.send("tx_renew", { lease });
-            }, RENEW_MS);
+            });
         }
         else if (renewId !== 0 && message.id === renewId && message.ok === true) {
             showTxState(message);
@@ -5666,10 +5666,10 @@ class Js8Window {
             const lease = granted.lease;
             this.lease = lease;
             this.waitingFromFields = false; // on the air from here: an edit no longer holds it
-            this.renewTimer = window.setInterval(() => {
+            this.renewTimer = startRenewing(() => {
                 if (this.lease === lease)
                     void this.connection.request("tx_renew", { lease });
-            }, RENEW_MS);
+            });
             const frame = frames[i];
             const sent = new Promise((resolve) => (this.sentWaiter = resolve));
             // From the request on some of it may be on the air, whatever is heard of the answer.
@@ -6492,10 +6492,10 @@ class DigitalReceiver {
         this.lease = granted.lease;
         this.enableButton.classList.add("transmitting");
         const lease = granted.lease;
-        this.renewTimer = window.setInterval(() => {
+        this.renewTimer = startRenewing(() => {
             if (this.lease === lease)
                 void this.connection.request("tx_renew", { lease });
-        }, RENEW_MS);
+        });
         // Wait for the previous cycle's decodes (an answer may change the message).
         const previous = start - CYCLE_MS[this.stored.mode];
         while (this.lease === lease && this.lastDecoded !== previous && (this.serverNow() ?? 0) < start + FT8_MESSAGE_DEADLINE_MS[this.stored.mode]) {
@@ -7285,7 +7285,7 @@ class RttyReceiver {
             return;
         }
         this.lease = lease;
-        this.renewTimer = window.setInterval(() => this.renew(lease), RENEW_MS);
+        this.renewTimer = startRenewing(() => this.renew(lease));
         this.asked = true;
         const answer = await this.connection.request("rtty_start", {
             lease,
@@ -8122,7 +8122,7 @@ class SstvWindow {
             return;
         }
         this.lease = lease;
-        this.renewTimer = window.setInterval(() => this.renew(lease), RENEW_MS);
+        this.renewTimer = startRenewing(() => this.renew(lease));
         const level = Number(this.sendLevel.value);
         const answer = await this.connection.request("sstv_start", {
             lease,
