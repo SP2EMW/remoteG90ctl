@@ -505,8 +505,10 @@ list of them under the map. The scans and the spots come back when it is off.
   server.
 - **Only while it is wanted:** nothing is connected before the button is
   pressed; the first time the page says what the service sees (the IP address
-  and the callsign) and asks. Switching it off or closing the window ends the
-  connection. Reports are not kept, and earlier ones are not fetched.
+  and the callsign) and asks. Switching it off or closing the page ends the
+  connection; closing only the Propagation window does not (owner, 2026-12-14):
+  the reports go on being collected and are there when it is opened again.
+  Reports are not stored, and earlier ones are not fetched.
 - **The feed's terms** (2026-12-14): free to use without asking, one connection
   a user for that user's callsign, a client id with the program's name and a
   contact (the callsign), longer and longer waits before connecting again, and

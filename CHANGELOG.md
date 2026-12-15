@@ -15,15 +15,14 @@ section 11:
 
 ## [Unreleased]
 
-### Changed
+### Safety
 
-- The examples in the EmComm help and the message guide (and the test data)
-  are new ones of our own: a station reporting readiness to a municipal office.
-- Licence notices: the vendored ft8ts and the JS8 word list now name their
-  source, author and licence in or next to the file; the comment in the receive
-  processing names no-sdr's licence correctly (GPL-3.0-or-later) and the FFT
-  possibly derived from it; the README says the project is not affiliated with
-  Xiegu.
+- The page renews a transmit lease **at once** when it gets it, then every
+  0.5 s as before (voice, FT8/FT4, JS8, RTTY, SSTV). Until now the first
+  renewal waited 0.5 s, so on a slow link (LTE) a transmission could end with
+  `lease_expired` before any renewal arrived. The renewals still come only from
+  the page; the 2 s without a renewal that release PTT, the other limits, the
+  server and the guard are unchanged.
 
 ### Added
 
@@ -33,8 +32,18 @@ section 11:
   with the country, distance, band and time. Your browser connects for it to
   mqtt.pskreporter.info, a service run by Tom Fanning M0LTE with the data of PSK
   Reporter by Philip Gladstone: only after you agree, only while the button is
-  on, and only for your own callsign. The server does not take part, nothing is
+  on (closing the window does not switch it off), and only for your own callsign. The server does not take part, nothing is
   kept and nothing is transmitted.
+
+### Changed
+
+- The examples in the EmComm help and the message guide (and the test data)
+  are new ones of our own: a station reporting readiness to a municipal office.
+- Licence notices: the vendored ft8ts and the JS8 word list now name their
+  source, author and licence in or next to the file; the comment in the receive
+  processing names no-sdr's licence correctly (GPL-3.0-or-later) and the FFT
+  possibly derived from it; the README says the project is not affiliated with
+  Xiegu.
 
 ## [0.13.0rc2] — 2026-12-14
 

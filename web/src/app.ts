@@ -136,6 +136,7 @@ import type { Js8Answer, Js8Request } from "./js8-worker.js";
 import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
 import { CREDIT, HeardBy, type HeardReport } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
+import { startRenewing } from "./lease.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
@@ -3641,7 +3642,6 @@ function installTxDsp(tx: TxAudio): void {
   });
 }
 
-const RENEW_MS = 500;
 const TX_CALL_INTERVAL_KEY = "remoteg90ctl.callInterval";
 // Automatic calling stops after this long without the operator touching the
 // page (owner's decision 2026-11-09).
@@ -3901,11 +3901,11 @@ function installTxControls(connection: Connection): void {
       tx.skipped = 0;
       tx.sending = true;
       button.classList.add("transmitting");
-      renew = window.setInterval(() => {
+      renew = startRenewing(() => {
         if (lease === null) return;
         renewSentAt = performance.now();
         renewId = connection.send("tx_renew", { lease });
-      }, RENEW_MS);
+      });
     } else if (renewId !== 0 && message.id === renewId && message.ok === true) {
       showTxState(message);
     } else if (message.event === "tx_ended" && message.lease === lease) {
@@ -5980,9 +5980,9 @@ class Js8Window {
       const lease = granted.lease;
       this.lease = lease;
       this.waitingFromFields = false; // on the air from here: an edit no longer holds it
-      this.renewTimer = window.setInterval(() => {
+      this.renewTimer = startRenewing(() => {
         if (this.lease === lease) void this.connection.request("tx_renew", { lease });
-      }, RENEW_MS);
+      });
       const frame = frames[i];
       const sent = new Promise<boolean>((resolve) => (this.sentWaiter = resolve));
       // From the request on some of it may be on the air, whatever is heard of the answer.
@@ -6788,9 +6788,9 @@ class DigitalReceiver {
     this.lease = granted.lease;
     this.enableButton.classList.add("transmitting");
     const lease = granted.lease;
-    this.renewTimer = window.setInterval(() => {
+    this.renewTimer = startRenewing(() => {
       if (this.lease === lease) void this.connection.request("tx_renew", { lease });
-    }, RENEW_MS);
+    });
     // Wait for the previous cycle's decodes (an answer may change the message).
     const previous = start - CYCLE_MS[this.stored.mode];
     while (this.lease === lease && this.lastDecoded !== previous && (this.serverNow() ?? 0) < start + FT8_MESSAGE_DEADLINE_MS[this.stored.mode]) {
@@ -7573,7 +7573,7 @@ class RttyReceiver {
       return;
     }
     this.lease = lease;
-    this.renewTimer = window.setInterval(() => this.renew(lease), RENEW_MS);
+    this.renewTimer = startRenewing(() => this.renew(lease));
     this.asked = true;
     const answer = await this.connection.request("rtty_start", {
       lease,
@@ -8398,7 +8398,7 @@ class SstvWindow {
       return;
     }
     this.lease = lease;
-    this.renewTimer = window.setInterval(() => this.renew(lease), RENEW_MS);
+    this.renewTimer = startRenewing(() => this.renew(lease));
     const level = Number(this.sendLevel.value);
     const answer = await this.connection.request("sstv_start", {
       lease,
@@ -9740,7 +9740,6 @@ class PropagationWindow {
       if (!ok) return;
       this.beacons.stop("the Propagation window was closed");
     }
-    if (!open) this.setHeardBy(false); // connected only while it is seen
     this.box.hidden = !open;
     this.openButton.classList.toggle("active", open);
     this.cluster.want("propagation", open);
@@ -9751,7 +9750,8 @@ class PropagationWindow {
     if (!open) return;
     this.showSolar();
     this.tick();
-    this.drawMap();
+    if (this.heardBy.on) this.showHeardBy(); // it went on while the window was closed
+    else this.drawMap();
     this.clockTimer = window.setInterval(() => this.tick(), 1000);
     this.estimate();
     this.showBands();
@@ -9792,10 +9792,11 @@ class PropagationWindow {
     let waiting: number | undefined;
     this.heardBy.onChange = () => {
       this.showHeardState();
-      if (waiting !== undefined || !this.heardBy.on) return;
+      // With the window closed the reports are only collected (owner's decision 2026-12-14).
+      if (waiting !== undefined || !this.heardBy.on || this.box.hidden) return;
       waiting = window.setTimeout(() => {
         waiting = undefined;
-        if (this.heardBy.on) this.showHeardBy();
+        if (this.heardBy.on && !this.box.hidden) this.showHeardBy();
       }, Math.max(0, HEARD_DRAW_MS - (performance.now() - this.heardDrawnAt)));
     };
   }
