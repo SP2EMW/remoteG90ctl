@@ -4075,11 +4075,14 @@ function installTxControls(connection: Connection): void {
       tx.skipped = 0;
       tx.sending = true;
       button.classList.add("transmitting");
-      renew = startRenewing(() => {
-        if (lease === null) return;
-        renewSentAt = performance.now();
-        renewId = connection.send("tx_renew", { lease });
-      });
+      startRenewing(
+        () => {
+          if (lease === null) return;
+          renewSentAt = performance.now();
+          renewId = connection.send("tx_renew", { lease });
+        },
+        (timer) => (renew = timer),
+      );
     } else if (renewId !== 0 && message.id === renewId && message.ok === true) {
       showTxState(message);
     } else if (message.event === "tx_ended" && message.lease === lease) {
@@ -4234,21 +4237,23 @@ class AccountUi {
       return;
     }
     if (!window.confirm(describeImport(file, account.callsign, account.locator))) return;
-    if (file.locator !== "" && file.locator.toUpperCase() !== account.locator.toUpperCase()) {
-      const answer = await api("PUT", "/api/locator", { locator: file.locator });
-      if (answer.ok !== true) {
-        error.textContent = `QTH locator: ${String(answer.message ?? answer.error)}; nothing imported`;
-        return;
-      }
-    }
+    // The page settings first: refused (too many), nothing has changed. The
+    // locator last, checked here already, so only a transmission can stop it
+    // (review 2026-12-16, S1).
     window.clearTimeout(settingsTimer);
     await sendSettings(); // what this page changed, first: the file's values win
     const answer = await api("PUT", "/api/settings", { page: file.page });
     if (answer.ok !== true) {
-      error.textContent = `page settings: ${String(answer.message ?? answer.error)}`;
+      error.textContent = `page settings: ${String(answer.message ?? answer.error)}; nothing imported`;
       return;
     }
     for (const [key, value] of Object.entries(file.layout)) saveLayout(key, value === "" ? null : value);
+    if (file.locator !== "" && file.locator.toUpperCase() !== account.locator.toUpperCase()) {
+      const changed = await api("PUT", "/api/locator", { locator: file.locator });
+      if (changed.ok !== true) {
+        window.alert(`The page settings and the layout are imported; the QTH locator is not: ${String(changed.message ?? changed.error)}. Import the file again to change it.`);
+      }
+    }
     location.reload();
   }
 
@@ -5765,6 +5770,7 @@ class Js8Window {
   private readonly hbBox = el<HTMLInputElement>("js8-hb-auto");
   private keys: Js8Keys | null = null;
   private dutyS = JS8_DUTY_S; // the guard's duty_max_tx_s, once the status has come
+  private dutyWindowS = 600; // and its duty_window_s (review 2026-12-16, D2)
   // Automatic replies (D68, AGENTS.md section 10): only with [js8] auto_reply,
   // the AUTO checkbox ticked and reception on; Stop clears it, and a page
   // load starts with it clear.
@@ -5784,8 +5790,11 @@ class Js8Window {
   private async loadKeys(): Promise<void> {
     const status = await this.connection.request("status");
     this.setKeys(status.js8);
-    const most = (status.guard as { limits?: { duty_max_tx_s?: unknown } } | null | undefined)?.limits?.duty_max_tx_s;
+    const limits = (status.guard as { limits?: { duty_max_tx_s?: unknown; duty_window_s?: unknown } } | null | undefined)?.limits;
+    const most = limits?.duty_max_tx_s;
     if (typeof most === "number" && most > 0) this.dutyS = most;
+    const span = limits?.duty_window_s;
+    if (typeof span === "number" && span > 0) this.dutyWindowS = span;
   }
 
   private setKeys(value: unknown): void {
@@ -6105,7 +6114,7 @@ class Js8Window {
       // What the other stations will read, frame by frame joined.
       this.previewBox.textContent = `→ ${frames.map((f) => unpackFrame(f.frame, f.flags, reader).text).join("").trim()}`;
       const onAir = frames.length * 79 * (mode.nsps / RATE);
-      this.txState.textContent = `${frames.length} frame${frames.length === 1 ? "" : "s"}, ${Math.round(onAir)} s on the air in ${Math.ceil((frames.length * mode.seconds) / 60)} min (${Math.round((100 * onAir) / this.dutyS)} % of the ${this.dutyS} s allowed in 10 min)`;
+      this.txState.textContent = `${frames.length} frame${frames.length === 1 ? "" : "s"}, ${Math.round(onAir)} s on the air in ${Math.ceil((frames.length * mode.seconds) / 60)} min (${Math.round((100 * onAir) / this.dutyS)} % of the ${this.dutyS} s allowed in ${Math.round(this.dutyWindowS / 60)} min)`;
     });
   }
 
@@ -6215,9 +6224,12 @@ class Js8Window {
       const lease = granted.lease;
       this.lease = lease;
       this.waitingFromFields = false; // on the air from here: an edit no longer holds it
-      this.renewTimer = startRenewing(() => {
-        if (this.lease === lease) void this.connection.request("tx_renew", { lease });
-      });
+      startRenewing(
+        () => {
+          if (this.lease === lease) void this.connection.request("tx_renew", { lease });
+        },
+        (timer) => (this.renewTimer = timer),
+      );
       const frame = frames[i];
       const sent = new Promise<boolean>((resolve) => (this.sentWaiter = resolve));
       // From the request on some of it may be on the air, whatever is heard of the answer.
@@ -7027,9 +7039,12 @@ class DigitalReceiver {
     this.lease = granted.lease;
     this.enableButton.classList.add("transmitting");
     const lease = granted.lease;
-    this.renewTimer = startRenewing(() => {
-      if (this.lease === lease) void this.connection.request("tx_renew", { lease });
-    });
+    startRenewing(
+      () => {
+        if (this.lease === lease) void this.connection.request("tx_renew", { lease });
+      },
+      (timer) => (this.renewTimer = timer),
+    );
     // Wait for the previous cycle's decodes (an answer may change the message).
     const previous = start - CYCLE_MS[this.stored.mode];
     while (this.lease === lease && this.lastDecoded !== previous && (this.serverNow() ?? 0) < start + FT8_MESSAGE_DEADLINE_MS[this.stored.mode]) {
@@ -7814,7 +7829,10 @@ class RttyReceiver {
       return;
     }
     this.lease = lease;
-    this.renewTimer = startRenewing(() => this.renew(lease));
+    startRenewing(
+      () => this.renew(lease),
+      (timer) => (this.renewTimer = timer),
+    );
     this.asked = true;
     const answer = await this.connection.request("rtty_start", {
       lease,
@@ -8639,7 +8657,10 @@ class SstvWindow {
       return;
     }
     this.lease = lease;
-    this.renewTimer = startRenewing(() => this.renew(lease));
+    startRenewing(
+      () => this.renew(lease),
+      (timer) => (this.renewTimer = timer),
+    );
     const level = Number(this.sendLevel.value);
     const answer = await this.connection.request("sstv_start", {
       lease,

@@ -43,6 +43,7 @@ from remoteg90ctl.server.audio_service import FRAME_TX_AUDIO, AudioService
 from remoteg90ctl.server.audio_service import HEADER as TX_HEADER
 from remoteg90ctl.server.callsign import looks_like_callsign
 from remoteg90ctl.server.cat import Cat, CatError
+from remoteg90ctl.server.clock import ClockWatch
 from remoteg90ctl.server.cluster import CLUSTER_REQUESTS, ClusterHub, check_target
 from remoteg90ctl.server.emcomm import (
     EMCOMM_NET_REQUESTS,
@@ -493,7 +494,9 @@ class ServerCore:
             group.create_task(self.cluster.run())
             group.create_task(self.cluster.keep_spots())
             if self.audio is not None:
-                group.create_task(self.audio.run())
+                group.create_task(self.audio.run())  # it runs its clock watch
+            else:
+                group.create_task(self.clock.run())
             if self.iq is not None:
                 group.create_task(self.iq.run())
                 group.create_task(self._follow_radio())
@@ -528,6 +531,12 @@ class ServerCore:
     def cluster(self) -> ClusterHub:
         """The DX cluster (D63): spots from the remoteg90ctl-cluster process."""
         return ClusterHub(self._config.cluster.socket_path, self._config.server.state_dir)
+
+    @functools.cached_property
+    def clock(self) -> ClockWatch:
+        """Whether the system clock is synchronised, also without audio (review
+        2026-12-16, S2: EmComm warned of an unsynchronised clock without it)."""
+        return self.audio.clock if self.audio is not None else ClockWatch()
 
     @functools.cached_property
     def restart_requested(self) -> asyncio.Event:
@@ -708,7 +717,7 @@ class ServerCore:
                     total=total,
                     # The filing time of a message is the server's, not the phone's.
                     now=log.now(),
-                    clock_synchronized=self.audio.clock.synchronized if self.audio else None,
+                    clock_synchronized=self.clock.synchronized,
                 )
             if request.type == "emcomm_add":
                 result: dict[str, Any] | None = log.add(
