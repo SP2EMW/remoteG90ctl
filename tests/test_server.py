@@ -651,3 +651,15 @@ async def test_restart_stops_the_server_and_asks_for_a_new_start(tmp_path: Path)
     finally:
         guard.stop()
     assert EXIT_RESTART == 75
+
+
+async def test_the_clock_is_watched_also_without_audio(tmp_path: Path) -> None:
+    """EmComm and Resources read the system clock's state without [audio] too
+    (review 2026-12-16, S2)."""
+    config = make_config(tmp_path)
+    assert config.audio is None
+    async with running_system(config) as system:
+        assert system.core.audio is None
+        await asyncio.sleep(0.05)
+        task_names = {t.get_coro().__qualname__ for t in asyncio.all_tasks()}  # type: ignore[union-attr]
+        assert "ClockWatch.run" in task_names

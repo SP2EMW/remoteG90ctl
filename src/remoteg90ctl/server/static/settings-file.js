@@ -52,13 +52,17 @@ export function parseSettingsFile(text) {
     if (data.version !== SETTINGS_VERSION)
         throw new Error(`settings file version ${String(data.version)}: this program reads ${SETTINGS_VERSION}`);
     const text40 = (value) => (typeof value === "string" ? value.slice(0, 40) : "");
+    const locator = text40(data.locator);
+    // As the server checks it (accounts.normalize_locator): 4 or 6 characters.
+    if (locator !== "" && !/^[A-Ra-r]{2}\d{2}([A-Xa-x]{2})?$/.test(locator))
+        throw new Error(`QTH locator ${locator}: 4 or 6 characters, e.g. JO82 or JO82lj`);
     return {
         format: SETTINGS_FORMAT,
         version: SETTINGS_VERSION,
         program: text40(data.program),
         exported: text40(data.exported),
         callsign: text40(data.callsign),
-        locator: text40(data.locator),
+        locator,
         page: strings(data.page, "page"),
         layout: data.layout === undefined ? {} : strings(data.layout, "layout"),
     };

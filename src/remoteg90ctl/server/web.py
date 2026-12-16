@@ -1153,7 +1153,7 @@ class _WebClient:
         monitor = SystemMonitor(
             self._processes,
             disk_path=core.state_dir,
-            clock_synchronized=lambda: core.audio.clock.synchronized if core.audio else None,
+            clock_synchronized=lambda: core.clock.synchronized,
         )
         while True:
             extra: dict[str, object] = {} if self._pages is None else {"pages": self._pages()}

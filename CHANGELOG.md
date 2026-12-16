@@ -15,6 +15,18 @@ section 11:
 
 ## [Unreleased]
 
+### Fixed
+
+- Importing settings: the page settings go first and the QTH locator last,
+  checked before anything is sent, so a refusal no longer leaves a new
+  locator with the old settings.
+- EmComm no longer says the server's clock is not synchronised on a server
+  without `[audio]`: the clock is watched without it too.
+- A transmission ended by its very first lease renewal (the operator
+  watchdog) no longer leaves an idle renewal timer running.
+- The JS8 and EmComm previews name the guard's own duty-cycle window instead
+  of a fixed 10 minutes.
+
 ### Safety
 
 - config.toml upload (D72), after the review of 2026-12-16: the upload window

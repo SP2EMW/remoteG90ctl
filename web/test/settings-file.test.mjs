@@ -38,3 +38,11 @@ test("the question names a change of locator and another account", () => {
   const same = describeImport(parseSettingsFile(makeSettingsFile("1", "SP1ABC", "JO82LJ", page, {})), "SP1ABC", "JO82lj");
   assert.doesNotMatch(same, /locator|another account/);
 });
+
+test("a locator the server would refuse is refused before anything changes", () => {
+  const file = (locator) => JSON.stringify({ format: "remoteg90ctl-settings", version: 1, locator, page: {} });
+  assert.throws(() => parseSettingsFile(file("JO8")), /QTH locator JO8/);
+  assert.throws(() => parseSettingsFile(file("ZZ82")), /QTH locator/);
+  assert.equal(parseSettingsFile(file("jo82LJ")).locator, "jo82LJ");
+  assert.equal(parseSettingsFile(file("")).locator, "");
+});

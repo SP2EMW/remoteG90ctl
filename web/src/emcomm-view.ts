@@ -155,6 +155,7 @@ function duration(seconds: number): string {
 export class EmcommView {
   private readonly exercise = el<HTMLInputElement>("emcomm-exercise");
   private dutyMost = 420; // the guard's duty_max_tx_s (D31, D71), read with the limits
+  private dutyWindow = 600; // and its duty_window_s (review 2026-12-16, D2)
   private readonly rows = el<HTMLElement>("emcomm-rows");
   private readonly search = el<HTMLInputElement>("emcomm-search");
   private readonly form = el<HTMLFormElement>("emcomm-form");
@@ -879,6 +880,8 @@ export class EmcommView {
     const used = guard?.duty?.used_s;
     if (typeof hard !== "number" || typeof most !== "number" || typeof used !== "number") return null;
     this.dutyMost = most;
+    const span = guard?.limits?.duty_window_s;
+    if (typeof span === "number" && span > 0) this.dutyWindow = span;
     return mode === "RTTY" ? Math.min(hard, most - used) : most - used;
   }
 
@@ -944,7 +947,7 @@ export class EmcommView {
     el("emcomm-preview-facts").textContent =
       `${mode} to ${prepared.to}, ${mode === "RTTY" ? "mark on" : "dial"} ${prepared.hz === null ? "?" : (prepared.hz / 1000).toFixed(3)} kHz, ${prepared.power}. ` +
       (prepared.how === "" ? "" : `${prepared.how}. `) +
-      `About ${Math.ceil(prepared.seconds)} s on the air (${share} % of the ${this.dutyMost} s allowed in 10 minutes).`;
+      `About ${Math.ceil(prepared.seconds)} s on the air (${share} % of the ${this.dutyMost} s allowed in ${Math.round(this.dutyWindow / 60)} minutes).`;
     el("emcomm-preview-changed").textContent = prepared.changed.length === 0 ? "" : `Replaced for ${mode}: ${prepared.changed.join(", ")}`;
     // Somebody else's words under the operator's callsign (D68, Third parties).
     el("emcomm-preview-group").hidden = !prepared.to.startsWith("@");
