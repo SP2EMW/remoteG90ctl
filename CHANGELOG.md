@@ -15,35 +15,19 @@ section 11:
 
 ## [Unreleased]
 
-### Fixed
-
-- Importing settings: the page settings go first and the QTH locator last,
-  checked before anything is sent, so a refusal no longer leaves a new
-  locator with the old settings.
-- EmComm no longer says the server's clock is not synchronised on a server
-  without `[audio]`: the clock is watched without it too.
-- A transmission ended by its very first lease renewal (the operator
-  watchdog) no longer leaves an idle renewal timer running.
-- The JS8 and EmComm previews name the guard's own duty-cycle window instead
-  of a fixed 10 minutes.
-
-### Safety
-
-- config.toml upload (D72), after the review of 2026-12-16: the upload window
-  says that restarting the guard keys the radio for a fraction of a second
-  (have it in SSB, D23); a staged file older than 90 s, or left from before
-  the server started, is never applied; the helper also rolls back when a
-  service is active but restarts by itself (checked again 5 s later).
-
 ### Safety
 
 - **config.toml from the page** (decisions.md D72): the administrator uploads
   a new configuration; it is checked by the rules of the start (the limits of
   rule 4 included) by the server and again by a root helper
   (`remoteg90ctl-config.path` / `.service`), which keeps a copy, replaces the
-  file, restarts the guard and the server, and puts the copy back if they are
-  not up after 20 s. Refused while transmitting; from the upload to the
-  restart the server refuses new transmissions (`config_changing`).
+  file and restarts the guard and the server. If either is not active 20 s
+  later, or 5 s after that is no longer active or has restarted by itself, the
+  copy goes back. Refused while transmitting; from the upload to the restart
+  the server refuses new transmissions (`config_changing`). A staged file
+  older than 90 s, or left from before the server started, is never applied.
+  The upload window says that restarting the guard keys the radio for a
+  fraction of a second (have it in SSB, D23).
 - The account's **QTH locator can be changed**, only by importing a settings
   file (decisions.md D54): checked as for a new account, refused while the
   account transmits, logged; the ITU region and so the bands it may transmit
@@ -68,6 +52,18 @@ section 11:
   FT8/FT4 decoding switches it on and Stop switches it off. The first time it
   still asks for your consent to connect to PSK Reporter's feed; a "Heard by"
   switched on with its button stays on after Stop.
+
+### Fixed
+
+- Importing settings: the page settings go first and the QTH locator last,
+  checked before anything is sent, so a refusal no longer leaves a new
+  locator with the old settings.
+- EmComm no longer says the server's clock is not synchronised on a server
+  without `[audio]`: the clock is watched without it too.
+- A transmission ended by its very first lease renewal (the operator
+  watchdog) no longer leaves an idle renewal timer running.
+- The JS8 and EmComm previews name the guard's own duty-cycle window instead
+  of a fixed 10 minutes.
 
 ## [0.13.0rc3] — 2026-12-15
 
