@@ -162,6 +162,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **Konta:** logujesz się swoim znakiem; w danej chwili pracuje jeden
   operator. Pierwsze konto to administrator: może ze strony zrestartować
   serwer i świadomym kliknięciem przejąć stację od innego konta.
+  Okno konta eksportuje do pliku ustawienia strony, układ okien i lokator QTH
+  i importuje je z powrotem (bez ustawień radia).
 - **Narzędzie wiersza poleceń** na serwerze (stan, CAT, testy) i kreator
   konfiguracji (po angielsku albo po polsku), który przeprowadza przez
   sprawdzenie sprzętu.

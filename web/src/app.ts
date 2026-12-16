@@ -137,6 +137,7 @@ import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit,
 import { CREDIT, HeardBy, type HeardReport } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing } from "./lease.js";
+import { describeImport, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
@@ -2428,6 +2429,20 @@ function loadLayout(key: string): string | null {
   return loadSetting(key);
 }
 
+// This browser's layout, for the settings file.
+function layoutSettings(): Record<string, string> {
+  const layout: Record<string, string> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i);
+      if (name?.startsWith(LAYOUT_PREFIX)) layout[name.slice(LAYOUT_PREFIX.length)] = localStorage.getItem(name) ?? "";
+    }
+  } catch {
+    // no storage: no layout of its own
+  }
+  return layout;
+}
+
 function saveLayout(key: string, value: string | null): void {
   try {
     localStorage.setItem(LAYOUT_PREFIX + key, value ?? "");
@@ -4027,6 +4042,7 @@ class AccountUi {
   private readonly button = el<HTMLButtonElement>("account-open");
   private firstAccount = false;
   private connection: Connection | null = null;
+  private account: { callsign: string; locator: string; admin: boolean } | null = null;
 
   constructor() {
     for (const dialog of [this.login, this.create, this.takeOver]) {
@@ -4058,6 +4074,60 @@ class AccountUi {
       el<HTMLElement>("account-error").textContent = "";
       this.menu.showModal();
     });
+    el<HTMLButtonElement>("settings-export").addEventListener("click", () => void this.exportSettings());
+    const file = el<HTMLInputElement>("settings-file");
+    el<HTMLButtonElement>("settings-import").addEventListener("click", () => file.click());
+    file.addEventListener("change", () => {
+      const chosen = file.files?.[0];
+      file.value = "";
+      if (chosen !== undefined) void this.importSettings(chosen);
+    });
+  }
+
+  // Settings as a file (owner's decision 2026-12-15): page settings, the
+  // window layout and the QTH locator; never the radio's settings (rule 18).
+  private async exportSettings(): Promise<void> {
+    const account = this.account;
+    if (account === null) return;
+    const status = this.connection !== null ? await this.connection.request("status") : {};
+    const version = typeof status.version === "string" ? status.version : "";
+    const text = makeSettingsFile(version, account.callsign, account.locator, settings, layoutSettings());
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    link.download = `remoteg90ctl-settings-${account.callsign.replace(/\//g, "-")}-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  }
+
+  private async importSettings(chosen: File): Promise<void> {
+    const account = this.account;
+    const error = el<HTMLElement>("account-error");
+    error.textContent = "";
+    if (account === null) return;
+    let file;
+    try {
+      file = parseSettingsFile(await chosen.text());
+    } catch (exc) {
+      error.textContent = exc instanceof Error ? exc.message : String(exc);
+      return;
+    }
+    if (!window.confirm(describeImport(file, account.callsign, account.locator))) return;
+    if (file.locator !== "" && file.locator.toUpperCase() !== account.locator.toUpperCase()) {
+      const answer = await api("PUT", "/api/locator", { locator: file.locator });
+      if (answer.ok !== true) {
+        error.textContent = `QTH locator: ${String(answer.message ?? answer.error)}; nothing imported`;
+        return;
+      }
+    }
+    window.clearTimeout(settingsTimer);
+    await sendSettings(); // what this page changed, first: the file's values win
+    const answer = await api("PUT", "/api/settings", { page: file.page });
+    if (answer.ok !== true) {
+      error.textContent = `page settings: ${String(answer.message ?? answer.error)}`;
+      return;
+    }
+    for (const [key, value] of Object.entries(file.layout)) saveLayout(key, value === "" ? null : value);
+    location.reload();
   }
 
   // The page's connection, once logged in: checked again before reconnecting.
@@ -4154,6 +4224,7 @@ class AccountUi {
   }
 
   private loggedIn(account: { callsign: string; locator: string; admin: boolean }): void {
+    this.account = account;
     if (this.login.open) this.login.close();
     this.button.textContent = account.callsign;
     this.button.hidden = false;

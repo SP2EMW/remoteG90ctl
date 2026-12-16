@@ -234,6 +234,7 @@ class WebTransport:
         app.router.add_delete("/api/accounts/{callsign}", self._api_delete_account)
         app.router.add_get("/api/settings", self._api_settings)
         app.router.add_put("/api/settings", self._api_save_settings)
+        app.router.add_put("/api/locator", self._api_set_locator)
         app.router.add_get("/api/logbook.adi", self._api_export_log)
         app.router.add_post("/api/logbook/import", self._api_import_log)
         app.router.add_get("/api/emcomm.{format:txt|csv}", self._api_export_emcomm)
@@ -578,6 +579,28 @@ class WebTransport:
             return self._api_error(exc.code, exc.message)
         self._accounts.save_settings(account.callsign, {**account.settings, "page": merged})
         return web.json_response({"ok": True})
+
+    async def _api_set_locator(self, request: web.Request) -> web.Response:
+        """The account's QTH locator, from an imported settings file (D54, 2026-12-15).
+
+        Its ITU region decides where the account may transmit (rule 17), so it
+        is never changed while the account transmits.
+        """
+        account = self._account_of(request)
+        if account is None:
+            return self._api_error("not_logged_in", "log in first")
+        try:
+            locator = (await self._body(request)).get("locator")
+            if self._core.tx_account() == account.callsign:
+                raise AccountsError("account_busy", "not while this account transmits")
+            old, new = self._accounts.set_locator(account.callsign, locator)
+        except AccountsError as exc:
+            return self._api_error(exc.code, exc.message)
+        if old != new:
+            logger.warning(
+                "account_locator_changed", extra=kv(account=account.callsign, old=old, new=new)
+            )
+        return web.json_response({"ok": True, "locator": new})
 
     # SSTV transmission (D66): the picture, too large for a WebSocket message.
 

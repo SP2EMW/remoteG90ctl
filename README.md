@@ -159,6 +159,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
 - **Accounts:** you log in with your callsign; one operator at a time. The
   first account is the administrator: it can restart the server from the page
   and, with an explicit click, take the station over from another account.
+  The account window exports the page's settings, the window layout and the
+  QTH locator to a file and imports them back (not the radio's settings).
 - **A command-line tool** on the server for status, CAT and tests, and a setup
   wizard (English or Polish) that walks you through the hardware checks.
 

@@ -15,8 +15,19 @@ section 11:
 
 ## [Unreleased]
 
+### Safety
+
+- The account's **QTH locator can be changed**, only by importing a settings
+  file (decisions.md D54): checked as for a new account, refused while the
+  account transmits, logged; the ITU region and so the bands it may transmit
+  in follow it. Until now it was set only when the account was made.
+
 ### Added
 
+- Account window: **Export settings** and **Import settings**: a JSON file
+  with the page's settings, this browser's window layout and the QTH locator,
+  to move them to another device or keep a copy. The import says what it will
+  change and asks first. The radio's settings are not in it.
 - Resources window: the **open pages** (administrator only): which account,
   which browser, how long connected and how much was sent and received.
 

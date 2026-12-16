@@ -420,6 +420,7 @@ A browser logs in to a station account over plain HTTP JSON routes, then opens
 | `GET /api/accounts` | — | `accounts` (administrator only) |
 | `POST /api/accounts` | `callsign`, `locator`, `password` | `account` (administrator only, 403 `forbidden` otherwise) |
 | `DELETE /api/accounts/{callsign}` | — | deletes it and closes its pages (administrator only; it cannot delete itself) |
+| `PUT /api/locator` | `locator` | `locator` as kept: the account's QTH locator, checked as for a new account; 409 `account_busy` while the account transmits (D54) |
 | `GET /api/settings` | — | `page`: the page's own settings kept on the account (string keys and values) |
 | `POST /api/sstv/picture?mode=…` | the picture as the body: raw RGB, 3 bytes a pixel, row by row; 320×256 for `Martin 1`, `Martin 2`, `Scottie 1` and `Scottie 2`, 320×240 for `Robot 36` | `picture` (its id, for `sstv_start`), `mode`; the account's last picture only (D66). 409 `account_busy` while another account uses the station |
 | `PUT /api/settings` | `page` (strings, 32 KiB): added to the settings kept, a key sent replacing the kept one; at most 200 in all | — |
