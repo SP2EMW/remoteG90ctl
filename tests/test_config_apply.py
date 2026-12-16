@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -18,19 +20,26 @@ CHANGED = EXAMPLE.replace("duty_max_tx_s = 420", "duty_max_tx_s = 300")
 
 
 class FakeSystem(System):
-    """systemctl recorded; ``down`` is-active answers fail before any succeed."""
+    """systemctl recorded; after each of the first ``down`` restarts the
+    services do not come up; ``flapping``: active, but restarted between the
+    two looks."""
 
-    def __init__(self, down: int = 0) -> None:
-        super().__init__(run=self._run, sleep=lambda s: None, clock=lambda: 1_800_000_000.0)
+    def __init__(self, down: int = 0, *, flapping: bool = False) -> None:
+        super().__init__(run=self._run, sleep=lambda s: None, clock=time.time)
         self.calls: list[list[str]] = []
         self.down = down
+        self.flapping = flapping
+        self.looks = 0
 
-    def _run(self, args: Sequence[str]) -> int:
+    def _run(self, args: Sequence[str]) -> str:
         self.calls.append(list(args))
-        if args[1] == "is-active" and self.down > 0:
-            self.down -= 1
-            return 3
-        return 0
+        if args[1] != "show":
+            return ""
+        self.looks += 1
+        if self.restarts <= self.down:
+            return "NRestarts=3\nActiveState=activating\n"
+        restarts = self.looks // len(config_apply.UNITS) if self.flapping else 0
+        return f"NRestarts={restarts}\nActiveState=active\n"
 
     @property
     def restarts(self) -> int:
@@ -182,3 +191,31 @@ def test_outcome_has_every_field() -> None:
         "backup",
         "at",
     }
+
+
+def test_a_server_restarting_by_itself_is_not_up(files: tuple[Path, Path]) -> None:
+    """Active at both looks but restarted in between: rolled back (review W3)."""
+    staged, config = files
+    staged.write_text(CHANGED)
+    system = FakeSystem(flapping=True)
+    outcome = apply(staged, config, system)
+    assert outcome is not None
+    assert outcome.status == "failed"  # it keeps flapping after the roll back too
+    assert config.read_text() == EXAMPLE
+    assert system.restarts == 2
+
+
+def test_a_staged_file_left_behind_is_not_applied(files: tuple[Path, Path]) -> None:
+    """Older than the server's hold on TX: refused and removed (review W2)."""
+    staged, config = files
+    staged.write_text(CHANGED)
+    old = time.time() - config_apply.MAX_AGE_S - 10
+    os.utime(staged, (old, old))
+    system = FakeSystem()
+    outcome = apply(staged, config, system)
+    assert outcome is not None
+    assert outcome.status == "refused"
+    assert "older" in outcome.message
+    assert config.read_text() == EXAMPLE
+    assert not staged.exists()
+    assert system.calls == []

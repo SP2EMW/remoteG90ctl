@@ -911,3 +911,19 @@ async def test_config_upload_is_checked_staged_and_holds_transmissions(
     assert answer["changing"] is False
     assert (await ask(ws, "tx_request", antenna_confirmed=True))["ok"]
     await ws.close()
+
+
+async def test_a_config_staged_before_the_start_is_dropped(
+    config_site: tuple[System, TestClient[Any, Any], ConfigFiles],
+) -> None:
+    """Never applied later by surprise (review 2026-12-16, W2)."""
+    system, _, files = config_site
+    files.staged.write_text(EXAMPLE_CONFIG)
+    transport = WebTransport(
+        system.core,
+        (LISTEN,),
+        accounts=AccountStore(system.config.server.state_dir),
+        config_files=files,
+    )
+    transport.drop_stale_upload()
+    assert not files.staged.exists()

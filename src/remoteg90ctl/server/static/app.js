@@ -2693,7 +2693,9 @@ class ConfigUpload {
                 : `${chosen.name} against ${String(current.path)}: ${changed} lines differ (- now, + after). ` +
                     "Apply: the server checks it by the rules of the start; the file is replaced with a copy of the current one kept, " +
                     "and the guard and the server restart (any transmission ends; none can start until then). " +
-                    "If they do not come up within 20 s, the current file is put back.";
+                    "Restarting the guard opens the radio's port, which keys the radio for a fraction of a second " +
+                    "(measurements, item 8): have the radio in SSB, not CW, AM or FM (D23). " +
+                    "If they do not come up within 25 s, the current file is put back.";
         if (current.helper !== true && changed > 0)
             this.state.textContent = "This installation cannot replace the file yet: run the installer again.";
         this.applyButton.hidden = changed === 0 || current.helper !== true;
