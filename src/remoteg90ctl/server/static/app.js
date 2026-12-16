@@ -34,6 +34,7 @@ import { CREDIT, HeardBy } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing } from "./lease.js";
 import { describeImport, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
+import { changesOnly, diffLines } from "./line-diff.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
@@ -2617,6 +2618,125 @@ class AboutWindow {
         });
     }
 }
+// config.toml from and to the page (D72, owner's decision 2026-12-15):
+// administrator only. The server checks an uploaded file by the rules of the
+// start and stages it; a root helper checks it again, keeps a copy, replaces
+// it and restarts the guard and the server, and puts the copy back if they do
+// not come up. Nothing is sent before the operator has seen the changes.
+const CONFIG_POLL_MS = 2000;
+const CONFIG_WAIT_MS = 150000;
+class ConfigUpload {
+    constructor() {
+        this.dialog = el("config-dialog");
+        this.summary = el("config-summary");
+        this.diff = el("config-diff");
+        this.problems = el("config-problems");
+        this.state = el("config-state");
+        this.applyButton = el("config-apply");
+        this.text = "";
+        el("config-download").addEventListener("click", () => void this.download());
+        const file = el("config-file");
+        el("config-upload").addEventListener("click", () => file.click());
+        file.addEventListener("change", () => {
+            const chosen = file.files?.[0];
+            file.value = "";
+            if (chosen !== undefined)
+                void this.preview(chosen);
+        });
+        el("config-cancel").addEventListener("click", () => this.dialog.close());
+        this.applyButton.addEventListener("click", () => void this.apply());
+    }
+    async download() {
+        const answer = await api("GET", "/api/config");
+        if (answer.ok !== true || typeof answer.text !== "string") {
+            errorBox.show(`config.toml: ${String(answer.message ?? answer.error)}`);
+            return;
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([answer.text], { type: "text/plain" }));
+        link.download = `config-${new Date().toISOString().slice(0, 10)}.toml`;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    }
+    async preview(chosen) {
+        this.problems.replaceChildren();
+        this.state.textContent = "";
+        this.diff.replaceChildren();
+        this.applyButton.hidden = true;
+        if (chosen.size > 64 * 1024) {
+            errorBox.show("config.toml: the file is larger than 64 KiB");
+            return;
+        }
+        this.text = await chosen.text();
+        const current = await api("GET", "/api/config");
+        if (current.ok !== true || typeof current.text !== "string") {
+            errorBox.show(`config.toml: ${String(current.message ?? current.error)}`);
+            return;
+        }
+        const lines = diffLines(current.text, this.text);
+        const changed = lines.filter((line) => line.kind !== " ").length;
+        for (const line of changesOnly(lines)) {
+            const row = document.createElement("div");
+            if (line === null) {
+                row.className = "gap";
+                row.textContent = "…";
+            }
+            else {
+                row.className = line.kind === "+" ? "add" : line.kind === "-" ? "del" : "";
+                row.textContent = `${line.kind} ${line.text}`; // as text, never HTML
+            }
+            this.diff.append(row);
+        }
+        this.summary.textContent =
+            changed === 0
+                ? `${chosen.name}: the same as ${String(current.path)}; nothing to apply.`
+                : `${chosen.name} against ${String(current.path)}: ${changed} lines differ (- now, + after). ` +
+                    "Apply: the server checks it by the rules of the start; the file is replaced with a copy of the current one kept, " +
+                    "and the guard and the server restart (any transmission ends; none can start until then). " +
+                    "If they do not come up within 20 s, the current file is put back.";
+        if (current.helper !== true && changed > 0)
+            this.state.textContent = "This installation cannot replace the file yet: run the installer again.";
+        this.applyButton.hidden = changed === 0 || current.helper !== true;
+        this.dialog.showModal();
+    }
+    async apply() {
+        this.applyButton.hidden = true;
+        this.problems.replaceChildren();
+        this.state.textContent = "checking…";
+        const answer = await api("POST", "/api/config", { text: this.text });
+        if (answer.ok !== true) {
+            this.state.textContent = `Refused: ${String(answer.message ?? answer.error)}`;
+            if (Array.isArray(answer.problems)) {
+                for (const problem of answer.problems) {
+                    const item = document.createElement("li");
+                    item.textContent = String(problem);
+                    this.problems.append(item);
+                }
+            }
+            return;
+        }
+        const sha = String(answer.sha256);
+        this.state.textContent = "Applying: the guard and the server restart; the page reconnects…";
+        const end = Date.now() + CONFIG_WAIT_MS;
+        while (Date.now() < end) {
+            await new Promise((resolve) => window.setTimeout(resolve, CONFIG_POLL_MS));
+            const poll = await api("GET", "/api/config/result");
+            const result = poll.result;
+            if (poll.ok !== true || result === null || result === undefined || result.sha256 !== sha)
+                continue;
+            this.state.textContent = `${String(result.status)}: ${String(result.message)}`;
+            if (Array.isArray(result.problems)) {
+                for (const problem of result.problems) {
+                    const item = document.createElement("li");
+                    item.textContent = String(problem);
+                    this.problems.append(item);
+                }
+            }
+            return;
+        }
+        this.state.textContent = "No answer from the helper: see the server's journal (remoteg90ctl-config.service).";
+    }
+}
 class ResourceWindow {
     constructor() {
         this.box = el("resources");
@@ -3999,6 +4119,8 @@ class AccountUi {
             `QTH locator ${account.locator}${account.admin ? " · administrator: manages the accounts, restarts the server" : ""}`;
         el("add-account").hidden = !account.admin;
         el("server-restart").hidden = !account.admin;
+        el("config-download").hidden = !account.admin; // config.toml (D72)
+        el("config-upload").hidden = !account.admin;
         el("system-log-open").hidden = !account.admin; // the server's log: administrator only
     }
     async submitLogin() {
@@ -6747,6 +6869,7 @@ async function main() {
     const view = new Waterfall();
     const radio = new Radio(view);
     const resources = new ResourceWindow();
+    new ConfigUpload();
     const systemLog = new LogWindow();
     const connection = new Connection(view, radio, resources, systemLog);
     systemLog.send = (type) => connection.send(type);

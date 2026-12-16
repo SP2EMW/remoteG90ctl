@@ -161,6 +161,9 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   and, with an explicit click, take the station over from another account.
   The account window exports the page's settings, the window layout and the
   QTH locator to a file and imports them back (not the radio's settings).
+  The administrator downloads and uploads `config.toml` in the Resources
+  window: checked, shown as changes, applied with a restart, and put back if
+  the services do not come up.
 - **A command-line tool** on the server for status, CAT and tests, and a setup
   wizard (English or Polish) that walks you through the hardware checks.
 

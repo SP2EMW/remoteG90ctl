@@ -43,6 +43,7 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 from aiohttp.typedefs import Handler
 
+from remoteg90ctl import config_apply
 from remoteg90ctl.audio.opus import OpusUnavailableError
 from remoteg90ctl.audio.source import AUDIO_SAMPLE_RATE
 from remoteg90ctl.logging_setup import kv
@@ -120,6 +121,8 @@ _API_STATUS = {
     "unknown_account": 404,
     "account_exists": 409,
     "account_busy": 409,
+    "tx_busy": 409,
+    "config_unavailable": 503,
     "no_log": 404,
     "login_throttled": 429,
     "accounts_unavailable": 503,
@@ -165,6 +168,16 @@ def browser_of(user_agent: str) -> str:
     return ", ".join(x for x in (name, system) if x) or "unknown"
 
 
+@dataclass(frozen=True)
+class ConfigFiles:
+    """config.toml and the files shared with remoteg90ctl-config-apply (D72)."""
+
+    path: Path  # the server's own configuration
+    staged: Path = config_apply.STAGED
+    result: Path = config_apply.RESULT
+    helper_unit: Path = config_apply.HELPER_UNIT
+
+
 @dataclass
 class Traffic:
     """Bytes over browser WebSockets, by kind (waterfall lines, audio, messages)."""
@@ -195,8 +208,11 @@ class WebTransport:
         js8_mailbox: Mailbox | None = None,
         emcomm: EmcommLog | None = None,
         require_tailnet_identity: bool = True,
+        config_files: ConfigFiles | None = None,
     ) -> None:
         self._core = core
+        self._config_files = config_files  # downloading and uploading config.toml (D72)
+        self._config_sha: str | None = None  # the upload the helper has not answered yet
         self._accounts = accounts
         core.accounts = accounts
         core.logbook = logbook
@@ -235,6 +251,9 @@ class WebTransport:
         app.router.add_get("/api/settings", self._api_settings)
         app.router.add_put("/api/settings", self._api_save_settings)
         app.router.add_put("/api/locator", self._api_set_locator)
+        app.router.add_get("/api/config", self._api_config)
+        app.router.add_post("/api/config", self._api_upload_config)
+        app.router.add_get("/api/config/result", self._api_config_result)
         app.router.add_get("/api/logbook.adi", self._api_export_log)
         app.router.add_post("/api/logbook/import", self._api_import_log)
         app.router.add_get("/api/emcomm.{format:txt|csv}", self._api_export_emcomm)
@@ -602,6 +621,103 @@ class WebTransport:
             )
         return web.json_response({"ok": True, "locator": new})
 
+    # config.toml from and to the page (D72): administrator only.
+
+    def _config_files_or_error(self) -> ConfigFiles:
+        if self._config_files is None:
+            raise AccountsError("config_unavailable", "this server was started without a file")
+        return self._config_files
+
+    async def _api_config(self, request: web.Request) -> web.Response:
+        try:
+            self._admin(request)
+            where = self._config_files_or_error()
+            text = await asyncio.to_thread(where.path.read_text, encoding="utf-8")
+        except AccountsError as exc:
+            return self._api_error(exc.code, exc.message)
+        except (OSError, UnicodeDecodeError) as exc:
+            return self._api_error("config_unavailable", f"cannot read the file: {exc}")
+        return web.json_response(
+            {
+                "ok": True,
+                "path": str(where.path),
+                "text": text,
+                "helper": where.helper_unit.exists(),
+            }
+        )
+
+    async def _api_upload_config(self, request: web.Request) -> web.Response:
+        """Checked, staged for the helper; new transmissions wait for the restart."""
+        try:
+            admin = self._admin(request)
+            where = self._config_files_or_error()
+            text = (await self._body(request, config_apply.MAX_CONFIG_BYTES * 2)).get("text")
+            if not isinstance(text, str) or len(text.encode()) > config_apply.MAX_CONFIG_BYTES:
+                raise AccountsError(
+                    "invalid_value", f"text: at most {config_apply.MAX_CONFIG_BYTES} bytes"
+                )
+            problems = config_apply.validate(text)
+            if problems:
+                return web.json_response(
+                    {
+                        "ok": False,
+                        "error": "invalid_value",
+                        "message": "the configuration is not valid",
+                        "problems": problems,
+                    },
+                    status=400,
+                )
+            if not where.helper_unit.exists():
+                raise AccountsError(
+                    "config_unavailable",
+                    "this installation cannot replace the file: run the installer again",
+                )
+            current = await asyncio.to_thread(where.path.read_text, encoding="utf-8")
+            if text == current:
+                raise AccountsError("invalid_value", "the same as the current file")
+            refusal = await self._core.begin_config_change()
+            if refusal is not None:
+                raise AccountsError("tx_busy", refusal)
+        except AccountsError as exc:
+            return self._api_error(exc.code, exc.message)
+        except (OSError, UnicodeDecodeError) as exc:
+            return self._api_error("config_unavailable", f"cannot read the file: {exc}")
+        data = text.encode()
+        sha = config_apply.digest(data)
+        try:
+            await asyncio.to_thread(_stage, where, data)
+        except OSError as exc:
+            self._core.end_config_change()
+            return self._api_error("config_unavailable", f"cannot stage the file: {exc}")
+        self._config_sha = sha
+        logger.warning("config_upload_staged", extra=kv(account=admin.callsign, sha256=sha))
+        return web.json_response({"ok": True, "sha256": sha})
+
+    async def _api_config_result(self, request: web.Request) -> web.Response:
+        """The helper's last outcome; a refusal ends the hold on transmissions."""
+        try:
+            self._admin(request)
+            where = self._config_files_or_error()
+        except AccountsError as exc:
+            return self._api_error(exc.code, exc.message)
+        result: object = None
+        try:
+            raw = await asyncio.to_thread(where.result.read_bytes)
+            result = json.loads(raw[: config_apply.MAX_CONFIG_BYTES])
+        except (OSError, ValueError):
+            result = None
+        if (
+            isinstance(result, dict)
+            and self._config_sha is not None
+            and result.get("sha256") == self._config_sha
+            and result.get("status") not in ("applied", "rolled_back")
+        ):
+            self._core.end_config_change()  # nothing was restarted
+            self._config_sha = None
+        return web.json_response(
+            {"ok": True, "result": result, "changing": self._core.config_changing}
+        )
+
     # SSTV transmission (D66): the picture, too large for a WebSocket message.
 
     async def _api_sstv_picture(self, request: web.Request) -> web.Response:
@@ -736,6 +852,19 @@ class WebTransport:
         logger.warning("account_deleted", extra=kv(account=callsign, by=admin.callsign))
         self._close_pages(callsign=callsign)
         return web.json_response({"ok": True})
+
+
+def _stage(where: ConfigFiles, data: bytes) -> None:
+    """The file for the helper, whole or not at all (the path unit sees the final name)."""
+    where.result.unlink(missing_ok=True)  # an old outcome is not this upload's
+    tmp = where.staged.with_name(f".{where.staged.name}.new")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, where.staged)
 
 
 # Requests answered at once, ahead of the page's queue (see serve()).

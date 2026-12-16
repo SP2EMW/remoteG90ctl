@@ -156,6 +156,12 @@ systemctl status remoteg90ctl-guard remoteg90ctl-server
   ustawia administrator w oknie „DX cluster” na stronie. Ręcznie: skopiuj
   `remoteg90ctl-cluster.socket` i `remoteg90ctl-cluster.service` jak wyżej
   i `sudo systemctl enable --now remoteg90ctl-cluster.socket`.
+- `config.toml` wgrany ze strony (okno Resources, administrator; decisions.md
+  D72) podmienia `remoteg90ctl-config.service`, uruchamiany przez
+  `remoteg90ctl-config.path`; `install.sh` instaluje obie i włącza jednostkę
+  `.path`. Helper trzyma 10 najnowszych kopii poprzedniego pliku jako
+  `/etc/remoteg90ctl/config.toml.<czas UTC>.bak` i przywraca go, jeśli usługi
+  nie wstaną. Jego dziennik: `journalctl -u remoteg90ctl-config`.
 - Dzienniki: `journalctl -u remoteg90ctl-guard -u remoteg90ctl-server`.
   Dziennik nadawania: `/var/lib/remoteg90ctl/tx.jsonl` (`guard.tx_log_path`).
 - **Kolejność: najpierw radio, potem usługi.** Według informacji z internetu

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# remoteG90ctl: a config.toml uploaded from the page (decisions.md D72). The
+# server, without privileges, puts a checked file here; the service below,
+# as root, checks it again, keeps a copy of the current file, replaces it and
+# restarts the guard and the server.
+
+[Unit]
+Description=remoteG90ctl: watch for a config.toml uploaded from the page
+
+[Path]
+PathExists=/run/remoteg90ctl/config-upload.toml
+Unit=remoteg90ctl-config.service
+
+[Install]
+WantedBy=multi-user.target

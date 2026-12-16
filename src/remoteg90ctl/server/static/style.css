@@ -333,6 +333,12 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #heard-table th { color: #8fa3bb; position: sticky; top: 0; background: #0b1018; }
 #heard-table td:nth-child(4), #heard-table td:nth-child(7) { text-align: right; }
 #heard-dialog { max-width: 34em; }
+#config-dialog { width: min(52em, 92vw); }
+#config-diff { max-height: 50vh; overflow: auto; font-size: 0.85em; margin: 0.5em 0; padding: 0.4em; border: 1px solid #555; white-space: pre; }
+#config-diff .add { color: #6c6; }
+#config-diff .del { color: #e66; }
+#config-diff .gap { color: #888; }
+#config-problems { color: #e66; }
 /* While "Heard by" is on, the lists of the scans are not those of the map. */
 #propagation.heard-by :is(#beacon-list-title, #beacon-list-wrap, #scan-list-title, #scan-list-wrap) { display: none; }
 #beacon-list-wrap { max-height: 8.5em; overflow-y: auto; margin-top: 0.3em; flex-shrink: 0; }

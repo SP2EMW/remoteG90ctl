@@ -17,6 +17,13 @@ section 11:
 
 ### Safety
 
+- **config.toml from the page** (decisions.md D72): the administrator uploads
+  a new configuration; it is checked by the rules of the start (the limits of
+  rule 4 included) by the server and again by a root helper
+  (`remoteg90ctl-config.path` / `.service`), which keeps a copy, replaces the
+  file, restarts the guard and the server, and puts the copy back if they are
+  not up after 20 s. Refused while transmitting; from the upload to the
+  restart the server refuses new transmissions (`config_changing`).
 - The account's **QTH locator can be changed**, only by importing a settings
   file (decisions.md D54): checked as for a new account, refused while the
   account transmits, logged; the ITU region and so the bands it may transmit
@@ -24,6 +31,10 @@ section 11:
 
 ### Added
 
+- Resources window: **download config.toml** and **upload config.toml**
+  (administrator only, D72), with the changes shown before anything is sent
+  and the outcome after the restart. Run `install.sh` once more to install
+  the helper units.
 - Account window: **Export settings** and **Import settings**: a JSON file
   with the page's settings, this browser's window layout and the QTH locator,
   to move them to another device or keep a copy. The import says what it will

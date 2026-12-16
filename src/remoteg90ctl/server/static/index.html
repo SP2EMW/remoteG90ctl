@@ -358,6 +358,17 @@
       <button type="button" id="scan-go">Start</button>
     </div>
   </dialog>
+  <dialog id="config-dialog" aria-label="Upload config.toml">
+    <h2>Upload config.toml</h2>
+    <p id="config-summary"></p>
+    <pre id="config-diff"></pre>
+    <ul id="config-problems"></ul>
+    <p id="config-state" role="status"></p>
+    <div class="dialog-buttons">
+      <button type="button" id="config-cancel">Close</button>
+      <button type="button" id="config-apply">Apply and restart</button>
+    </div>
+  </dialog>
   <dialog id="heard-dialog" aria-label="Heard by">
     <h2>Heard by</h2>
     <p>This shows which stations reported your FT8 and FT4 signals to PSK Reporter. For it this browser connects to a service on the internet that is not a part of this program: <strong>mqtt.pskreporter.info</strong>, run by volunteers.</p>
@@ -417,7 +428,10 @@
     <div id="resources-system"></div>
     <div id="resources-network" title="WebSocket traffic: rate over the last seconds, total since connecting, monthly estimate at the current rate"></div>
     <div id="resources-pages" hidden title="The browser pages open on the server now (administrator only): account, browser, how long connected, bytes sent to it and received from it"><div id="resources-pages-head"></div><table><tbody id="resources-pages-body"></tbody></table></div>
-    <div id="resources-actions"><button id="server-restart" type="button" hidden title="Restart the server program (not the guard): the page reconnects in a few seconds. Refused while transmitting">restart server</button></div>
+    <div id="resources-actions"><button id="server-restart" type="button" hidden title="Restart the server program (not the guard): the page reconnects in a few seconds. Refused while transmitting">restart server</button>
+      <button id="config-download" type="button" hidden title="The server's config.toml, as a file (decisions.md D72); administrator only">download config.toml</button>
+      <button id="config-upload" type="button" hidden title="A new config.toml: checked by the rules of the start, shown as changes against the current file, applied only after you confirm; then the guard and the server restart (decisions.md D72). Refused while transmitting; administrator only">upload config.toml</button>
+      <input type="file" id="config-file" accept=".toml,text/plain" hidden></div>
   </aside>
   <aside id="about" hidden aria-label="About remoteG90ctl">
     <div id="about-title">About <button id="about-close" type="button" title="Close" aria-label="Close">×</button></div>

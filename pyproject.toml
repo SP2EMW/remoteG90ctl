@@ -26,6 +26,7 @@ remoteg90ctl = "remoteg90ctl.cli:main"
 remoteg90ctl-guard = "remoteg90ctl.guard.main:main"
 remoteg90ctl-server = "remoteg90ctl.server.main:main"
 remoteg90ctl-cluster = "remoteg90ctl.cluster.main:main"
+remoteg90ctl-config-apply = "remoteg90ctl.config_apply:main"
 
 [dependency-groups]
 dev = [

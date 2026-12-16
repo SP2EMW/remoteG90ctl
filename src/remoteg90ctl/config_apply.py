@@ -1,0 +1,253 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Apply a config.toml uploaded from the page (decisions.md D72).
+
+Runs as root, started by ``remoteg90ctl-config.path`` when the server has put
+a checked file at ``/run/remoteg90ctl/config-upload.toml``. The server runs
+without privileges and cannot write ``/etc``; this helper does the rest:
+
+1. reads the staged file (a regular file, not a link, at most
+   ``MAX_CONFIG_BYTES``) and removes it,
+2. validates it again by the rules the guard and the server apply at start,
+3. keeps a copy of the current file (the ``KEEP`` newest copies stay),
+4. replaces the file atomically with the same owner and mode,
+5. restarts the guard and the server, and
+6. if either is not active ``WAIT_S`` seconds later, puts the copy back and
+   restarts them again (owner's decision 2026-12-15).
+
+The outcome goes to ``/run/remoteg90ctl/config-result.json`` for the page and
+to the journal. Nothing here transmits: a guard restart ends any lease and
+never restores one (AGENTS.md rule 13); the server refuses new transmissions
+from the upload to the restart.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+import stat
+import subprocess
+import sys
+import time
+import tomllib
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from remoteg90ctl.config import UNIX_LISTEN_PREFIX, ConfigError, parse_config
+from remoteg90ctl.logging_setup import kv, setup_logging
+
+logger = logging.getLogger("remoteg90ctl.config_apply")
+
+STAGED = Path("/run/remoteg90ctl/config-upload.toml")
+RESULT = Path("/run/remoteg90ctl/config-result.json")
+CONFIG = Path("/etc/remoteg90ctl/config.toml")
+HELPER_UNIT = Path("/etc/systemd/system/remoteg90ctl-config.path")
+UNITS = ("remoteg90ctl-guard.service", "remoteg90ctl-server.service")
+MAX_CONFIG_BYTES = 64 * 1024
+KEEP = 10  # copies of earlier files (owner's decision 2026-12-15)
+WAIT_S = 20.0  # for the guard and the server to be active after a restart
+
+
+def validate(text: str) -> list[str]:
+    """The problems the guard and the server would refuse to start with; [] if none."""
+    try:
+        config = parse_config(tomllib.loads(text), "config.toml")
+    except tomllib.TOMLDecodeError as exc:
+        return [f"not valid TOML: {exc}"]
+    except ConfigError as exc:
+        return list(exc.problems)
+    # As the server's check_startup (server/main.py).
+    return [
+        f"server.listen: {entry!r}: the web server listens on TCP loopback addresses only"
+        for entry in config.server.listen
+        if entry.startswith(UNIX_LISTEN_PREFIX)
+    ]
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+@dataclass
+class Outcome:
+    status: str  # applied, unchanged, refused, rolled_back, failed
+    sha256: str = ""
+    message: str = ""
+    problems: list[str] = field(default_factory=list)
+    backup: str = ""
+
+    def as_dict(self, at: float) -> dict[str, object]:
+        return {
+            "status": self.status,
+            "sha256": self.sha256,
+            "message": self.message,
+            "problems": self.problems,
+            "backup": self.backup,
+            "at": at,
+        }
+
+
+def read_staged(path: Path) -> bytes | None:
+    """The staged file's bytes, then the file is gone; None if there is none."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:  # a link (ELOOP) or anything else: refused, and removed
+        path.unlink(missing_ok=True)
+        raise ValueError(f"the staged file cannot be read: {exc.strerror or exc}") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("the staged file is not a regular file")
+        if info.st_size > MAX_CONFIG_BYTES:
+            raise ValueError(f"the staged file is larger than {MAX_CONFIG_BYTES} bytes")
+        data = os.read(fd, MAX_CONFIG_BYTES + 1)
+        if len(data) > MAX_CONFIG_BYTES:
+            raise ValueError(f"the staged file is larger than {MAX_CONFIG_BYTES} bytes")
+        return data
+    finally:
+        os.close(fd)
+        path.unlink(missing_ok=True)
+
+
+def write_like(target: Path, data: bytes, like: os.stat_result) -> None:
+    """Replace ``target`` atomically, with the owner, group and mode of ``like``."""
+    tmp = target.with_name(f".{target.name}.new")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    try:
+        if os.geteuid() == 0:
+            os.fchown(fd, like.st_uid, like.st_gid)
+        os.fchmod(fd, stat.S_IMODE(like.st_mode))
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, target)
+    dir_fd = os.open(target.parent, os.O_RDONLY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
+def keep_backup(config: Path, data: bytes, like: os.stat_result, now: float) -> Path:
+    """A copy of the current file next to it; only the KEEP newest copies stay."""
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
+    backup = config.with_name(f"{config.name}.{stamp}.bak")
+    write_like(backup, data, like)
+    copies = sorted(config.parent.glob(f"{config.name}.*.bak"))
+    for old in copies[:-KEEP]:
+        old.unlink(missing_ok=True)
+    return backup
+
+
+@dataclass
+class System:
+    """What the helper does outside its files; replaced in tests."""
+
+    run: Callable[[Sequence[str]], int] = lambda args: (
+        subprocess.run(  # noqa: S603
+            list(args), check=False
+        ).returncode
+    )
+    sleep: Callable[[float], None] = time.sleep
+    clock: Callable[[], float] = time.time
+
+    def restart(self) -> None:
+        self.run(["systemctl", "restart", *UNITS])
+
+    def all_active(self) -> bool:
+        return all(self.run(["systemctl", "is-active", "--quiet", unit]) == 0 for unit in UNITS)
+
+
+def apply(staged: Path, config: Path, system: System) -> Outcome | None:
+    """The whole change; None when there was nothing staged."""
+    try:
+        data = read_staged(staged)
+    except ValueError as exc:
+        return Outcome("refused", message=str(exc))
+    if data is None:
+        return None
+    sha = digest(data)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return Outcome("refused", sha, "the file is not UTF-8 text")
+    problems = validate(text)
+    if problems:
+        return Outcome("refused", sha, "the configuration is not valid", problems)
+    like = config.stat()
+    current = config.read_bytes()
+    if current == data:
+        return Outcome("unchanged", sha, "the same as the current file; nothing restarted")
+    backup = keep_backup(config, current, like, system.clock())
+    write_like(config, data, like)
+    logger.warning("config_replaced", extra=kv(sha256=sha, backup=backup))
+    system.restart()
+    system.sleep(WAIT_S)
+    if system.all_active():
+        logger.warning("config_applied", extra=kv(sha256=sha))
+        message = "applied; the guard and the server restarted"
+        return Outcome("applied", sha, message, [], str(backup))
+    # Not up: the earlier file back (owner's decision 2026-12-15).
+    write_like(config, current, like)
+    system.restart()
+    system.sleep(WAIT_S)
+    back = system.all_active()
+    logger.error("config_rolled_back", extra=kv(sha256=sha, services_active=back))
+    message = (
+        f"the guard or the server was not active {WAIT_S:.0f} s after the restart; "
+        "the earlier file is back"
+        + ("" if back else ", but the services are still not active: see the journal")
+    )
+    return Outcome("rolled_back" if back else "failed", sha, message, [], str(backup))
+
+
+def write_result(path: Path, outcome: Outcome, now: float) -> None:
+    """For the page: readable by the group of the directory (the server's)."""
+    tmp = path.with_name(f".{path.name}.new")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+    try:
+        if os.geteuid() == 0:
+            os.fchown(fd, 0, path.parent.stat().st_gid)
+        os.write(fd, json.dumps(outcome.as_dict(now)).encode())
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="remoteg90ctl-config-apply",
+        description="apply a config.toml uploaded from the page (run by systemd as root)",
+    )
+    parser.add_argument("--staged", type=Path, default=STAGED)
+    parser.add_argument("--config", type=Path, default=CONFIG)
+    parser.add_argument("--result", type=Path, default=RESULT)
+    args = parser.parse_args(argv)
+    setup_logging("INFO")
+    system = System()
+    try:
+        outcome = apply(args.staged, args.config, system)
+    except OSError as exc:
+        outcome = Outcome("failed", message=f"{exc.filename or ''}: {exc.strerror or exc}")
+    if outcome is None:
+        return 0
+    logger.warning(
+        "config_upload_done",
+        extra=kv(status=outcome.status, sha256=outcome.sha256, message=outcome.message),
+    )
+    try:
+        write_result(args.result, outcome, system.clock())
+    except OSError as exc:
+        logger.error("config_result_unwritten", extra=kv(error=exc))
+    return 0 if outcome.status in ("applied", "unchanged") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

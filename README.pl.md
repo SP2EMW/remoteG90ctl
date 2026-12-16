@@ -164,6 +164,9 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   serwer i świadomym kliknięciem przejąć stację od innego konta.
   Okno konta eksportuje do pliku ustawienia strony, układ okien i lokator QTH
   i importuje je z powrotem (bez ustawień radia).
+  Administrator pobiera i wgrywa `config.toml` w oknie Resources: sprawdzany,
+  pokazany jako zmiany, wprowadzany z restartem i przywracany, jeśli usługi
+  nie wstaną.
 - **Narzędzie wiersza poleceń** na serwerze (stan, CAT, testy) i kreator
   konfiguracji (po angielsku albo po polsku), który przeprowadza przez
   sprawdzenie sprzętu.
