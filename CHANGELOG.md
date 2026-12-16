@@ -17,6 +17,14 @@ section 11:
 
 ### Safety
 
+- config.toml upload (D72), after the review of 2026-12-16: the upload window
+  says that restarting the guard keys the radio for a fraction of a second
+  (have it in SSB, D23); a staged file older than 90 s, or left from before
+  the server started, is never applied; the helper also rolls back when a
+  service is active but restarts by itself (checked again 5 s later).
+
+### Safety
+
 - **config.toml from the page** (decisions.md D72): the administrator uploads
   a new configuration; it is checked by the rules of the start (the limits of
   rule 4 included) by the server and again by a root helper

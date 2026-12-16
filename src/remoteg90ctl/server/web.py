@@ -28,6 +28,7 @@ Text messages on ``/ws`` are the requests and responses of the server protocol
 """
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -269,6 +270,7 @@ class WebTransport:
             await web.TCPSite(self._runner, host, port).start()
             logger.info("web_listening", extra=kv(address=entry))
         self._session_check = asyncio.create_task(self._check_sessions())
+        self.drop_stale_upload()
         if self._accounts.broken is not None:
             logger.error("accounts_unusable", extra=kv(detail=self._accounts.broken))
 
@@ -622,6 +624,14 @@ class WebTransport:
         return web.json_response({"ok": True, "locator": new})
 
     # config.toml from and to the page (D72): administrator only.
+
+    def drop_stale_upload(self) -> None:
+        """A config.toml staged before this start was not applied: it never is
+        later (review 2026-12-16, W2). The helper reads and removes the file
+        before it restarts this server."""
+        if self._config_files is not None:
+            with contextlib.suppress(OSError):
+                self._config_files.staged.unlink(missing_ok=True)
 
     def _config_files_or_error(self) -> ConfigFiles:
         if self._config_files is None:

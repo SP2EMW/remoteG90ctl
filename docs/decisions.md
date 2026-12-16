@@ -515,9 +515,16 @@ server's `config.toml` from the Resources window and upload a new one.
   stay), replaces the file atomically with the same owner and mode, and
   restarts the guard and the server.
 - **Back when it does not come up:** if the guard or the server is not active
-  20 s after the restart, the helper puts the earlier file back and restarts
+  20 s after the restart, or 5 s later is no longer active or has been
+  restarted meanwhile, the helper puts the earlier file back and restarts
   them again; the page shows the outcome (applied, unchanged, refused, rolled
   back, failed).
+- **No late surprise:** the helper refuses a staged file older than 90 s (the
+  server's hold on transmissions), and the server removes one left from
+  before its start (review 2026-12-16).
+- **The guard's restart keys the radio** for a fraction of a second, as every
+  opening of the port ([measurements](g90-measurements.md), item 8; D23); the
+  page says so before the upload is confirmed.
 - **Never during a transmission.** An upload is refused while a lease, a
   starting transmission, RF or an antenna tuning is active. From the upload
   to the restart the server refuses `tx_request` and `atu_tune`

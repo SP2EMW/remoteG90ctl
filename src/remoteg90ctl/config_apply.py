@@ -49,6 +49,8 @@ UNITS = ("remoteg90ctl-guard.service", "remoteg90ctl-server.service")
 MAX_CONFIG_BYTES = 64 * 1024
 KEEP = 10  # copies of earlier files (owner's decision 2026-12-15)
 WAIT_S = 20.0  # for the guard and the server to be active after a restart
+STEADY_S = 5.0  # then still active, and not restarted again, this much later
+MAX_AGE_S = 90.0  # a staged file older than the server's hold on TX is stale
 
 
 def validate(text: str) -> list[str]:
@@ -90,8 +92,13 @@ class Outcome:
         }
 
 
-def read_staged(path: Path) -> bytes | None:
-    """The staged file's bytes, then the file is gone; None if there is none."""
+def read_staged(path: Path, now: float) -> bytes | None:
+    """The staged file's bytes, then the file is gone; None if there is none.
+
+    A file older than MAX_AGE_S is refused: the server held transmissions for
+    that long only, and a file left behind (the path unit not running) must
+    not be applied later by surprise (review 2026-12-16, W2).
+    """
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -103,6 +110,8 @@ def read_staged(path: Path) -> bytes | None:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("the staged file is not a regular file")
+        if now - info.st_mtime > MAX_AGE_S:
+            raise ValueError(f"the staged file is older than {MAX_AGE_S:.0f} s; upload it again")
         if info.st_size > MAX_CONFIG_BYTES:
             raise ValueError(f"the staged file is larger than {MAX_CONFIG_BYTES} bytes")
         data = os.read(fd, MAX_CONFIG_BYTES + 1)
@@ -149,10 +158,10 @@ def keep_backup(config: Path, data: bytes, like: os.stat_result, now: float) -> 
 class System:
     """What the helper does outside its files; replaced in tests."""
 
-    run: Callable[[Sequence[str]], int] = lambda args: (
+    run: Callable[[Sequence[str]], str] = lambda args: (
         subprocess.run(  # noqa: S603
-            list(args), check=False
-        ).returncode
+            list(args), check=False, capture_output=True, text=True
+        ).stdout
     )
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.time
@@ -160,14 +169,29 @@ class System:
     def restart(self) -> None:
         self.run(["systemctl", "restart", *UNITS])
 
-    def all_active(self) -> bool:
-        return all(self.run(["systemctl", "is-active", "--quiet", unit]) == 0 for unit in UNITS)
+    def states(self) -> list[str]:
+        """ActiveState and NRestarts of each unit, e.g. "active 0"."""
+        states: list[str] = []
+        for unit in UNITS:
+            text = self.run(["systemctl", "show", "-p", "ActiveState", "-p", "NRestarts", unit])
+            shown = dict(line.partition("=")[::2] for line in text.splitlines())
+            states.append(f"{shown.get('ActiveState', '?')} {shown.get('NRestarts', '?')}")
+        return states
+
+    def came_up(self) -> bool:
+        """Active WAIT_S after the restart, and STEADY_S later still active and
+        not restarted meanwhile: a server failing at start (Type=simple,
+        Restart=on-failure) may look active for a moment (review 2026-12-16, W3)."""
+        self.sleep(WAIT_S)
+        first = self.states()
+        self.sleep(STEADY_S)
+        return first == self.states() and all(s.startswith("active ") for s in first)
 
 
 def apply(staged: Path, config: Path, system: System) -> Outcome | None:
     """The whole change; None when there was nothing staged."""
     try:
-        data = read_staged(staged)
+        data = read_staged(staged, system.clock())
     except ValueError as exc:
         return Outcome("refused", message=str(exc))
     if data is None:
@@ -188,16 +212,14 @@ def apply(staged: Path, config: Path, system: System) -> Outcome | None:
     write_like(config, data, like)
     logger.warning("config_replaced", extra=kv(sha256=sha, backup=backup))
     system.restart()
-    system.sleep(WAIT_S)
-    if system.all_active():
+    if system.came_up():
         logger.warning("config_applied", extra=kv(sha256=sha))
         message = "applied; the guard and the server restarted"
         return Outcome("applied", sha, message, [], str(backup))
     # Not up: the earlier file back (owner's decision 2026-12-15).
     write_like(config, current, like)
     system.restart()
-    system.sleep(WAIT_S)
-    back = system.all_active()
+    back = system.came_up()
     logger.error("config_rolled_back", extra=kv(sha256=sha, services_active=back))
     message = (
         f"the guard or the server was not active {WAIT_S:.0f} s after the restart; "
