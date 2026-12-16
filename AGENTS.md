@@ -131,7 +131,7 @@ browser / CLI
 | DX cluster | a separate process `remoteg90ctl-cluster` (standard library, telnet over TCP); spots to the server as JSON Lines over a Unix socket |
 | Station log | SQLite (`sqlite3`), ADIF import/export; for LoTW, ARRL's TQSL signs and uploads the ADIF export on the operator's computer, not on the server |
 | Configuration | TOML (`tomllib`) |
-| Services | systemd: `remoteg90ctl-guard.service`, `remoteg90ctl-server.service` |
+| Services | systemd: `remoteg90ctl-guard.service`, `remoteg90ctl-server.service`; `remoteg90ctl-config.path` and `.service` apply a `config.toml` uploaded from the page (D72) |
 
 A new dependency needs a reason in the pull request. For the guard, see rule 11.
 

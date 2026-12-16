@@ -421,6 +421,9 @@ A browser logs in to a station account over plain HTTP JSON routes, then opens
 | `POST /api/accounts` | `callsign`, `locator`, `password` | `account` (administrator only, 403 `forbidden` otherwise) |
 | `DELETE /api/accounts/{callsign}` | — | deletes it and closes its pages (administrator only; it cannot delete itself) |
 | `PUT /api/locator` | `locator` | `locator` as kept: the account's QTH locator, checked as for a new account; 409 `account_busy` while the account transmits (D54) |
+| `GET /api/config` | — | `text`, `path`, `helper` (whether the installation can replace the file); administrator only (D72) |
+| `POST /api/config` | `text` (at most 64 KiB) | `sha256`; checked by the rules of the start (400 `invalid_value` with `problems`), refused while transmitting (409 `tx_busy`) or without the helper (503 `config_unavailable`); staged for `remoteg90ctl-config.service`; `tx_request` and `atu_tune` then answer `config_changing` until the restart (at most 90 s); administrator only |
+| `GET /api/config/result` | — | `result`: the helper's last outcome (`status`, `sha256`, `message`, `problems`, `backup`, `at`) or null; `changing`; administrator only |
 | `GET /api/settings` | — | `page`: the page's own settings kept on the account (string keys and values) |
 | `POST /api/sstv/picture?mode=…` | the picture as the body: raw RGB, 3 bytes a pixel, row by row; 320×256 for `Martin 1`, `Martin 2`, `Scottie 1` and `Scottie 2`, 320×240 for `Robot 36` | `picture` (its id, for `sstv_start`), `mode`; the account's last picture only (D66). 409 `account_busy` while another account uses the station |
 | `PUT /api/settings` | `page` (strings, 32 KiB): added to the settings kept, a key sent replacing the kept one; at most 200 in all | — |

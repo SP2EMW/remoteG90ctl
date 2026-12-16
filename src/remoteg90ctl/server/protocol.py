@@ -33,6 +33,8 @@ TOO_LATE = "too_late"
 TOO_SOON = "too_soon"
 UNKNOWN_LEASE = "unknown_lease"
 TX_BUSY = "tx_busy"
+# A config.toml uploaded from the page is being applied (D72): no new transmission.
+CONFIG_CHANGING = "config_changing"
 FORBIDDEN = "forbidden"
 IQ_UNAVAILABLE = "iq_unavailable"
 IQ_OFF = 'no I/Q input: no [iq] section, or [iq] source = "none"'

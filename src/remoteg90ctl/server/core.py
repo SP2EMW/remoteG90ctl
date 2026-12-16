@@ -87,6 +87,7 @@ from remoteg90ctl.server.protocol import (
     ATU_MISMATCH,
     AUDIO_UNAVAILABLE,
     CLOCK_NOT_SYNCHRONIZED,
+    CONFIG_CHANGING,
     DUMMY_LOAD_REQUIRED,
     FORBIDDEN,
     FRONT_END_MISMATCH,
@@ -192,6 +193,10 @@ SWR_HIGH_READINGS = 2
 # server_restart: the answer goes out first; then the server exits with
 # EXIT_RESTART and systemd starts it again (Restart=on-failure).
 RESTART_DELAY_S = 0.5
+# From a config.toml upload to the restart by the helper (D72): no new
+# transmission. Longer than the helper's wait and restarts; ends earlier when
+# the helper reports that it did not restart.
+CONFIG_CHANGE_S = 90.0
 # Waterfall lines dimmed after a transmission ends: the I/Q output clicks and
 # needs about 0.4 s to settle (AGENTS.md section 8, item 3).
 BLANK_AFTER_TX_LINES = 10
@@ -325,6 +330,7 @@ class ServerCore:
     _sstv_pictures: "dict[str, tuple[str, SstvMode, Rgb]] | None" = None
     # True only while _end_tx clears the lease the guard still holds (tx_audio.stop).
     _ending_own_lease = False
+    _config_change_until: float | None = None  # monotonic (D72)
 
     def __init__(
         self,
@@ -535,6 +541,32 @@ class ServerCore:
         logger.warning("server_restart_requested", extra=kv(source=session.context.source))
         asyncio.get_running_loop().call_later(RESTART_DELAY_S, self.restart_requested.set)
         return ok(request.id, restart_in_s=RESTART_DELAY_S)
+
+    # A config.toml uploaded from the page (D72)
+
+    async def begin_config_change(self) -> str | None:
+        """Hold new transmissions for the helper's restart; why not, if not now."""
+        if self._tx is not None or self._tx_starting or self.rf_active:
+            return "the radio is transmitting; upload when it ends"
+        # Set before asking the guard, so nothing can start meanwhile.
+        self._config_change_until = time.monotonic() + CONFIG_CHANGE_S
+        if self.guard.connected:
+            try:
+                status = await self.guard.request("status")
+            except GuardUnavailableError:
+                status = {}
+            if status.get("tx") is not None or status.get("tuning"):
+                self._config_change_until = None
+                return "the guard reports a transmission or an antenna tuning; upload when it ends"
+        return None
+
+    def end_config_change(self) -> None:
+        self._config_change_until = None
+
+    @property
+    def config_changing(self) -> bool:
+        until = self._config_change_until
+        return until is not None and time.monotonic() < until
 
     async def shutdown(self) -> None:
         tx = self._tx
@@ -1228,6 +1260,8 @@ class ServerCore:
             )
         if self._tx is not None or self._tx_starting:
             return error(request.id, TX_BUSY, "a transmission is already active")
+        if self.config_changing:
+            return error(request.id, CONFIG_CHANGING, "the configuration is being replaced")
         # From here to the end of the check after the grant nothing may retune
         # the radio (the flag holds set_frequency, set_mode, set_vfo and
         # set_split): the band check and the keying are one step (code review
@@ -2100,6 +2134,8 @@ class ServerCore:
         # A tuning transmits a carrier the guard cannot stop; the guard decides.
         if self._tx is not None or self._tx_starting:
             return error(request.id, TX_BUSY, "a transmission is already active")
+        if self.config_changing:
+            return error(request.id, CONFIG_CHANGING, "the configuration is being replaced")
         # Nothing may retune the radio between the band check and the tuning
         # (code review 2026-11-10, point 2): the tuning cannot be stopped once
         # started, so there is no check "afterwards" as for a lease.

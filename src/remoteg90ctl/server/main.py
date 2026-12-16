@@ -20,7 +20,7 @@ from remoteg90ctl.server.emcomm import EmcommLog
 from remoteg90ctl.server.js8_mailbox import Mailbox
 from remoteg90ctl.server.logbook import Logbook
 from remoteg90ctl.server.unix_transport import UnixSocketTransport
-from remoteg90ctl.server.web import WebTransport
+from remoteg90ctl.server.web import ConfigFiles, WebTransport
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,12 @@ def open_emcomm(state_dir: Path) -> EmcommLog | None:
         return None
 
 
-async def run_server(config: Config, stop: asyncio.Event, core: ServerCore | None = None) -> bool:
+async def run_server(
+    config: Config,
+    stop: asyncio.Event,
+    core: ServerCore | None = None,
+    config_path: Path | None = None,
+) -> bool:
     """Serve until ``stop`` is set or a restart is asked for, then release any
     transmission and exit. True: a restart was asked for (server_restart)."""
     check_startup(config)
@@ -84,6 +89,7 @@ async def run_server(config: Config, stop: asyncio.Event, core: ServerCore | Non
             logbook=open_logbook(config.server.state_dir),
             js8_mailbox=open_mailbox(config.server.state_dir),
             emcomm=open_emcomm(config.server.state_dir),
+            config_files=ConfigFiles(config_path) if config_path is not None else None,
         )
         if config.server.listen
         else None
@@ -140,7 +146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
-        return await run_server(config, stop)
+        return await run_server(config, stop, config_path=args.config.resolve())
 
     try:
         restart = asyncio.run(run())

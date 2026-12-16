@@ -25,7 +25,8 @@ LOG_DIR=/var/log/remoteg90ctl
 RUN_DIR=/run/remoteg90ctl
 UNIT_DIR=/etc/systemd/system
 # Server first: it depends on the guard. Stopping the guard lowers DTR/RTS.
-UNITS=(remoteg90ctl-server.service remoteg90ctl-guard.service
+UNITS=(remoteg90ctl-config.path remoteg90ctl-config.service
+    remoteg90ctl-server.service remoteg90ctl-guard.service
     remoteg90ctl-cluster.service remoteg90ctl-cluster.socket)
 CLI_LINK=/usr/local/bin/remoteg90ctl
 

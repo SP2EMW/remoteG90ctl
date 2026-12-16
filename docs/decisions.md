@@ -496,6 +496,47 @@ outside. No locator or no frequency reading means refusal.
   while the account transmits (`account_busy`) and logs the change
   (`account_locator_changed`); the next `tx_request` uses the new region.
 
+## D72. config.toml from and to the page
+
+**Decision** (owner, 2026-12-15): the administrator can download the
+server's `config.toml` from the Resources window and upload a new one.
+
+- **Checked twice, by the rules of the start.** The server validates the
+  uploaded text as the guard and the server do when they start (the limits of
+  rule 4 included: a file above them is refused) and shows the problems. The
+  page shows the changes against the current file and sends nothing before
+  the administrator confirms.
+- **No privileges in the server.** The server (no root, `ProtectSystem=strict`)
+  only puts the checked file at `/run/remoteg90ctl/config-upload.toml`. A
+  systemd path unit, `remoteg90ctl-config.path`, starts
+  `remoteg90ctl-config.service` as root: it reads the file (a regular file,
+  not a link, at most 64 KiB) and removes it, validates it again, keeps a copy
+  of the current file next to it (`config.toml.<UTC time>.bak`, the 10 newest
+  stay), replaces the file atomically with the same owner and mode, and
+  restarts the guard and the server.
+- **Back when it does not come up:** if the guard or the server is not active
+  20 s after the restart, the helper puts the earlier file back and restarts
+  them again; the page shows the outcome (applied, unchanged, refused, rolled
+  back, failed).
+- **Never during a transmission.** An upload is refused while a lease, a
+  starting transmission, RF or an antenna tuning is active. From the upload
+  to the restart the server refuses `tx_request` and `atu_tune`
+  (`config_changing`), for at most 90 s, or until the helper reports that it
+  restarted nothing. A guard restart ends any lease and never restores one
+  (rule 13).
+- **Logged:** the server logs who uploaded which file (`config_upload_staged`,
+  SHA-256), the helper what it did (`config_replaced`, `config_applied`,
+  `config_rolled_back`) in the journal.
+- Administrator only (`admin`). An installation updated from before this
+  needs `install.sh` again for the two units; until then the page says so and
+  refuses.
+
+**Why:** the station is remote; changing the configuration needed SSH and an
+editor, and a typing error left the services down until someone logged in.
+
+**Consequences:** a root unit more on the server, small and our own; it does
+nothing but replace this one file and restart the two services.
+
 ## D71. Duty cycle raised to 420 s in 600 s
 
 **Decision** (owner, 2026-12-15): the guard allows at most **420 s of

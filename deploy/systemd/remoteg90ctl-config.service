@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# remoteG90ctl: apply a config.toml uploaded from the page (decisions.md D72).
+# Started by remoteg90ctl-config.path. Validates the file by the rules the
+# guard and the server apply at start, keeps the 10 newest copies of the
+# earlier file in /etc/remoteg90ctl, replaces it, restarts the guard and the
+# server, and puts the earlier file back if they are not active 20 s later.
+# A guard restart ends any lease and never restores one (AGENTS.md rule 13).
+
+[Unit]
+Description=remoteG90ctl: apply an uploaded config.toml
+
+[Service]
+Type=oneshot
+ExecStart=/opt/remoteg90ctl/venv/bin/remoteg90ctl-config-apply
+TimeoutStartSec=120
+
+# Root, for /etc and systemctl; nothing else.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/remoteg90ctl -/run/remoteg90ctl
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+DevicePolicy=closed
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE

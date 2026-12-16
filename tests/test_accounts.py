@@ -20,7 +20,7 @@ import pytest_asyncio
 from aiohttp import DummyCookieJar, WSServerHandshakeError
 from aiohttp.test_utils import TestClient, TestServer
 
-from remoteg90ctl import cli
+from remoteg90ctl import cli, config_apply
 from remoteg90ctl.server import web as web_module
 from remoteg90ctl.server.accounts import (
     ACCOUNTS_FILE,
@@ -30,7 +30,7 @@ from remoteg90ctl.server.accounts import (
     AccountsError,
     AccountStore,
 )
-from remoteg90ctl.server.web import COOKIE, WebTransport, browser_of
+from remoteg90ctl.server.web import COOKIE, ConfigFiles, WebTransport, browser_of
 from server_helpers import System, async_wait_for, running_system
 from test_web import FIRST, LISTEN, OURS, ask, web_config
 
@@ -817,3 +817,97 @@ def test_browser_names_are_short() -> None:
         == "Firefox, Windows"
     )
     assert browser_of("curl/8.5") == "unknown"
+
+
+# config.toml from and to the page (D72)
+
+EXAMPLE_CONFIG = (Path(__file__).resolve().parent.parent / "config" / "example.toml").read_text()
+
+
+@pytest_asyncio.fixture
+async def config_site(
+    tmp_path: Path,
+) -> AsyncIterator[tuple[System, TestClient[Any, Any], ConfigFiles]]:
+    run = tmp_path / "run-config"
+    run.mkdir()
+    path = tmp_path / "config.toml"
+    path.write_text(EXAMPLE_CONFIG)
+    files = ConfigFiles(
+        path, run / "config-upload.toml", run / "config-result.json", tmp_path / "helper.path"
+    )
+    async with running_system(web_config(tmp_path)) as system:
+        transport = WebTransport(
+            system.core,
+            (LISTEN,),
+            accounts=AccountStore(system.config.server.state_dir),
+            config_files=files,
+        )
+        client: TestClient[Any, Any] = TestClient(
+            TestServer(transport.make_app()), cookie_jar=DummyCookieJar()
+        )
+        await client.start_server()
+        try:
+            yield system, client, files
+        finally:
+            await client.close()
+
+
+async def test_config_upload_is_checked_staged_and_holds_transmissions(
+    config_site: tuple[System, TestClient[Any, Any], ConfigFiles],
+) -> None:
+    system, client, files = config_site
+    _, _, admin = await post(client, "/api/first-account", FIRST)
+    await post(client, "/api/accounts", SECOND, admin)
+    _, _, other = await post(client, "/api/login", SECOND)
+    as_admin = {**OURS, "Cookie": f"{COOKIE}={admin}"}
+
+    # Download: the administrator only.
+    got = await (await client.get("/api/config", headers=as_admin)).json()
+    assert got["text"] == EXAMPLE_CONFIG
+    assert got["helper"] is False
+    other_headers = {**OURS, "Cookie": f"{COOKIE}={other}"}
+    assert (await client.get("/api/config", headers=other_headers)).status == 403
+    status, _, _ = await post(client, "/api/config", {"text": EXAMPLE_CONFIG}, other)
+    assert status == 403
+
+    # Checked by the rules of the start; problems listed.
+    status, body, _ = await post(
+        client, "/api/config", {"text": EXAMPLE_CONFIG.replace("= 420", "= 999")}, admin
+    )
+    assert status == 400
+    assert any("duty_max_tx_s" in p for p in body["problems"])
+    changed = EXAMPLE_CONFIG.replace("duty_max_tx_s = 420", "duty_max_tx_s = 300")
+    # No helper installed: refused.
+    status, body, _ = await post(client, "/api/config", {"text": changed}, admin)
+    assert (status, body["error"]) == (503, "config_unavailable")
+    files.helper_unit.write_text("")
+    status, body, _ = await post(client, "/api/config", {"text": EXAMPLE_CONFIG}, admin)
+    assert (status, body["error"]) == (400, "invalid_value")  # the same file
+
+    # Refused during a transmission.
+    ws = await page(client, admin)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    status, body, _ = await post(client, "/api/config", {"text": changed}, admin)
+    assert (status, body["error"]) == (409, "tx_busy")
+    assert not files.staged.exists()
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await async_wait_for(lambda: not system.ptt_active)
+
+    # Staged for the helper; no new transmission until it answers.
+    status, body, _ = await post(client, "/api/config", {"text": changed}, admin)
+    assert status == 200
+    assert files.staged.read_text() == changed
+    assert body["sha256"] == config_apply.digest(changed.encode())
+    refused = await ask(ws, "tx_request", antenna_confirmed=True)
+    assert refused["error"] == "config_changing"
+    assert not system.ptt_active
+    answer = await (await client.get("/api/config/result", headers=as_admin)).json()
+    assert (answer["result"], answer["changing"]) == (None, True)
+    # The helper refused it: transmissions are allowed again.
+    files.result.write_text(json.dumps({"status": "refused", "sha256": body["sha256"]}))
+    answer = await (await client.get("/api/config/result", headers=as_admin)).json()
+    assert answer["result"]["status"] == "refused"
+    assert answer["changing"] is False
+    assert (await ask(ws, "tx_request", antenna_confirmed=True))["ok"]
+    await ws.close()

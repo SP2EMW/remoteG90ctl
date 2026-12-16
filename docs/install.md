@@ -160,6 +160,12 @@ systemctl status remoteg90ctl-guard remoteg90ctl-server
   (address, port, callsign) in the page's "DX cluster" window. By hand:
   copy `remoteg90ctl-cluster.socket` and `remoteg90ctl-cluster.service` as
   above and `sudo systemctl enable --now remoteg90ctl-cluster.socket`.
+- A `config.toml` uploaded from the page (Resources window, administrator;
+  decisions.md D72) is applied by `remoteg90ctl-config.service`, started by
+  `remoteg90ctl-config.path`; `install.sh` installs both and enables the path
+  unit. The helper keeps the 10 newest copies of the earlier file as
+  `/etc/remoteg90ctl/config.toml.<UTC time>.bak` and puts it back if the
+  services do not come up. Its log: `journalctl -u remoteg90ctl-config`.
 - Logs: `journalctl -u remoteg90ctl-guard -u remoteg90ctl-server`.
   The transmission log: `/var/lib/remoteg90ctl/tx.jsonl` (`guard.tx_log_path`).
 - **Order: the radio first, then the services.** Reports on the internet say
