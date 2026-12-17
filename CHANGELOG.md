@@ -15,6 +15,14 @@ section 11:
 
 ## [Unreleased]
 
+## [0.13.0rc4] — 2026-12-17
+
+A release candidate after 0.13.0rc3: the administrator can download and upload
+`config.toml` from the page, the page's settings can be exported and imported,
+the Resources window lists the open pages, and "Heard by" goes with FT8/FT4
+reception. Run `install.sh` once more: it installs the helper units the upload
+needs.
+
 ### Safety
 
 - **config.toml from the page** (decisions.md D72): the administrator uploads
