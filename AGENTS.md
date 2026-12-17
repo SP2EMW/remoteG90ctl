@@ -34,6 +34,7 @@ private network (e.g. Tailscale), with a browser interface:
 - reading CW in the browser (a skimmer: several signals at once in the U-D/L-D passband),
 - SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36),
 - DX cluster spots (telnet) in a browser window and over the waterfall; read only,
+- a Propagation window: solar figures from the cluster, a grey-line map, FT8 and NCDXF/IARU beacon band scans (receive only; the radio is put back afterwards) and who reported our signal ("Heard by", PSK Reporter, in the browser, only on the operator's consent; D70),
 - an EmComm view for emergency nets: a message log, messages in the IARU form, reading them by voice, sending them by RTTY and JS8, emergency frequencies (D69),
 - audio processing in the browser (filters, notch, noise reduction, compressor),
 - a station log per account (SQLite, ADIF); the operator uploads its ADIF export to LoTW with TQSL on their own computer.
@@ -205,7 +206,10 @@ Done (0.x releases, see [CHANGELOG.md](CHANGELOG.md)): guard, CAT and CLI;
 I/Q waterfall with click-to-tune; receive audio; voice transmission from the
 browser; further CI-V commands (power, ATU, preamp/attenuator, AGC, NB, RF gain,
 VFO A/B, split); browser audio processing; station log; accounts and login;
-FT8/FT4 reception and transmission (used on the air).
+FT8/FT4 reception and transmission (used on the air); JS8 (D67, D68), RTTY
+(D61) and SSTV (D60, D66) reception and transmission; the CW skimmer (D62);
+DX cluster spots (D63); the Propagation window with band scans and "Heard by"
+(D70); the EmComm view (D69).
 
 Planned for 1.0.0: longer tests at the remote station.
 

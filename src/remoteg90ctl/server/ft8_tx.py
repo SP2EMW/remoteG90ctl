@@ -8,6 +8,9 @@ server's clock. Every rule of the voice path stays: the page holds an ordinary
 lease and renews it (AGENTS.md rules 4-7), the audio reaches the radio only
 through ``TxAudio`` during that lease and through its limiter, and playback
 stops the moment the lease ends, whatever ends it.
+
+``chkcall`` below is copied from ft8lib 1.3.2 (by Ellie, GPL-3.0-or-later; a
+port of WSJT-X's lib/chkcall.f90) with one correction; docs/third-party.md.
 """
 
 import asyncio
@@ -66,7 +69,7 @@ class Ft8Error(ValueError):
 def chkcall(w: str) -> tuple[str, bool]:
     """Whether ``w`` is a standard or compound callsign: (base call, ok).
 
-    ft8lib 1.3.2's ``ft8lib.pack.chkcall`` (GPL-3.0-or-later, a port of
+    ft8lib 1.3.2's ``ft8lib.pack.chkcall`` (by Ellie; GPL-3.0-or-later, a port of
     WSJT-X's lib/chkcall.f90, GPL-3.0) with one correction: in WSJT-X the two
     tests for the call area digit (2nd and 3rd character) are independent, the
     3rd wins; ft8lib tests the 2nd first and stops, so S51A, A71AB or E73M were
