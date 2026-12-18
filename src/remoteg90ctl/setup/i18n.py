@@ -133,6 +133,9 @@ POLISH: dict[str, str] = {
     "The computer's own sound leaves the waterfall card alone": (
         "Dźwięk systemu nie będzie zajmował karty wodospadu"
     ),
+    "The computer's own sound leaves the radio's card alone": (
+        "Dźwięk systemu nie będzie zajmował karty radia"
+    ),
     "Settings saved ({path})": "Ustawienia zapisane ({path})",
     "the new settings are not valid: {error}": "nowe ustawienia są błędne: {error}",
     "(the previous settings are kept in {path})": "(poprzednie ustawienia zachowane w {path})",

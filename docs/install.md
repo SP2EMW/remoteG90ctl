@@ -460,15 +460,22 @@ sudo apt install libportaudio2
    ```
    Unplug the I/Q card and plug it in again, then check: `cat
    /proc/asound/cards` must show `[G90IQ ]` next to the card.
-2. **PipeWire without that card.** On a computer with a desktop PipeWire
-   takes every card. Switch the I/Q card off in it (WirePlumber 0.4 — a `.lua`
-   file, 0.5 — a `.conf` file; `wireplumber --version` shows which):
+2. **PipeWire without the I/Q card and the DE-19's card.** On a computer with
+   a desktop PipeWire takes every card. Switch both off in it: the server
+   opens them itself, and the DE-19's output is the radio's audio input, so
+   no sound of the system or of another program may reach it (section 3 of
+   AGENTS.md). `remoteg90ctl setup` writes both rules; by hand (WirePlumber
+   0.4 — the `.lua` files, 0.5 — the `.conf` files in
+   `~/.config/wireplumber/wireplumber.conf.d/`; `wireplumber --version` shows
+   which):
    ```sh
    mkdir -p ~/.config/wireplumber/main.lua.d
-   cp deploy/wireplumber/51-remoteg90ctl-iq.lua ~/.config/wireplumber/main.lua.d/
+   cp deploy/wireplumber/51-remoteg90ctl-iq.lua deploy/wireplumber/51-remoteg90ctl-radio.lua \
+      ~/.config/wireplumber/main.lua.d/
    systemctl --user restart wireplumber
    ```
-   Check: `pactl list cards short` no longer shows the I/Q card.
+   Check: `pactl list cards short` shows neither the I/Q card nor the
+   DE-19's (C-Media) card.
 3. **Configuration** (`[iq]`, described in `config/example.toml`):
    ```toml
    [iq]

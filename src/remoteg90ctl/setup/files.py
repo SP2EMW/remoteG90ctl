@@ -23,11 +23,15 @@ def card_rule(name: str, vendor: str, product: str, what: str) -> str:
     )
 
 
-def wireplumber_lua(vendor: str, product: str) -> str:
-    """WirePlumber 0.4: PipeWire leaves the I/Q card to the server."""
+def wireplumber_lua(vendor: str, product: str, what: str = "The I/Q card") -> str:
+    """WirePlumber 0.4: PipeWire leaves the card to the server.
+
+    For the I/Q card (D35), and for the DE-19's card: no sound of the system
+    or another program may reach the radio's input (AGENTS.md section 3;
+    server review 2026-12-18, S5)."""
     return (
         "-- SPDX-License-Identifier: GPL-3.0-or-later\n"
-        "-- The I/Q card is for remoteg90ctl only (written by `remoteg90ctl setup`).\n"
+        f"-- {what} is for remoteg90ctl only (written by `remoteg90ctl setup`).\n"
         "table.insert(alsa_monitor.rules, {\n"
         "  matches = {\n"
         "    {\n"
@@ -40,11 +44,11 @@ def wireplumber_lua(vendor: str, product: str) -> str:
     )
 
 
-def wireplumber_conf(vendor: str, product: str) -> str:
+def wireplumber_conf(vendor: str, product: str, what: str = "The I/Q card") -> str:
     """WirePlumber 0.5: the same as wireplumber_lua."""
     return (
         "# SPDX-License-Identifier: GPL-3.0-or-later\n"
-        "# The I/Q card is for remoteg90ctl only (written by `remoteg90ctl setup`).\n"
+        f"# {what} is for remoteg90ctl only (written by `remoteg90ctl setup`).\n"
         "monitor.alsa.rules = [\n"
         "  {\n"
         "    matches = [\n"
