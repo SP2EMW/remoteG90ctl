@@ -202,7 +202,7 @@ async def test_an_ack_is_an_automatic_reply(web: Any) -> None:  # noqa: F811
     system.core._config = replace(system.core._config, js8=Js8Config(auto_reply=True))
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     assert all(a["ok"] for a in await _frames(system, ws, lease, ((ACK, 3),), "reply"))
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()
@@ -225,7 +225,7 @@ async def test_a_stored_message_goes_by_itself_only_with_relay_auto(
     system.core._config = replace(system.core._config, js8=js8)
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     answers = await _frames(system, ws, lease, DELIVERY, "delivery")
     assert answers[0]["error"] == error
     assert sink.frames == []
@@ -239,7 +239,7 @@ async def test_a_stored_message_handed_out_by_itself(web: Any) -> None:  # noqa:
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "js8_relay_set", relay="auto"))["ok"]  # the administrator's choice
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     answers = await _frames(system, ws, lease, DELIVERY, "delivery")
     assert [a["ok"] for a in answers] == [True, True, True]
     # Not a delivery: a reply's frame is refused as one.
@@ -259,7 +259,7 @@ async def test_message_ids_follow_an_acknowledgement_only_with_the_mailbox(
     system.core._config = replace(system.core._config, js8=Js8Config(hb_ack=True, mailbox=mailbox))
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     answers = await _frames(system, ws, lease, HB_ACK_IDS, "hb_ack")
     assert answers[0]["ok"]
     assert answers[1].get("ok", False) is mailbox
@@ -316,7 +316,7 @@ async def test_a_message_is_passed_on_by_itself_only_with_relay_auto(
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "js8_relay_set", relay=chosen))["ok"]
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     answers = await _frames(system, ws, lease, RELAYED, "relay")
     if ok:
         assert [a["ok"] for a in answers] == [True, True, True]

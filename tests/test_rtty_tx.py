@@ -219,7 +219,7 @@ async def test_a_card_that_stays_stuck_ends_the_keying_after_a_second() -> None:
 
 async def start(ws: Any, **fields: Any) -> tuple[str, dict[str, Any]]:
     assert (await ask(ws, "set_mode", mode="L-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     answer = await ask(ws, "rtty_start", lease=lease, mark_hz=2125, **fields)
     return lease, answer
 
@@ -273,7 +273,7 @@ async def test_text_only_with_a_running_transmission_of_this_lease(web: Any) -> 
     _, client, sink, _ = web
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="L-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     assert (await ask(ws, "rtty_text", lease=lease, text="A"))["error"] == "invalid_value"
     assert (await ask(ws, "rtty_end", lease=lease))["error"] == "invalid_value"
     assert (await ask(ws, "rtty_start", lease="nope", mark_hz=2125))["error"] == "unknown_lease"

@@ -108,7 +108,7 @@ async def test_browser_audio_plays_during_its_lease_only(
     ws = await client.ws_connect("/ws", headers=OURS)
     await ws.send_bytes(tx_frame(0))  # before any lease: dropped
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request"))["lease"]
+    lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
     assert sink.is_open
     for seq in range(6):  # more than the first margin (4), less than margin + slack
         await ws.send_bytes(tx_frame(seq))
@@ -127,7 +127,7 @@ async def test_closing_the_browser_closes_the_card(
     system, client, sink = web
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="L-D"))["ok"]
-    assert (await ask(ws, "tx_request"))["ok"]
+    assert (await ask(ws, "tx_request", purpose="voice"))["ok"]
     assert sink.is_open
     await ws.close()
     await async_wait_for(lambda: not sink.is_open and not system.ptt_active)
@@ -202,16 +202,16 @@ async def test_only_the_servers_own_release_plays_the_tail(
     system.core.tx_audio.stop = record  # type: ignore[method-assign]
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request"))["lease"]
+    lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     assert calls[-1] is True  # the server released: the guard still held PTT
-    lease = (await ask(ws, "tx_request"))["lease"]
+    lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
     tx = system.core._tx
     assert tx is not None
     await system.core._end_tx(tx, notify_reason="client_silent")
     assert calls[-1] is False  # a reason: may race the guard's expiry, no tail
     await ws.receive(timeout=5)  # the tx_ended event
-    assert (await ask(ws, "tx_request"))["ok"]
+    assert (await ask(ws, "tx_request", purpose="voice"))["ok"]
     # The guard ends it on its own (as on expiry, the hard limit or a lost port).
     tx = system.core._tx
     assert tx is not None
@@ -341,7 +341,7 @@ async def test_a_renewal_tells_the_page_about_its_voice_path(
     _, client, sink = web
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request"))["lease"]
+    lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
     for seq in range(5):
         await ws.send_bytes(tx_frame(seq))
     await async_wait_for(lambda: len(sink.frames) == 5)
@@ -351,7 +351,7 @@ async def test_a_renewal_tells_the_page_about_its_voice_path(
     assert audio["played"] == 5
     assert set(audio) == {"margin_ms", "queued_ms", "card_ms", "ran_dry", "dropped", "played"}
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
-    lease = (await ask(ws, "tx_request"))["lease"]
+    lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
     assert (await ask(ws, "tx_renew", lease=lease))["audio"]["played"] == 0  # a new lease
     await ws.close()
 

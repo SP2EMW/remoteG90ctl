@@ -188,10 +188,10 @@ async def test_browser_transmits_only_in_a_data_mode_and_with_a_lease(
     """Stage 4: USB would send the radio's microphone, so only U-D/L-D (owner's decision)."""
     system, client = web
     ws = await client.ws_connect("/ws", headers=OURS)
-    assert (await ask(ws, "tx_request"))["error"] == "not_data_mode"
+    assert (await ask(ws, "tx_request", purpose="voice"))["error"] == "not_data_mode"
     assert not system.ptt_active
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    granted = await ask(ws, "tx_request")
+    granted = await ask(ws, "tx_request", purpose="voice")
     assert granted["ok"], granted
     assert system.ptt_active
     assert (await ask(ws, "tx_release", lease=granted["lease"]))["ok"]
@@ -218,7 +218,7 @@ async def test_transmitting_is_announced_for_the_whole_lease(
                 data: dict[str, Any] = message.json()
                 return data
 
-    await ws.send_json({"v": 1, "id": 990, "type": "tx_request"})
+    await ws.send_json({"v": 1, "id": 990, "type": "tx_request", "purpose": "voice"})
     started = await announced()
     assert (started["active"], started["leased"]) == (True, True)
     lease = system.core._tx.token if system.core._tx is not None else ""
@@ -240,7 +240,7 @@ async def test_browser_may_start_an_antenna_tuning(
     assert system.harness.port.radio.tunings == 1
     (record,) = system.harness.tx_events("atu_tune")
     assert record["source"].startswith("web ")
-    assert (await ask(ws, "tx_request"))["error"] == "not_data_mode"
+    assert (await ask(ws, "tx_request", purpose="voice"))["error"] == "not_data_mode"
     await ws.close()
     assert not system.ptt_active
 
@@ -499,7 +499,7 @@ async def test_proxy_name_is_served_over_https(
         "/ws", headers={"Host": PROXY, "Origin": f"https://{PROXY}", **IDENTITY}
     )
     assert (await ask(ws, "status"))["ok"]
-    assert (await ask(ws, "tx_request"))["error"] == "not_data_mode"
+    assert (await ask(ws, "tx_request", purpose="voice"))["error"] == "not_data_mode"
     await ws.close()
 
 
@@ -668,7 +668,7 @@ async def test_renewals_do_not_wait_behind_a_slow_request(
     system, client = web
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    granted = await ask(ws, "tx_request")
+    granted = await ask(ws, "tx_request", purpose="voice")
     assert granted["ok"], granted
     lease = granted["lease"]
 
@@ -793,7 +793,7 @@ async def test_a_page_whose_session_ended_cannot_transmit(
     system, client = web
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))["lease"]
     monkeypatch.setattr(AccountStore, "session_ids", lambda _self, _call: set())  # expired
     refused = await ask(ws, "tx_renew", lease=lease)
     assert refused["error"] == "forbidden"

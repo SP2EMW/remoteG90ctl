@@ -142,7 +142,7 @@ async def test_the_page_sets_the_level_also_while_transmitting(tmp_path: Path) -
             got = await ask(ws, "get_tx_output")
             assert (got["db"], got["min_db"], got["max_db"]) == (-20.0, -37.0, 0.0)
             assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-            lease = (await ask(ws, "tx_request"))["lease"]
+            lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
             other = await client.ws_connect("/ws", headers=OURS)
             assert (await ask(ws, "set_tx_output", db=-12))["db"] == -12.0
             while (message := await other.receive_json(timeout=5)).get("event") != "tx_output":

@@ -218,7 +218,7 @@ async def upload(client: Any, mode: SstvMode) -> dict[str, Any]:
 
 async def lease_of(ws: Any) -> str:
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    return (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]  # type: ignore[no-any-return]
+    return (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]  # type: ignore[no-any-return]
 
 
 async def events(ws: Any, name: str) -> dict[str, Any]:

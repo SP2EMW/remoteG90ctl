@@ -217,12 +217,12 @@ async def test_browser_in_split_needs_data_mode_on_the_transmit_vfo(system: Syst
         ws = await web.ws_connect("/ws", headers=OURS)
         radio = system.harness.port.radio
         radio.split = True  # switched on at the radio: the server did not set B's mode
-        refused = await ask(ws, "tx_request", antenna_confirmed=True)
+        refused = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
         assert refused["error"] == "not_data_mode"
         assert "split" in refused["message"]
         assert not system.ptt_active
         radio.other_vfo = (21_145_000, Mode.USB, True, 1)  # B in U-D
-        granted = await ask(ws, "tx_request", antenna_confirmed=True)
+        granted = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
         assert granted["ok"], granted
         assert system.ptt_active
         assert (await ask(ws, "tx_release", lease=granted["lease"]))["ok"]
@@ -230,7 +230,9 @@ async def test_browser_in_split_needs_data_mode_on_the_transmit_vfo(system: Syst
         assert start["frequency_hz"] == 21_145_000
         radio.split = False
         radio.data_mode = False  # A in USB, split off: refused as before
-        assert (await ask(ws, "tx_request", antenna_confirmed=True))["error"] == "not_data_mode"
+        assert (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))[
+            "error"
+        ] == "not_data_mode"
         await ws.close()
     finally:
         await web.close()

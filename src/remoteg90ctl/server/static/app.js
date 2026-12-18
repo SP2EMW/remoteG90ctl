@@ -3710,7 +3710,7 @@ function installTxControls(connection) {
         await prepareMic();
         if (!held)
             return; // released while the microphone was opening
-        txRequestId = connection.send("tx_request", { antenna_confirmed: true });
+        txRequestId = connection.send("tx_request", { antenna_confirmed: true, purpose: "voice" });
     };
     const release = () => {
         held = false;
@@ -3778,7 +3778,7 @@ function installTxControls(connection) {
         }
         held = true;
         tx.startReplay(recorded); // played only once the lease is granted (tx.sending)
-        txRequestId = connection.send("tx_request", { antenna_confirmed: true });
+        txRequestId = connection.send("tx_request", { antenna_confirmed: true, purpose: "voice" });
     };
     tx.onReplayEnd = () => {
         if (!calling)
@@ -5889,7 +5889,7 @@ class Js8Window {
                 this.halt(`JS8 transmission stopped: ${off}`);
                 return false;
             }
-            const granted = await this.connection.request("tx_request", { antenna_confirmed: true });
+            const granted = await this.connection.request("tx_request", { antenna_confirmed: true, purpose: "digital" });
             if (this.sendRun !== run) {
                 if (typeof granted.lease === "string")
                     void this.connection.request("tx_release", { lease: granted.lease });
@@ -6723,7 +6723,7 @@ class DigitalReceiver {
     }
     async transmit(start) {
         this.txStart = start;
-        const granted = await this.connection.request("tx_request", { antenna_confirmed: true });
+        const granted = await this.connection.request("tx_request", { antenna_confirmed: true, purpose: "digital" });
         if (granted.ok !== true || typeof granted.lease !== "string") {
             this.txStart = null;
             this.halt(`FT8/FT4 transmission refused: ${String(granted.message ?? granted.error)}`);
@@ -7519,7 +7519,7 @@ class RttyReceiver {
         this.txButton.classList.add("transmitting");
         this.txState.textContent = "starting…";
         this.lastActivity = performance.now();
-        const granted = await this.connection.request("tx_request", { antenna_confirmed: true });
+        const granted = await this.connection.request("tx_request", { antenna_confirmed: true, purpose: "digital" });
         if (granted.ok !== true || typeof granted.lease !== "string") {
             this.starting = false;
             this.cleanup(`RTTY transmission refused: ${String(granted.message ?? granted.error)}`);
@@ -8361,7 +8361,7 @@ class SstvWindow {
             this.cleanupTx(`SSTV picture refused: ${String(uploaded.message ?? uploaded.error)}`);
             return;
         }
-        const granted = await this.connection.request("tx_request", { antenna_confirmed: true });
+        const granted = await this.connection.request("tx_request", { antenna_confirmed: true, purpose: "digital" });
         if (granted.ok !== true || typeof granted.lease !== "string") {
             this.starting = false;
             this.cleanupTx(`SSTV transmission refused: ${String(granted.message ?? granted.error)}`);

@@ -123,18 +123,20 @@ async def test_transmitting_outside_the_band_is_refused(
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
     for hz in (7_199_000, 7_250_000, 6_999_000):
         assert (await ask(ws, "set_frequency", hz=hz))["ok"]
-        refused = await ask(ws, "tx_request", antenna_confirmed=True)
+        refused = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
         assert refused["error"] == "out_of_band", refused
         assert "Region 1" in refused["message"]
     assert not system.ptt_active
     assert (await ask(ws, "set_frequency", hz=7_196_000))["ok"]  # 7.196-7.199 MHz: inside
-    granted = await ask(ws, "tx_request", antenna_confirmed=True)
+    granted = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
     assert granted["ok"], granted
     assert (await ask(ws, "tx_release", lease=granted["lease"]))["ok"]
     # L-D: the signal lies below the dial.
     assert (await ask(ws, "set_mode", mode="L-D"))["ok"]
     assert (await ask(ws, "set_frequency", hz=7_001_000))["ok"]
-    assert (await ask(ws, "tx_request", antenna_confirmed=True))["error"] == "out_of_band"
+    assert (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))[
+        "error"
+    ] == "out_of_band"
     await ws.close()
 
 
@@ -147,7 +149,7 @@ async def test_another_region_allows_its_own_bands(
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
     assert (await ask(ws, "set_frequency", hz=7_250_000))["ok"]
-    granted = await ask(ws, "tx_request", antenna_confirmed=True)
+    granted = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
     assert granted["ok"], granted
     assert (await ask(ws, "tx_release", lease=granted["lease"]))["ok"]
     await ws.close()
@@ -173,7 +175,7 @@ async def test_no_locator_no_transmission(
     monkeypatch.setattr(system.core, "_region", lambda _session: None)
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    refused = await ask(ws, "tx_request", antenna_confirmed=True)
+    refused = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
     assert refused["error"] == "out_of_band"
     assert "locator" in refused["message"]
     await ws.close()
@@ -204,7 +206,7 @@ async def test_the_radio_is_held_while_a_transmission_starts(
         return target
 
     monkeypatch.setattr(system.core, "_tx_target", slow_target)
-    request = asyncio.create_task(ask(ws, "tx_request", antenna_confirmed=True))
+    request = asyncio.create_task(ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))
     try:
         await asyncio.wait_for(reading.wait(), 5)
         for change in (
@@ -246,7 +248,7 @@ async def test_a_change_that_slipped_in_is_caught_once_the_lease_exists(
         return 7_250_000, "U-D", False  # ... outside it when read again
 
     monkeypatch.setattr(system.core, "_tx_target", drifting_target)
-    refused = await ask(ws, "tx_request", antenna_confirmed=True)
+    refused = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
     assert refused["error"] == "out_of_band", refused
     await async_wait_for(lambda: not system.ptt_active)
     assert system.core._tx is None
@@ -260,7 +262,9 @@ async def test_a_change_that_slipped_in_is_caught_once_the_lease_exists(
         raise CatError("radio_timeout", "no reply")
 
     monkeypatch.setattr(system.core, "_tx_target", blind_target)
-    assert (await ask(ws, "tx_request", antenna_confirmed=True))["error"] == "radio_timeout"
+    assert (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))[
+        "error"
+    ] == "radio_timeout"
     await async_wait_for(lambda: not system.ptt_active)
     assert system.core._tx is None
     await ws.close()
@@ -321,7 +325,7 @@ async def test_a_lease_ended_by_others_while_starting_is_not_blamed_on_the_card(
         return await real()
 
     monkeypatch.setattr(system.core, "_tx_target", ended_meanwhile)
-    refused = await ask(ws, "tx_request", antenna_confirmed=True)
+    refused = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
     assert refused["error"] == "unknown_lease", refused
     assert "sound card" not in refused["message"]
     assert not system.ptt_active
@@ -382,7 +386,7 @@ async def test_a_retune_under_way_cannot_key_out_of_band(
     _slow_cat(system, monkeypatch)
     retune = asyncio.create_task(ask(other, "set_frequency", hz=7_250_000))
     await asyncio.sleep(0.03)
-    answer = await ask(ws, "tx_request", antenna_confirmed=True)
+    answer = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
     assert (await retune)["ok"]
     assert answer["error"] == "out_of_band", answer
     assert system.harness.tx_events("tx_start") == []  # never keyed
@@ -406,7 +410,7 @@ async def test_a_retune_that_does_not_finish_refuses_the_transmission(
     retune = asyncio.create_task(ask(other, "set_frequency", hz=7_150_000))
     try:
         await asyncio.sleep(0.05)
-        answer = await ask(ws, "tx_request", antenna_confirmed=True)
+        answer = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
         assert answer["error"] == "tx_busy", answer
         assert "being retuned" in answer["message"]
         assert system.harness.tx_events("tx_start") == []
@@ -424,7 +428,7 @@ async def test_a_closing_page_cannot_start_a_transmission(tmp_path: Path) -> Non
     )
     page.closed = True
     for number, kind in enumerate(("tx_request", "atu_tune"), 1):
-        fields = {"antenna_confirmed": True} if kind == "tx_request" else {}
+        fields = {"antenna_confirmed": True, "purpose": "voice"} if kind == "tx_request" else {}
         answer = await core.handle(page, Request(number, kind, fields))
         assert answer["error"] == "unknown_lease", answer
         assert answer["message"] == "client disconnected"
