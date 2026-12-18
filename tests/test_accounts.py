@@ -7,6 +7,7 @@ open; an ended session closes its pages and so ends their transmit lease.
 """
 
 import asyncio
+import contextlib
 import errno
 import json
 import os
@@ -975,3 +976,56 @@ async def test_text_that_is_not_unicode_is_refused_not_an_error(
     )
     assert status == 400
     assert body["error"] == "invalid_value"
+
+
+def test_logins_at_once_cannot_pass_the_delay_together(tmp_path: Path) -> None:
+    """Each attempt counts before its slow check: 24 at once in 8 threads give
+    no more full checks than one after another (data review 2026-12-18, Z6)."""
+    import threading  # noqa: PLC0415
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    from remoteg90ctl.server import accounts as accounts_module  # noqa: PLC0415
+
+    store = AccountStore(tmp_path, monotonic=Clock())
+    store.create(FIRST["callsign"], FIRST["locator"], FIRST["password"])
+    checks = 0
+    lock = threading.Lock()
+    real = accounts_module.password_matches
+
+    def counted(password: str, stored: str) -> bool:
+        nonlocal checks
+        with lock:
+            checks += 1
+        return real(password, stored)
+
+    accounts_module.password_matches = counted  # type: ignore[assignment]
+    try:
+
+        def attempt(_: int) -> None:
+            with contextlib.suppress(AccountsError):
+                store.check_login("SP1ABC", "wrong password!")
+
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(attempt, range(24)))
+    finally:
+        accounts_module.password_matches = real
+    assert checks <= FREE_FAILURES + 1
+
+
+async def test_the_settings_together_fit_one_import(
+    site: tuple[System, TestClient[Any, Any]],
+) -> None:
+    """What an account keeps can be sent back in one request when a settings
+    file is imported (data review 2026-12-18, Z13)."""
+    _, client = site
+    _, _, token = await post(client, "/api/first-account", FIRST)
+    headers = {**OURS, "Cookie": f"{COOKIE}={token}"}
+    for part in range(5):
+        page = {f"remoteg90ctl.big{part}": "x" * 7000}
+        response = await client.put(
+            "/api/settings", data=json.dumps({"page": page}), headers=headers
+        )
+        if part < 4:
+            assert response.status == 200, part
+    assert response.status == 400
+    assert "together" in (await response.json())["message"]

@@ -313,6 +313,17 @@ class Logbook:
             parts.append("".join(_field(k, v) for k, v in fields if v) + "<EOR>\n")
         return "".join(parts)
 
+    def import_adif_apart(self, account: str, text: str) -> dict[str, int]:
+        """import_adif on a connection of its own, for a worker thread: SQLite
+        connections stay in their thread, and the server's event loop must not
+        wait for a large file (data review 2026-12-18, Z4). WAL lets the
+        event loop's connection read meanwhile."""
+        apart = Logbook(self._path.parent, clock=self._clock)
+        try:
+            return apart.import_adif(account, text)
+        finally:
+            apart.close()
+
     def import_adif(self, account: str, text: str) -> dict[str, int]:
         """Add the records of an ADIF file; QSOs already in the log (same call,
         date, time to the minute, band and mode) are skipped."""

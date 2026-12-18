@@ -369,17 +369,20 @@ class AccountStore:
                 raise AccountsError("login_throttled", f"too many failed logins, wait {wait:.0f} s")
             account = self._accounts.get(name)
             stored = account.password_hash if account is not None else _DUMMY_HASH
+            # Counted as failed before the slow check, and forgotten if it
+            # matches: attempts at once cannot all pass the delay first
+            # (data review 2026-12-18, Z6).
+            now = self._monotonic()
+            for throttle in self._throttles_for(name):
+                throttle.failures += 1
+                extra = min(throttle.failures - FREE_FAILURES, MAX_EXPONENT)
+                if extra >= 0:
+                    throttle.not_before = now + min(MAX_DELAY_S, 2.0**extra)
         given = password if isinstance(password, str) else ""
         matched = password_matches(given[:PASSWORD_MAX], stored)  # slow: outside the lock
+        if not matched or account is None:
+            raise AccountsError("login_failed", "wrong callsign or password")
         with self._lock:
-            if not matched or account is None:
-                now = self._monotonic()
-                for throttle in self._throttles_for(name):
-                    throttle.failures += 1
-                    extra = min(throttle.failures - FREE_FAILURES, MAX_EXPONENT)
-                    if extra >= 0:
-                        throttle.not_before = now + min(MAX_DELAY_S, 2.0**extra)
-                raise AccountsError("login_failed", "wrong callsign or password")
             for key in (name, "*"):
                 self._throttles.pop(key, None)
         return account
