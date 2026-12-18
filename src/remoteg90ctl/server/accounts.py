@@ -93,6 +93,11 @@ def normalize_locator(value: object) -> str:
 def check_password(value: object) -> str:
     if not isinstance(value, str) or not PASSWORD_MIN <= len(value) <= PASSWORD_MAX:
         raise AccountsError("invalid_value", f"password: at least {PASSWORD_MIN} characters")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate is valid JSON but no text (data review Z5).
+        raise AccountsError("invalid_value", "password: not valid Unicode") from None
     return value
 
 

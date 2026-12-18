@@ -144,7 +144,18 @@ def test_allow_transmit_must_be_boolean() -> None:
     assert any("safety.allow_transmit" in p for p in problems)
 
 
-@pytest.mark.parametrize("port", ["/dev/ttyUSB0", "/dev/serial/by-path/pci-0:1", "ttyUSB0"])
+@pytest.mark.parametrize(
+    "port",
+    [
+        "/dev/ttyUSB0",
+        "/dev/serial/by-path/pci-0:1",
+        "ttyUSB0",
+        "/dev/serial/by-id/../../ttyUSB0",  # data review 2026-12-18, Z7
+        "/dev/serial/by-id/..",
+        "/dev/serial/by-id/",
+        "/dev/serial/by-id/x/../../ttyUSB0",
+    ],
+)
 def test_hardware_port_must_be_by_id(port: str) -> None:
     problems = problems_of(config_with(radio={**HARDWARE_RADIO, "port": port}))
     assert any("radio.port: must start with /dev/serial/by-id/" in p for p in problems)
