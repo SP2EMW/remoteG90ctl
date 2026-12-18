@@ -27,6 +27,7 @@ from remoteg90ctl.server.emcomm import (
 )
 from remoteg90ctl.server.main import open_emcomm
 from remoteg90ctl.server.protocol import REQUEST_PERMISSIONS, Permission
+from server_helpers import radio_changes
 from test_ft8_tx import web  # noqa: F401  (web is a fixture)
 from test_web import FIRST, OURS, ask
 
@@ -309,6 +310,12 @@ def test_the_export(log: EmcommLog) -> None:
     # A cell a spreadsheet would run as a formula is kept as text.
     assert rows[0]["text"] == "'=2 żółw"
     assert rows[1]["note"] == "'@by phone"
+    # Every sign a formula can start with (data review 2026-12-18, weak tests);
+    # a tab or a line break cannot be in the log at all.
+    for sign in ("+", "-"):
+        log.add(ME, "sent", {**FULL, "text": f"{sign}1+1 cmd"})
+    signed = list(csv.DictReader(io.StringIO(log.export("csv"))))[-2:]
+    assert [r["text"] for r in signed] == ["'+1+1 cmd", "'-1+1 cmd"]
     assert (rows[0]["freq_khz"], rows[0]["exercise"], rows[0]["versions"]) == ("3760", "yes", "2")
     assert "=1+1 żółw" in results[1]  # every version
     assert "*** EXERCISE ***" in results[1]
@@ -544,6 +551,7 @@ def test_a_log_made_before_the_stations_gets_them(tmp_path: Path) -> None:
 async def test_the_station_requests(web: Any) -> None:  # noqa: F811
     system, client, _, _ = web
     ws = await client.ws_connect("/ws", headers=OURS)
+    written = len(system.harness.port.written)
     answer = await ask(ws, "emcomm_station_in", call="SP1ABC", place="Łódź", exercise=True)
     assert [s["call"] for s in answer["stations"]] == ["SP1ABC"]
     assert (await ask(ws, "emcomm_station_heard", call="OK1XYZ"))["error"] == "unknown_station"
@@ -555,12 +563,15 @@ async def test_the_station_requests(web: Any) -> None:  # noqa: F811
     assert (listed["duty"][0]["operator"], listed["duty"][0]["account"]) == ("SP2XYZ", ME)
     assert not system.ptt_active
     assert system.harness.tx_events("tx_start") == []
+    # Nothing of it changes the radio (data review 2026-12-18, weak tests).
+    assert radio_changes(system, system.harness.port.written[written:]) == []
     await ws.close()
 
 
 async def test_the_requests(web: Any) -> None:  # noqa: F811
     system, client, _, _ = web
     ws = await client.ws_connect("/ws", headers=OURS)
+    written = len(system.harness.port.written)
     added = await ask(ws, "emcomm_add", direction="sent", content=FULL)
     assert added["ok"], added
     message_id = added["message"]["id"]
@@ -597,6 +608,8 @@ async def test_the_requests(web: Any) -> None:  # noqa: F811
         assert response.status == 200
         assert "attachment" in response.headers["Content-Disposition"]
         assert (await response.text()).startswith(beginning)
+    # Nothing of it changes the radio (data review 2026-12-18, weak tests).
+    assert radio_changes(system, system.harness.port.written[written:]) == []
     await ws.close()
 
 

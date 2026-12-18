@@ -19,6 +19,7 @@ from remoteg90ctl.server.js8_mailbox import (
 )
 from remoteg90ctl.server.js8_tx import frame_kind
 from remoteg90ctl.server.protocol import REQUEST_PERMISSIONS, Permission
+from server_helpers import radio_changes
 from test_ft8_tx import CYCLE, web  # noqa: F401  (web is a fixture)
 from test_js8_tx import NORMAL
 from test_web import FIRST, OURS, ask
@@ -137,6 +138,7 @@ async def _add(ws: Any, **fields: object) -> tuple[dict[str, Any], list[str]]:
 async def test_the_mailbox_requests(web: Any) -> None:  # noqa: F811
     system, client, _, _ = web
     ws = await client.ws_connect("/ws", headers=OURS)
+    written = len(system.harness.port.written)
     # For this account's inbox only a message to its own callsign.
     inbox, _ = await _add(ws, kind="inbox", **{"from": "DL1ABC"}, to=ME, text="HI")
     assert inbox["ok"], inbox
@@ -162,6 +164,8 @@ async def test_the_mailbox_requests(web: Any) -> None:  # noqa: F811
         "error"
     ] == "unknown_message"
     assert (await ask(ws, "js8_mailbox_read", message_id="1"))["error"] == "invalid_value"
+    # Nothing of it changes the radio (data review 2026-12-18, weak tests).
+    assert radio_changes(system, system.harness.port.written[written:]) == []
     await ws.close()
 
 

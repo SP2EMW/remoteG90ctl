@@ -114,3 +114,26 @@ async def running_system(config: Config) -> AsyncIterator[System]:
         stop.set()
         await asyncio.wait_for(task, TIMEOUT)
         system.guard.stop()
+
+
+def radio_changes(system: "System", frames: list[bytes]) -> list[bytes]:
+    """The frames among ``frames`` that change the radio, by the guard's own
+    allowlist (changes_radio_state), not by a list kept in a test: a new
+    command cannot slip past it (data review 2026-12-18, weak tests)."""
+    from remoteg90ctl.guard.framecheck import FrameRejectedError, check_frame  # noqa: PLC0415
+
+    radio = system.config.radio
+    changing = []
+    for frame in frames:
+        try:
+            _, entry = check_frame(
+                frame.hex(),
+                radio_address=radio.radio_address,
+                controller_address=radio.controller_address,
+            )
+        except FrameRejectedError:
+            changing.append(frame)  # nothing else may reach the radio either
+            continue
+        if entry.changes_radio_state:
+            changing.append(frame)
+    return changing
