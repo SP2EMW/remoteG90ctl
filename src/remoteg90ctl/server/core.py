@@ -119,6 +119,7 @@ from remoteg90ctl.server.protocol import (
 )
 from remoteg90ctl.server.rtty_tx import RttyError, RttyTransmitter, key
 from remoteg90ctl.server.smeter import BELOW_SCALE_FROM, db_to_text, level_to_db
+from remoteg90ctl.server.sstv_stamp import stamp
 from remoteg90ctl.server.sstv_tx import (
     PAUSE_S,
     WARN_POWER_W,
@@ -1918,7 +1919,10 @@ class ServerCore:
         if self._sstv_pictures is None:
             self._sstv_pictures = {}
         picture_id = secrets.token_hex(8)
-        self._sstv_pictures[account] = (picture_id, mode, picture)
+        # The callsign always on the picture (section 10, D66), whatever the
+        # page drew: the same stamp as its preview, so stamping again changes
+        # nothing there (server review 2026-12-18, S8).
+        self._sstv_pictures[account] = (picture_id, mode, stamp(picture, account))
         return picture_id
 
     def _sstv_busy(self) -> bool:
