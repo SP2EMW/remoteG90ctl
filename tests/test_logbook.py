@@ -11,7 +11,7 @@ import pytest_asyncio
 from aiohttp.test_utils import TestClient
 
 from remoteg90ctl.server.logbook import Logbook, LogbookError, Station, band_of, parse_adif
-from server_helpers import System, running_system
+from server_helpers import System, radio_changes, running_system
 from test_web import FIRST, OURS, ask, start_logged_in, web_config
 
 NOON = 1_762_689_600.0  # 2025-11-09 12:00:00 UTC
@@ -155,13 +155,8 @@ async def test_the_page_logs_without_touching_the_radio(
     assert (await ask(ws, "log_worked", call="dl1abc"))["worked"][0]["id"] == qso_id
     assert (await ask(ws, "log_delete", qso_id=qso_id))["ok"]
     assert (await ask(ws, "log_delete", qso_id=qso_id))["error"] == "unknown_qso"
-    # The follow loop may read the radio meanwhile; the log itself sends no frame.
-    frames = system.harness.port.written[written:]
-    # Frames that change the radio (a 26 00 read alone is the follow loop's).
-    changing = [
-        f for f in frames if f[4] in (0x05, 0x06, 0x07, 0x0F, 0x1C) or (f[4] == 0x26 and len(f) > 7)
-    ]
-    assert changing == []
+    # The follow loop may read the radio meanwhile; nothing may change it.
+    assert radio_changes(system, system.harness.port.written[written:]) == []
     assert not system.ptt_active
     await ws.close()
 
