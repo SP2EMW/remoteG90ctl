@@ -17,6 +17,12 @@ section 11:
 
 ### Safety
 
+- **PTT from the keyboard only outside text fields** (from a review of the
+  page): left Ctrl + left Alt no longer transmits while you type in a field
+  or an open dialog (on Windows that pair is AltGr for Polish letters), and
+  any other key pressed while they are held ends the transmission. The
+  operator watchdog counts only real clicks and key presses, not a key held
+  down and repeating.
 - **Antenna tuning without a saved duty history is refused** (rule 4,
   decisions.md D43): the guard saves the longest tuning (30 s) before asking
   the radio to tune; when that save failed, the tuning still went out. Now
