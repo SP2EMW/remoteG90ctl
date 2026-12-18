@@ -165,6 +165,8 @@ SPEAKER_CHECK_S = 30.0
 TUNING_HOLD_S = 4.0
 # Requests that retune the radio; held while a transmission or a tuning starts.
 RADIO_TARGET_CHANGES = frozenset({"set_frequency", "set_mode", "set_vfo", "set_split"})
+# How long a transmission or tuning waits for retunes already under way.
+RETUNE_WAIT_S = 5.0
 # Width of a browser's transmitted signal from the dial, for the band check
 # (D54): the radio's SSB filter; the IARU Region 1 plan also keeps USB dials
 # 3 kHz below the upper band edge.
@@ -293,6 +295,34 @@ def parse_mode(name: object) -> Mode | None:
         return Mode[name.upper().replace("-", "_")]
     except KeyError:
         return None
+
+
+class _Retunes:
+    """Retunes (RADIO_TARGET_CHANGES) past the _tx_starting check and not yet
+    answered. A transmission or tuning waits for them before it reads the radio,
+    so none can land between its band check and the guard's request (server
+    review 2026-12-18, S1, S2)."""
+
+    def __init__(self) -> None:
+        self._count = 0
+        self._done = asyncio.Event()
+        self._done.set()
+
+    def __enter__(self) -> None:
+        self._count += 1
+        self._done.clear()
+
+    def __exit__(self, *_exc: object) -> None:
+        self._count -= 1
+        if self._count == 0:
+            self._done.set()
+
+    async def settled(self, timeout_s: float) -> bool:
+        try:
+            await asyncio.wait_for(self._done.wait(), timeout_s)
+        except TimeoutError:
+            return False
+        return True
 
 
 class ServerCore:
@@ -982,7 +1012,9 @@ class ServerCore:
         refusal = self.permission_refusal(session, request)
         if refusal is not None:
             return refusal
-        if self._tx_starting and request.type in RADIO_TARGET_CHANGES:
+        if request.type not in RADIO_TARGET_CHANGES:
+            return await self._handle_permitted(session, request)
+        if self._tx_starting:
             # A transmission is being checked and keyed: the frequency, mode and
             # VFO it was checked at must stay (code review 2026-11-10, point 2).
             return error(
@@ -990,7 +1022,33 @@ class ServerCore:
                 TX_BUSY,
                 f"{request.type} is held for a moment: a transmission is starting",
             )
+        # Counted until answered: one that started before a transmission's
+        # check must reach the radio before the check reads it (S1, S2).
+        with self._retunes:
+            return await self._handle_permitted(session, request)
 
+    @functools.cached_property
+    def _retunes(self) -> _Retunes:
+        return _Retunes()
+
+    async def _wait_for_retunes(self, request: Request) -> Message | None:
+        """With _tx_starting set (no new retunes): wait for those under way."""
+        if not await self._retunes.settled(RETUNE_WAIT_S):
+            return error(request.id, TX_BUSY, "the radio is being retuned; try again")
+        return None
+
+    def _start_refusal(self, session: Session, request: Request) -> Message | None:
+        """Why a transmission or tuning may not start now, or None."""
+        if session.closed:
+            # A page that is closing (S12): its queued request must not key.
+            return error(request.id, UNKNOWN_LEASE, "client disconnected")
+        if self._tx is not None or self._tx_starting:
+            return error(request.id, TX_BUSY, "a transmission is already active")
+        if self.config_changing:
+            return error(request.id, CONFIG_CHANGING, "the configuration is being replaced")
+        return None
+
+    async def _handle_permitted(self, session: Session, request: Request) -> Message:
         if request.type == "server_restart":
             return self._server_restart(session, request)
         if request.type in ("get_tx_output", "set_tx_output"):
@@ -1267,16 +1325,19 @@ class ServerCore:
                 DUMMY_LOAD_REQUIRED,
                 "transmitting on hardware requires confirming a dummy load is connected",
             )
-        if self._tx is not None or self._tx_starting:
-            return error(request.id, TX_BUSY, "a transmission is already active")
-        if self.config_changing:
-            return error(request.id, CONFIG_CHANGING, "the configuration is being replaced")
+        refusal = self._start_refusal(session, request)
+        if refusal is not None:
+            return refusal
         # From here to the end of the check after the grant nothing may retune
         # the radio (the flag holds set_frequency, set_mode, set_vfo and
-        # set_split): the band check and the keying are one step (code review
-        # 2026-11-10, point 2; AGENTS.md rule 17).
+        # set_split, and the retunes already under way are waited for): the
+        # band check and the keying are one step (code review 2026-11-10,
+        # point 2; server review 2026-12-18, S2; AGENTS.md rule 17).
         self._tx_starting = True
         try:
+            refusal = await self._wait_for_retunes(request)
+            if refusal is not None:
+                return refusal
             hz: int | None = None
             if web:
                 hz, refusal = await self._web_target_check(session, request)
@@ -2141,15 +2202,19 @@ class ServerCore:
                 )
             return ok(request.id)
         # A tuning transmits a carrier the guard cannot stop; the guard decides.
-        if self._tx is not None or self._tx_starting:
-            return error(request.id, TX_BUSY, "a transmission is already active")
-        if self.config_changing:
-            return error(request.id, CONFIG_CHANGING, "the configuration is being replaced")
+        not_now = self._start_refusal(session, request)
+        if not_now is not None:
+            return not_now
         # Nothing may retune the radio between the band check and the tuning
         # (code review 2026-11-10, point 2): the tuning cannot be stopped once
-        # started, so there is no check "afterwards" as for a lease.
+        # started, so there is no check "afterwards" as for a lease. Retunes
+        # already under way reach the radio before it is read (server review
+        # 2026-12-18, S1).
         self._tx_starting = True
         try:
+            not_now = await self._wait_for_retunes(request)
+            if not_now is not None:
+                return not_now
             # The G90 tunes on the selected (receive) VFO, also in split (measured
             # 2026-11-08), so that frequency goes to the TX log, not _tx_target's.
             try:

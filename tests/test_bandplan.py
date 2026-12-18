@@ -5,13 +5,17 @@ a browser's transmission or tuning refused outside the bands."""
 
 import asyncio
 import itertools
+from pathlib import Path
 from typing import Any
 
 import pytest
 from aiohttp.test_utils import TestClient
 
+from guard_helpers import make_config
 from remoteg90ctl.bandplan import BANDS, PLANS, in_band, line_b, locator_to_latlon, region_of
 from remoteg90ctl.server.cat import CatError
+from remoteg90ctl.server.core import ClientContext, ServerCore, Session
+from remoteg90ctl.server.protocol import ADMIN_PERMISSIONS, Request
 from server_helpers import System, async_wait_for
 from test_web import OURS, ask, web  # noqa: F401  (pytest fixture)
 
@@ -322,3 +326,105 @@ async def test_a_lease_ended_by_others_while_starting_is_not_blamed_on_the_card(
     assert "sound card" not in refused["message"]
     assert not system.ptt_active
     await ws.close()
+
+
+# A retune already under way when a transmission starts (server review
+# 2026-12-18, S1, S2): it reaches the radio before the band check reads it.
+
+
+def _slow_cat(system: System, monkeypatch: pytest.MonkeyPatch) -> None:
+    """CAT delays as from a queue: a read 0.3 s, a set 0.1 s before it goes out."""
+    core = system.core
+    real_get, real_set = core.cat.get_frequency, core.cat.set_frequency
+
+    async def slow_get() -> int:
+        hz = await real_get()
+        await asyncio.sleep(0.3)
+        return hz
+
+    async def slow_set(hz: int) -> None:
+        await asyncio.sleep(0.1)
+        await real_set(hz)
+
+    monkeypatch.setattr(core.cat, "get_frequency", slow_get)
+    monkeypatch.setattr(core.cat, "set_frequency", slow_set)
+
+
+async def test_a_retune_under_way_cannot_send_a_tuning_out_of_band(
+    web: tuple[System, TestClient[Any, Any]],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    system, client = web
+    radio = system.harness.port.radio
+    ws = await client.ws_connect("/ws", headers=OURS)
+    other = await client.ws_connect("/ws", headers=OURS)  # a second page of the account
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    assert (await ask(ws, "set_frequency", hz=7_100_000))["ok"]
+    _slow_cat(system, monkeypatch)
+    retune = asyncio.create_task(ask(other, "set_frequency", hz=7_250_000))  # outside Region 1
+    await asyncio.sleep(0.03)  # past the check, its frame not yet at the radio
+    answer = await ask(ws, "atu_tune")
+    assert (await retune)["ok"]
+    assert answer["error"] == "out_of_band", answer
+    assert radio.tunings == 0
+    assert system.harness.tx_events("atu_tune") == []
+
+
+async def test_a_retune_under_way_cannot_key_out_of_band(
+    web: tuple[System, TestClient[Any, Any]],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    system, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    other = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    assert (await ask(ws, "set_frequency", hz=7_100_000))["ok"]
+    _slow_cat(system, monkeypatch)
+    retune = asyncio.create_task(ask(other, "set_frequency", hz=7_250_000))
+    await asyncio.sleep(0.03)
+    answer = await ask(ws, "tx_request", antenna_confirmed=True)
+    assert (await retune)["ok"]
+    assert answer["error"] == "out_of_band", answer
+    assert system.harness.tx_events("tx_start") == []  # never keyed
+
+
+async def test_a_retune_that_does_not_finish_refuses_the_transmission(
+    web: tuple[System, TestClient[Any, Any]],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    system, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    other = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    stuck = asyncio.Event()
+
+    async def never_set(hz: int) -> None:
+        await stuck.wait()
+
+    monkeypatch.setattr(system.core.cat, "set_frequency", never_set)
+    monkeypatch.setattr("remoteg90ctl.server.core.RETUNE_WAIT_S", 0.2)
+    retune = asyncio.create_task(ask(other, "set_frequency", hz=7_150_000))
+    try:
+        await asyncio.sleep(0.05)
+        answer = await ask(ws, "tx_request", antenna_confirmed=True)
+        assert answer["error"] == "tx_busy", answer
+        assert "being retuned" in answer["message"]
+        assert system.harness.tx_events("tx_start") == []
+    finally:
+        stuck.set()
+        await retune
+
+
+async def test_a_closing_page_cannot_start_a_transmission(tmp_path: Path) -> None:
+    """Its requests still queued while it closes must not key (server review S12)."""
+    core = ServerCore(make_config(tmp_path))
+    page = Session(
+        ClientContext("web", "s1", permissions=ADMIN_PERMISSIONS, account="SP2EMW"),
+        lambda _m: None,
+    )
+    page.closed = True
+    for number, kind in enumerate(("tx_request", "atu_tune"), 1):
+        fields = {"antenna_confirmed": True} if kind == "tx_request" else {}
+        answer = await core.handle(page, Request(number, kind, fields))
+        assert answer["error"] == "unknown_lease", answer
+        assert answer["message"] == "client disconnected"

@@ -90,7 +90,11 @@ its value or a newer one.
   review 2026-11-10): from the check of the frequency and mode in `tx_request`
   until after the lease is granted — and for `atu_tune` from its reading of the
   frequency to the guard's start of the tuning — `set_frequency`, `set_mode`,
-  `set_vfo` and `set_split` are answered `tx_busy` ("held for a moment"). After
+  `set_vfo` and `set_split` are answered `tx_busy` ("held for a moment").
+  Those already under way when it starts (from another page, the CLI, or the
+  restore after login) reach the radio first: the check waits for them, at
+  most 5 s, then answers `tx_busy` ("the radio is being retuned"). A request
+  from a page that is closing is answered `unknown_lease`. After
   the grant the server reads the transmit frequency and mode once more (the
   guard refuses every change from then on); a browser's lease that is outside
   the band, not in U-D/L-D, or whose radio cannot be read at that moment is

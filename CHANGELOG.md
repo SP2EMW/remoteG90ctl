@@ -36,6 +36,14 @@ section 11:
   by a stop or a crash. A tuning no longer drops earlier transmissions still
   in the duty window from the history, and state files are written in full
   even when the system writes them in parts.
+- **The band check sees where the radio really is** (decisions.md D54, from a
+  review of the server): a change of frequency, mode, VFO or split already
+  under way when a transmission or an antenna tuning starts (from another page
+  of the same account, the CLI, or the restore after login) now reaches the
+  radio before the band check reads it. Until now it could land after the
+  check: a tuning could go out outside the band, and a transmission keyed for
+  a moment before the check after the grant ended it. A page that is closing
+  can no longer start a transmission.
 - **The duty history survives a step of the wall clock** (decisions.md D31):
   `tx_history.json` (format version 2) also keeps the time in the monotonic
   clock of the boot that wrote it, and a restart in the same boot uses that.
