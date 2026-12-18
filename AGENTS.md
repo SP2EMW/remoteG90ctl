@@ -325,4 +325,4 @@ All rules of section 2 apply without exception, also in an emergency, and in add
 - [CHANGELOG.md](CHANGELOG.md), *Keep a Changelog* format. Every user-visible change goes into `[Unreleased]` in the same pull request.
 - Every change touching the guard, the lease, PTT or the transmit rules has an entry under **Safety**.
 
-**Format versions** (independent of the program version, changed only on incompatible changes): the guard protocol, the server protocol, the lockout state file. The program version is written into every TX log entry and returned by `status` of the guard and the server.
+**Format versions** (independent of the program version, changed only on incompatible changes): the guard protocol, the server protocol, the lockout state file, the duty history file. The program version is written into every TX log entry and returned by `status` of the guard and the server.

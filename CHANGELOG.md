@@ -36,6 +36,16 @@ section 11:
   by a stop or a crash. A tuning no longer drops earlier transmissions still
   in the duty window from the history, and state files are written in full
   even when the system writes them in parts.
+- **The duty history survives a step of the wall clock** (decisions.md D31):
+  `tx_history.json` (format version 2) also keeps the time in the monotonic
+  clock of the boot that wrote it, and a restart in the same boot uses that.
+  Until now a clock stepped forward (chrony correcting a wrong clock) followed
+  by a guard restart could forget the window and allow more than 420 s in
+  600 s. After a reboot the wall clock is used, as before. Each interval also
+  says whether it is a transmission or a tuning, so the 10 s between tunings
+  survive a restart. The older format is still read; going back to an older
+  release reads the new file as unreadable, which means no transmitting for
+  10 minutes once.
 
 ## [0.13.0rc4] — 2026-12-17
 

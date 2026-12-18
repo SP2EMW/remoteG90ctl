@@ -327,13 +327,32 @@ refused with `tx_blocked` until enough old transmission time has left the
 window — no `tx_unlock` is needed (decisions.md D31). The 180 s hard limit and
 its lockout apply independently.
 
-The history is kept in `tx_history.json` in the state directory (written
-atomically with `fsync` after every transmission and at start-up, as UNIX
-seconds). The window is treated as **full** — no transmission for
-`duty_window_s` from start-up — if the file cannot be read, if it lies in the
-future (the wall clock went back), if it cannot be saved, or if the start of a
-transmission interrupted by a crash is unknown. A transmission interrupted by a
-crash is counted until the restart.
+The history is kept in `tx_history.json` in the state directory, written
+atomically with `fsync` after every transmission and at start-up. Format
+version 2 (its own, apart from the other state files):
+
+```json
+{"version": 2, "boot_id": "…", "intervals": [
+  {"start": 1797571200.0, "end": 1797571260.0, "kind": "tx",
+   "mono_start": 5120.5, "mono_end": 5180.5}]}
+```
+
+`start`/`end` are UNIX seconds; `mono_start`/`mono_end` are the guard's
+monotonic clock (`time.monotonic`) in the boot named by `boot_id`
+(`/proc/sys/kernel/random/boot_id`, `null` when unknown). `kind` is `tx` (a
+lease), `tune` (a tuning, its real duration) or `tune_hold` (a tuning held for
+its longest end, 30 s, until its end is seen). At start-up in the same boot the
+guard uses the monotonic times, which a step of the wall clock does not move;
+otherwise the UNIX seconds. Version 1 (`"intervals": [[start, end], …]` in UNIX
+seconds) is still read.
+
+The window is treated as **full** — no transmission for `duty_window_s` from
+start-up — if the file cannot be read, if it lies in the future (the wall clock
+went back, or, in the same boot, ahead of its monotonic clock), if it cannot be
+saved, or if the start of a transmission interrupted by a crash is unknown. A
+transmission interrupted by a crash is counted until the restart. A
+`tune_hold` interval still running at start-up holds the radio until its end
+(see `atu_tune`), and the end of the latest `tune` spaces the next tuning.
 
 ## State directory
 
