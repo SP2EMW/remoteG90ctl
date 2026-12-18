@@ -94,7 +94,7 @@ def test_adif_round_trip(log: Logbook, tmp_path: Path) -> None:
     assert "<MODE:4>MFSK <SUBMODE:3>FT4" in text  # LoTW logs a bare FT4 as DATA
     assert "<STATION_CALLSIGN:6>SP1ABC" in text
     assert "<MY_GRIDSQUARE:6>JO82lj" in text
-    assert "<COMMENT:9>ąę test" in text  # length in bytes (UTF-8)
+    assert "<COMMENT:7>ae test" in text  # ASCII only in an .adi (data review Z8)
     other = Logbook(tmp_path / "other", clock=lambda: NOON)
     assert other.import_adif("SP1ABC", text) == {"added": 4, "skipped": 0, "failed": 0}
     assert other.import_adif("SP1ABC", text) == {"added": 0, "skipped": 4, "failed": 0}
@@ -285,3 +285,27 @@ async def test_an_import_does_not_hold_the_server_up(
     assert (await imported.json())["added"] == 1
     assert seen
     assert seen[0] != loop_thread
+
+
+def test_the_export_holds_ascii_only(log: Logbook) -> None:
+    """An .adi String holds ASCII 32-126: Polish and other letters lose their
+    marks, field lengths count them (data review 2026-12-18, Z8)."""
+    log.add("SP1ABC", {**QSO, "name": "Łukasz", "qth": "Łódź", "comment": "73 Zürich\nnext"})
+    text = log.export_adif(Station("SP1ABC", "JO82lj"))
+    assert text.isascii()
+    assert "<NAME:6>Lukasz " in text
+    assert "<QTH:4>Lodz " in text
+    assert "<COMMENT:14>73 Zurich next " in text
+    (record,) = parse_adif(text)
+    assert (record["NAME"], record["QTH"]) == ("Lukasz", "Lodz")
+
+
+def test_an_import_reads_utf8_and_else_cp1250() -> None:
+    """Field by field: UTF-8, else CP1250 (Polish programs), with the ADIF
+    lengths counted in the file's bytes (data review 2026-12-18, Z9)."""
+    (latin,) = parse_adif(b"<NAME:4>J\xf6rg <QTH:6>K\xf6ln X<EOR>")
+    assert (latin["NAME"], latin["QTH"]) == ("Jörg", "Köln X")
+    (polish,) = parse_adif("<NAME:5>Paweł <QTH:6>Kraków<EOR>".encode("cp1250"))
+    assert (polish["NAME"], polish["QTH"]) == ("Paweł", "Kraków")
+    (utf8,) = parse_adif("<QTH:7>Łódź<EOR>".encode())
+    assert utf8["QTH"] == "Łódź"

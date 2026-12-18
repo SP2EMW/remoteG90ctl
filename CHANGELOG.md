@@ -120,6 +120,13 @@ section 11:
   release reads the new file as unreadable, which means no transmitting for
   10 minutes once.
 
+### Changed
+
+- The ADIF export holds ASCII only, as the ADIF specification asks of an
+  `.adi` file: Polish and other letters lose their marks ("Łódź" → "Lodz")
+  (decisions.md D30). An ADIF import reads a file that is not UTF-8 as
+  CP1250 instead of cutting fields short.
+
 ### Fixed
 
 - Importing a large ADIF file no longer holds the server up for seconds (it

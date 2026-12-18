@@ -19,6 +19,7 @@ import os
 import re
 import sqlite3
 import time
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -313,7 +314,7 @@ class Logbook:
             parts.append("".join(_field(k, v) for k, v in fields if v) + "<EOR>\n")
         return "".join(parts)
 
-    def import_adif_apart(self, account: str, text: str) -> dict[str, int]:
+    def import_adif_apart(self, account: str, text: str | bytes) -> dict[str, int]:
         """import_adif on a connection of its own, for a worker thread: SQLite
         connections stay in their thread, and the server's event loop must not
         wait for a large file (data review 2026-12-18, Z4). WAL lets the
@@ -324,10 +325,10 @@ class Logbook:
         finally:
             apart.close()
 
-    def import_adif(self, account: str, text: str) -> dict[str, int]:
+    def import_adif(self, account: str, text: str | bytes) -> dict[str, int]:
         """Add the records of an ADIF file; QSOs already in the log (same call,
         date, time to the minute, band and mode) are skipped."""
-        if len(text.encode()) > MAX_IMPORT_BYTES:
+        if len(text.encode() if isinstance(text, str) else text) > MAX_IMPORT_BYTES:
             raise LogbookError("invalid_value", "ADIF file larger than 5 MB")
         records = parse_adif(text)
         if len(records) > MAX_IMPORT_RECORDS:
@@ -376,8 +377,38 @@ class Logbook:
         return {"added": added, "skipped": skipped, "failed": failed}
 
 
+# Letters that NFKD does not take apart into a base letter and a mark.
+_ASCII_LETTERS = str.maketrans(
+    {
+        "Ł": "L",
+        "ł": "l",
+        "Ø": "O",
+        "ø": "o",
+        "Đ": "D",
+        "đ": "d",
+        "ß": "ss",
+        "Æ": "AE",
+        "æ": "ae",
+        "Œ": "OE",
+        "œ": "oe",
+        "Þ": "Th",
+        "þ": "th",
+    }
+)
+
+
+def to_ascii(value: str) -> str:
+    """A field's value in the characters an .adi String may hold (ASCII 32-126):
+    Polish and other letters without their marks ("Łódź" -> "Lodz"), other
+    characters as "?" (data review 2026-12-18, Z8; owner's decision)."""
+    plain = unicodedata.normalize("NFKD", value.translate(_ASCII_LETTERS))
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    return "".join(c if 32 <= ord(c) <= 126 else (" " if c in "\r\n\t" else "?") for c in plain)
+
+
 def _field(name: str, value: str) -> str:
-    return f"<{name}:{len(value.encode())}>{value} "
+    value = to_ascii(value)
+    return f"<{name}:{len(value)}>{value} "
 
 
 # Lengths of up to 9 digits: a longer one is no tag (int() of thousands of
@@ -385,13 +416,23 @@ def _field(name: str, value: str) -> str:
 _TAG = re.compile(r"<([A-Za-z0-9_]+)(?::(\d{1,9})(?::[A-Za-z])?)?>")
 
 
-def parse_adif(text: str) -> list[dict[str, str]]:
+def _decoded(raw: bytes) -> str:
+    """A field's bytes as text: UTF-8, else CP1250, which Polish programs wrote
+    (data review 2026-12-18, Z9; owner's decision). ADIF lengths count bytes
+    of the file, so a field is taken as bytes first and decoded after."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp1250", errors="replace")
+
+
+def parse_adif(text: str | bytes) -> list[dict[str, str]]:
     """Records of an ADIF (.adi) file as {FIELD: value}; the header is skipped."""
-    data = text.encode()
+    data = text.encode() if isinstance(text, str) else text
     records: list[dict[str, str]] = []
     current: dict[str, str] = {}
     position = 0
-    if not text.lstrip().startswith("<"):
+    if not data.lstrip().startswith(b"<"):
         eoh = re.search(rb"<eoh>", data, re.IGNORECASE)
         position = eoh.end() if eoh else 0
     pattern = re.compile(_TAG.pattern.encode())
@@ -406,7 +447,7 @@ def parse_adif(text: str) -> list[dict[str, str]]:
             current = {}
         elif match.group(2) is not None:
             length = int(match.group(2))
-            current[name] = data[position : position + length].decode(errors="replace")
+            current[name] = _decoded(data[position : position + length])
             position += length
     return records
 
