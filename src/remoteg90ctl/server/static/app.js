@@ -10,7 +10,7 @@
 // docs/third-party.md. No code is copied.
 import { BANDS, bandOf, modeForRetune, stillUnkept, voiceMode } from "./bandmode.js";
 import { FRAME_AUDIO, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
-import { CYCLE_MS, CycleCollector, cycleIndex, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, } from "./ft8.js";
+import { CYCLE_MS, CycleCollector, cycleIndex, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, FT8_TONE_MAX_HZ, FT8_TONE_MIN_HZ, txLevel, txTone, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, columnTemplate, dragColumns, parseColumns } from "./columns.js";
 import { DEFAULT_MACROS, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
@@ -33,7 +33,7 @@ import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency
 import { CREDIT, HeardBy } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing } from "./lease.js";
-import { describeImport, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
+import { describeImport, HEARD_BY_CONSENT_KEY, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
 import { changesOnly, diffLines } from "./line-diff.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
@@ -3708,7 +3708,16 @@ function installTxControls(connection) {
             return;
         }
         held = true;
-        await prepareMic();
+        try {
+            await prepareMic();
+        }
+        catch (err) {
+            // No microphone or no permission: nothing keys, and PTT is not left
+            // "held" (front-end review D4).
+            held = false;
+            errorBox.show(`The microphone did not open: ${err instanceof Error ? err.message : String(err)}`);
+            return;
+        }
         if (!held)
             return; // released while the microphone was opening
         txRequestId = connection.send("tx_request", { antenna_confirmed: true, purpose: "voice" });
@@ -3719,6 +3728,15 @@ function installTxControls(connection) {
             end("");
     };
     txGate.busy = () => calling || held || lease !== null || tx.sending;
+    tx.onMicLost = () => {
+        // Keying on without sound helps nobody (front-end review D3).
+        held = false;
+        stopCall("");
+        if (lease !== null || tx.sending)
+            end("The microphone was lost: the transmission ended. The next PTT opens it again.");
+        else
+            errorBox.show("The microphone was lost. The next PTT opens it again.");
+    };
     // Recorder and automatic call (owner's decisions 2026-11-09): the recording
     // (at most 15 s) lives in this page only. A call is an ordinary transmission
     // — a new lease each time, renewed by this page, with every limit — that
@@ -4485,9 +4503,6 @@ const FT8_MESSAGE_DEADLINE_MS = { FT8: 1000, FT4: 300 };
 // automatic transmissions are halted as being off the dial.
 const FT8_TUNE_SETTLE_MS = 5000;
 const FT8_JOIN_LATE_MS = 1000;
-// TX tone limits: the whole signal in 200-2800 Hz (server/ft8_tx.py; FT4 is 83 Hz wide).
-const FT8_TONE_MIN_HZ = 200;
-const FT8_TONE_MAX_HZ = 2716; // a cycle already this far in is not joined
 // Server time at a clock frame's arrival: the frame's time plus roughly the
 // audio's way here (card block, queue, network).
 const FT8_AUDIO_DELAY_MS = 150;
@@ -5824,7 +5839,18 @@ class Js8Window {
     // fromFields: the operator's message from "to" and the text field. Edited
     // while it waits for its first frame, it is not sent until Send or Enter
     // again, as edited (owner's decision 2026-12-11).
+    // An unexpected error on the way stops the sending and gives the lease back
+    // (front-end review 2026-12-18, D9): never a lease renewed without a signal.
     async send(to, text, auto, fromFields = false, onSent) {
+        try {
+            return await this.sendFrames(to, text, auto, fromFields, onSent);
+        }
+        catch (exc) {
+            this.halt(`JS8 transmission stopped: ${exc instanceof Error ? exc.message : String(exc)}`);
+            return false;
+        }
+    }
+    async sendFrames(to, text, auto, fromFields = false, onSent) {
         // true: every frame went out
         if (this.sending)
             return false;
@@ -6485,16 +6511,15 @@ class DigitalReceiver {
         this.view.setMarks([...this.lastMarks, ...tx]);
     }
     installTx() {
+        // Also what was stored or imported (front-end review D7).
+        this.stored.tone = txTone(this.stored.tone, 1500);
+        this.stored.level = txLevel(this.stored.level, -10);
         this.toneInput.value = String(this.stored.tone);
         this.levelInput.value = String(this.stored.level);
         this.parityInput.value = String(this.stored.parity);
         const keep = () => {
-            const tone = Math.round(Number(this.toneInput.value));
-            const level = Math.round(Number(this.levelInput.value));
-            if (Number.isFinite(tone))
-                this.stored.tone = Math.min(FT8_TONE_MAX_HZ, Math.max(FT8_TONE_MIN_HZ, tone));
-            if (Number.isFinite(level))
-                this.stored.level = Math.min(0, Math.max(-40, level));
+            this.stored.tone = txTone(this.toneInput.value, this.stored.tone);
+            this.stored.level = txLevel(this.levelInput.value, this.stored.level);
             this.stored.parity = Number(this.parityInput.value) === 1 ? 1 : 0;
             this.toneInput.value = String(this.stored.tone);
             this.levelInput.value = String(this.stored.level);
@@ -6734,7 +6759,16 @@ class DigitalReceiver {
             return;
         void this.transmit(start);
     }
+    // An unexpected error on the way halts and gives the lease back (D9).
     async transmit(start) {
+        try {
+            await this.transmitCycle(start);
+        }
+        catch (exc) {
+            this.halt(`FT8/FT4 transmission stopped: ${exc instanceof Error ? exc.message : String(exc)}`);
+        }
+    }
+    async transmitCycle(start) {
         this.txStart = start;
         const granted = await this.connection.request("tx_request", { antenna_confirmed: true, purpose: "digital" });
         if (granted.ok !== true || typeof granted.lease !== "string") {
@@ -7519,7 +7553,16 @@ class RttyReceiver {
     }
     // Sends `first` and ends the transmission after it. `fromTypeArea`: the
     // text was typed in the window, which is emptied once it is on its way.
+    // An unexpected error on the way stops and gives the lease back (D9).
     async transmit(first, fromTypeArea) {
+        try {
+            await this.transmitText(first, fromTypeArea);
+        }
+        catch (exc) {
+            this.stopTx(`RTTY transmission stopped: ${exc instanceof Error ? exc.message : String(exc)}`);
+        }
+    }
+    async transmitText(first, fromTypeArea) {
         const text = sendable(first);
         if (!this.running)
             await this.start();
@@ -8332,7 +8375,16 @@ class SstvWindow {
         this.sendButton.disabled = !busy && (wait > 0 || powerState(watts, this.radio.powerLimitW) === "refuse" || powerState(watts, this.radio.powerLimitW) === "unknown");
         this.tickTimer = window.setTimeout(() => this.tick(), 1000);
     }
+    // An unexpected error on the way stops and gives the lease back (D9).
     async transmit() {
+        try {
+            await this.transmitPicture();
+        }
+        catch (exc) {
+            this.stopTx(`SSTV transmission stopped: ${exc instanceof Error ? exc.message : String(exc)}`);
+        }
+    }
+    async transmitPicture() {
         const watts = this.radio.powerWatts;
         const power = powerState(watts, this.radio.powerLimitW);
         if (power === "refuse" || power === "unknown") {
@@ -8350,15 +8402,18 @@ class SstvWindow {
             if (!this.confirmed)
                 return;
         }
+        // Checked before anything shows "starting" (front-end review D8).
+        const ctx = this.preview.getContext("2d");
+        if (ctx === null) {
+            errorBox.show("SSTV: this browser cannot draw the picture");
+            return;
+        }
         this.starting = true;
         this.lastActivity = performance.now();
         this.sendButton.classList.add("transmitting");
         this.sendState.textContent = "starting…";
         this.tick();
         this.drawPreview();
-        const ctx = this.preview.getContext("2d");
-        if (ctx === null)
-            return;
         const rgb = rgbOf(ctx.getImageData(0, 0, mode.width, mode.height).data);
         let uploaded;
         try {
@@ -9189,7 +9244,7 @@ const BEACON_STORE_KEY = "remoteg90ctl.beaconScan"; // localStorage: this browse
 const BEACON_BANDS_KEY = "beaconscan.bands"; // the bands chosen, kept on the account
 const BEACON_SLOTS = BEACONS.length; // a full cycle
 const MAP_ZOOM_MAX = 8;
-const HEARD_BY_KEY = "remoteg90ctl.heardby"; // the account agreed to connect (D70)
+const HEARD_BY_KEY = HEARD_BY_CONSENT_KEY; // the account agreed to connect (D70)
 const HEARD_DRAW_MS = 2000;
 const HEARD_LIST_MAX = 500;
 const FIELD_OPACITY = 0.75; // of the FT8 SNR field where many stations were heard

@@ -645,7 +645,9 @@ list of them under the map. The scans and the spots come back when it is off.
   switches it on and Stop switches it off, with the window closed too. The
   consent is still asked once for the account: if it has not been given, the
   first Start in a page load asks, and the decoding starts either way. A
-  "Heard by" switched on with the button stays on after Stop.
+  "Heard by" switched on with the button stays on after Stop. The consent is
+  never carried in a settings file, exported or imported (front-end review
+  2026-12-18, D6): another account's file cannot give it.
 - **The feed's terms** (2026-12-14): free to use without asking, one connection
   a user for that user's callsign, a client id with the program's name and a
   contact (the callsign), longer and longer waits before connecting again, and

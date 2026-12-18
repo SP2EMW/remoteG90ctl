@@ -21,6 +21,12 @@ export interface SettingsFile {
   layout: Record<string, string>; // this browser's layout of the windows
 }
 
+// The account's consent to connect to PSK Reporter for "Heard by" (D70): given
+// by the operator in the page only, never carried in a settings file
+// (front-end review 2026-12-18, D6).
+export const HEARD_BY_CONSENT_KEY = "remoteg90ctl.heardby";
+const NOT_IN_FILES = new Set([HEARD_BY_CONSENT_KEY]);
+
 export function makeSettingsFile(
   program: string,
   callsign: string,
@@ -36,7 +42,7 @@ export function makeSettingsFile(
     exported: now.toISOString(),
     callsign,
     locator,
-    page: Object.fromEntries([...page].sort(([a], [b]) => a.localeCompare(b))),
+    page: Object.fromEntries([...page].filter(([key]) => !NOT_IN_FILES.has(key)).sort(([a], [b]) => a.localeCompare(b))),
     layout,
   };
   return JSON.stringify(file, null, 1) + "\n";
@@ -76,7 +82,7 @@ export function parseSettingsFile(text: string): SettingsFile {
     exported: text40(data.exported),
     callsign: text40(data.callsign),
     locator,
-    page: strings(data.page, "page"),
+    page: Object.fromEntries(Object.entries(strings(data.page, "page")).filter(([key]) => !NOT_IN_FILES.has(key))),
     layout: data.layout === undefined ? {} : strings(data.layout, "layout"),
   };
 }
