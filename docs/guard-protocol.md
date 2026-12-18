@@ -123,9 +123,15 @@ then writes an `atu_tune` record to the TX log (`source`, `frequency_hz`,
 `max_s`), counts 30 s in the duty history and sends the frame. If the duty
 history cannot be saved, nothing goes to the radio: `atu_tune_end` with
 `reason` `history_not_saved` (`emitted: false`) and the error `tx_blocked`.
-After a guard restart during a tuning those 30 s still count in full, and no
-transmission or tuning starts until their end (`tx_blocked`, "an antenna
-tuning was under way at the restart").
+After a guard restart during a tuning those 30 s still count in full, and
+until their end the guard acts as if the tuning were still going: no
+transmission or tuning starts (`tx_busy`), frames that change the radio are
+refused (`tx_active`), `status` shows `tuning: true`, and the next tuning is
+spaced from that end. The TX log gets the tuning's end: `atu_tune_end` with
+`reason` `shutdown` (or `error`) when the guard stops, or `unclean_shutdown`
+with `duration_s: null` at the next start after a crash. The tuning frame
+counts as sent even when writing it fails (it may have reached the radio):
+without meter replies such a tuning ends in the `atu_tune_overrun` lockout.
 
 The tuning lasts until the guard sees **two power meter replies in a row with
 the value 0** (`15 11 00 00`) from the radio, and at least 3 s. The guard reads
@@ -137,8 +143,9 @@ refused (`tx_active`); `status` shows `tuning: true`. At the end it writes
 zero was seen) and replaces the 30 s in the duty history with the real
 duration (at least 3 s). Still going after **30 s** (the radio still emitting,
 or no meter replies — no server, port lost): `atu_tune_end` with `reason`
-`overrun` and a durable lockout `atu_tune_overrun` until `tx_unlock`, and an
-`atu_tune_overrun` event.
+`overrun` and a durable lockout `atu_tune_overrun` until `tx_unlock` (if
+`lockout.json` cannot be written, the run marker carries it, as for the hard
+limit), and an `atu_tune_overrun` event.
 
 Fields: `source`, `frequency_hz` (as for `tx_request`). Answer: `max_s`,
 `min_interval_s`. Errors: `bad_request`, `tx_busy`, `tx_locked`, `tx_blocked`,

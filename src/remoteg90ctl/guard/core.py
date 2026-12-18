@@ -24,7 +24,7 @@ import secrets
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from remoteg90ctl import __version__
@@ -211,6 +211,9 @@ class GuardCore:
         self._identity_pending = False
         self._tune: Tuning | None = None  # the antenna tuning in progress
         self._last_tune_end: float | None = None  # when the last tuning ended
+        # A tuning a previous run started and could not see end: the radio may
+        # still be tuning until its longest possible end (audit 2026-12-18, Z3).
+        self._tune_hold_until: float | None = None
         self._ptt_target = LineState(
             dtr=self._radio.ptt_line is PttLine.DTR, rts=self._radio.ptt_line is PttLine.RTS
         )
@@ -246,7 +249,10 @@ class GuardCore:
                 "tx_locked_at_start", extra=kv(reason=lockout.reason, since=lockout.since)
             )
         self._lockout = lockout
-        self._load_history(previous.lease if previous.unclean and previous.tx_active else None)
+        self._load_history(
+            previous.lease if previous.unclean and previous.tx_active else None,
+            unclean=previous.unclean,
+        )
         self._log_tx(
             "guard_start",
             unclean_previous_shutdown=previous.unclean,
@@ -267,6 +273,19 @@ class GuardCore:
         self._stopping = True
         if self._lease is not None:
             self._end_lease(EndReason.SHUTDOWN if clean else EndReason.ERROR, update_marker=clean)
+        tune = self._tune
+        if tune is not None:
+            # The radio may go on tuning; the duty history keeps its longest end,
+            # and the next start holds the radio until then.
+            self._log_tx(
+                "atu_tune_end",
+                source=tune.source,
+                frequency_hz=tune.frequency_hz,
+                started=tune.started_ts,
+                duration_s=round(self._clock() - tune.started_at, 3),
+                reason="shutdown" if clean else "error",
+                emitted=tune.emitted,
+            )
         self._close_port()
         if not clean:
             return
@@ -411,7 +430,7 @@ class GuardCore:
             },
             "tx": lease_info,
             # An antenna tuning the guard is waiting to see end (D43).
-            "tuning": self._tune is not None,
+            "tuning": self._tuning(now),
             "lockout": (
                 {"reason": self._lockout.reason, "since": self._lockout.since}
                 if self._lockout
@@ -543,8 +562,14 @@ class GuardCore:
         """The refusal for a transmission that may not start now, else None."""
         if self._lease is not None:
             return self._refuse_tx(request, ErrorCode.TX_BUSY, "a transmission is already active")
-        if self._tuning(self._clock()):
+        if self._tune is not None:
             return self._refuse_tx(request, ErrorCode.TX_BUSY, "the antenna tuner is tuning")
+        if self._tuning(self._clock()):
+            return self._refuse_tx(
+                request,
+                ErrorCode.TX_BUSY,
+                "an antenna tuning may still be under way (the guard restarted during it)",
+            )
         if self._lockout is not None:
             return self._refuse_tx(
                 request,
@@ -561,9 +586,11 @@ class GuardCore:
             return self._refuse_tx(request, ErrorCode.TX_BLOCKED, "guard is shutting down")
         return None
 
-    def _tuning(self, _now: float) -> bool:
+    def _tuning(self, now: float) -> bool:
         """A tuning may still be transmitting (it cannot be stopped, D43)."""
-        return self._tune is not None
+        if self._tune is not None:
+            return True
+        return self._tune_hold_until is not None and now < self._tune_hold_until
 
     def _handle_atu_tune(self, request: Request) -> Message:
         """Start an antenna tuning: a short carrier the guard cannot stop (D43)."""
@@ -628,12 +655,15 @@ class GuardCore:
                 "transmission history not saved: the tuning was not started",
             )
         data = atu_tune_request(self._radio.radio_address, self._radio.controller_address)
+        # Started before the write: a write that fails may still have reached the
+        # radio, which then tunes. Without meter replies the tuning ends in the
+        # overrun lockout after ATU_TUNE_MAX_S (audit 2026-12-18, Z4).
+        self._tune = Tuning(source, frequency, now, started_ts)
         try:
             port.write(data)
         except PortLostError as exc:
             self._port_lost(str(exc))
             return error(request.id, ErrorCode.PORT_UNAVAILABLE, str(exc))
-        self._tune = Tuning(source, frequency, now, started_ts)
         self._expected_echo = data
         logger.warning("atu_tune", extra=kv(source=source, frequency_hz=frequency))
         return ok(request.id, max_s=ATU_TUNE_MAX_S, min_interval_s=ATU_TUNE_INTERVAL_S)
@@ -665,6 +695,9 @@ class GuardCore:
         lockout = Lockout(ATU_TUNE_OVERRUN, self._txlog.timestamp())
         self._lockout_unsaved = not self._persist_lockout(lockout)
         self._lockout = lockout
+        if self._lockout_unsaved:
+            # As for the hard limit: the run marker carries it to the next start.
+            self._write_marker(tx_active=False)
         self._end_tune(now, "overrun")
         self._log_tx("lockout", reason=ATU_TUNE_OVERRUN)
         message = (
@@ -1145,7 +1178,7 @@ class GuardCore:
             self._duty_block_reason = reason
         logger.error("duty_window_full", extra=kv(reason=reason))
 
-    def _load_history(self, unfinished: dict[str, object] | None) -> None:
+    def _load_history(self, unfinished: dict[str, object] | None, *, unclean: bool = False) -> None:
         """Restore the duty window; ``unfinished`` is the lease a crash left open."""
         now = self._clock()
         wall = self._txlog.now().timestamp()
@@ -1157,8 +1190,8 @@ class GuardCore:
             stored = []
         # A tuning is held in the history for its longest possible end until its
         # real end is seen; a restart meanwhile leaves it ending in the future.
-        # The radio may still be tuning: nothing transmits until that end, and the
-        # whole of it counts.
+        # The radio may still be tuning: until that end nothing transmits, nothing
+        # changes the radio and no other tuning starts, and the whole of it counts.
         tunings = [
             (start, end)
             for start, end in stored
@@ -1170,12 +1203,23 @@ class GuardCore:
             end > wall + _CLOCK_TOLERANCE_S for start, end in stored if (start, end) not in tunings
         ):
             self._block_duty(now, "transmission history lies in the future (clock went back?)")
-        for _, end in tunings:
-            self._block_duty(
-                now,
-                "an antenna tuning was under way at the restart",
-                until=now + (end - wall),
-            )
+        for start, end in tunings:
+            hold = now + (end - wall)
+            if self._tune_hold_until is None or hold > self._tune_hold_until:
+                self._tune_hold_until = hold
+            # The next tuning is spaced from this end, the latest it can be.
+            self._last_tune_end = hold
+            logger.warning("atu_tune_held_after_restart", extra=kv(hold_s=round(end - wall, 1)))
+            if unclean:
+                # A clean stop wrote its end; after a crash the record stays open.
+                self._log_tx(
+                    "atu_tune_end",
+                    started=datetime.fromtimestamp(start, UTC).isoformat(timespec="milliseconds"),
+                    duration_s=None,
+                    reason=UNCLEAN_SHUTDOWN,
+                    emitted=None,
+                    detail="guard ended during a tuning; held until its longest end",
+                )
         if unfinished is not None:
             started = _parse_timestamp(unfinished.get("started"))
             if started is None or started > wall:
@@ -1189,8 +1233,11 @@ class GuardCore:
 
     def _record_transmission(self, interval: Interval) -> None:
         self._history.append(interval)
-        self._prune_history(interval[1])
-        self._save_history(interval[1])
+        # At the present: a tuning's interval ends up to ATU_TUNE_MAX_S ahead, and
+        # pruning there dropped transmissions still in the window (audit Z7).
+        now = self._clock()
+        self._prune_history(now)
+        self._save_history(now)
 
     def _prune_history(self, now: float) -> None:
         since = now - self._safety.duty_window_s

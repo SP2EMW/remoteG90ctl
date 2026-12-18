@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """GuardCore: lease, hard limit, lockout, port loss and CI-V forwarding."""
 
+import json
 import logging
 from pathlib import Path
 
@@ -170,14 +171,17 @@ def test_hard_limit_persists_lockout_before_release(h: Harness) -> None:
 
     def spy(state: LineState) -> None:
         if state == INACTIVE:
-            seen.append(lockout_file.exists())
+            seen.append(json.loads(lockout_file.read_text()) if lockout_file.exists() else None)
         original(state)
 
     h.port.set_lines = spy  # type: ignore[method-assign]
     h.clock.advance(180)
     h.core.poll()
     assert seen
-    assert seen[0] is True
+    # What the file says, not only that it exists (it may hold an older unlock).
+    assert seen[0] is not None
+    assert seen[0]["locked"] is True
+    assert seen[0]["reason"] == "hard_limit"
 
 
 def test_shorter_hard_limit(tmp_path: Path) -> None:

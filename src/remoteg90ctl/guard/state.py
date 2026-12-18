@@ -38,7 +38,12 @@ def write_atomic(path: Path, data: bytes) -> None:
     tmp = path.with_name(f".{path.name}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
     try:
-        os.write(fd, data)
+        view = memoryview(data)
+        while view:  # os.write may write less than asked (audit 2026-12-18, Z9)
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError(f"short write to {tmp.name}")
+            view = view[written:]
         os.fsync(fd)
     finally:
         os.close(fd)

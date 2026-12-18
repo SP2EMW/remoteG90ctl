@@ -2,6 +2,7 @@
 """Restarts never restore transmission and never clear the lockout (AGENTS.md rule 13)."""
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from remoteg90ctl.guard.state import (
     Lockout,
     LockoutStore,
     RunMarker,
+    write_atomic,
 )
 from remoteg90ctl.guard.txlog import TxLog
 
@@ -263,3 +265,26 @@ def test_tx_end_started_equals_tx_start_time(tmp_path: Path, crash: bool) -> Non
     (start,) = harness.tx_events("tx_start")
     (end,) = harness.tx_events("tx_end")
     assert end["started"] == start["ts"]
+
+
+def test_write_atomic_writes_everything_even_in_short_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """os.write may write less than asked (audit 2026-12-18, Z9)."""
+    real = os.write
+
+    def short(fd: int, data: bytes | memoryview) -> int:
+        return real(fd, bytes(data[:3]))
+
+    monkeypatch.setattr(os, "write", short)
+    path = tmp_path / "state.json"
+    write_atomic(path, b'{"locked": true}\n')
+    assert path.read_bytes() == b'{"locked": true}\n'
+
+
+def test_write_atomic_fails_when_nothing_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "write", lambda fd, data: 0)
+    with pytest.raises(OSError, match="short write"):
+        write_atomic(tmp_path / "state.json", b"{}\n")
