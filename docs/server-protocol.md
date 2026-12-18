@@ -173,7 +173,10 @@ region, or the region is unknown, D54),
 `invalid_value`, `guard_unavailable`, `dummy_load_required`, `unknown_lease`,
 `tx_busy`, `clock_not_synchronized`, `too_late`, `too_soon` (SSTV, D66; an automatic JS8 heartbeat, D68), `rf_power_disabled`, `rf_power_mismatch`, `atu_mismatch`, `front_end_mismatch`, `nb_mismatch`, `rf_gain_mismatch`, `vfo_mismatch`, `radio_timeout`, `radio_rejected` (radio answered NG),
 `radio_bad_reply`, `forbidden` (the client lacks the permission the request
-needs), `iq_unavailable` (no `[iq]` section, the I/Q input is not running, or a
+needs; also a page's `tx_request`, `tx_renew` or `atu_tune` once its login
+session has ended, after which the server closes the page), `internal_error`
+(the server failed on this request; the cause is in its log, and the
+connection keeps working), `iq_unavailable` (no `[iq]` section, the I/Q input is not running, or a
 recording is already in progress), `accounts_unavailable` (account requests from the CLI
 while the server runs without the web server, so without accounts), `unknown_message`
 (no JS8 mailbox message of this account or the station, or no EmComm message, with this id), `unknown_station`

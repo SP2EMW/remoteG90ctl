@@ -782,3 +782,44 @@ async def test_page_the_server_cannot_send_to_is_logged(
     assert closed["reason"] == "send_timeout"
     assert closed["stream"] == "messages"
     await ws.close()
+
+
+async def test_a_page_whose_session_ended_cannot_transmit(
+    web: tuple[System, TestClient[Any, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Checked at each transmit request, not only every SESSION_CHECK_S (rule 16;
+    server review 2026-12-18, S7)."""
+    system, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    monkeypatch.setattr(AccountStore, "session_ids", lambda _self, _call: set())  # expired
+    refused = await ask(ws, "tx_renew", lease=lease)
+    assert refused["error"] == "forbidden"
+    assert "session has ended" in refused["message"]
+    await async_wait_for(lambda: not system.ptt_active)
+    message = await ws.receive(timeout=5)
+    while message.type is WSMsgType.TEXT:
+        message = await ws.receive(timeout=5)
+    assert message.type in (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED)
+
+
+async def test_a_request_that_fails_does_not_stop_the_page(
+    web: tuple[System, TestClient[Any, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unexpected exception is an error answer, and the next requests are
+    still answered (server review 2026-12-18, S4)."""
+    system, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+
+    async def broken() -> int:
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(system.core.cat, "get_frequency", broken)
+    failed = await ask(ws, "get_frequency")
+    assert failed["error"] == "internal_error"
+    monkeypatch.undo()
+    assert (await ask(ws, "get_mode"))["ok"]
+    await ws.close()

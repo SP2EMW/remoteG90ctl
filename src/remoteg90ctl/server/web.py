@@ -66,6 +66,8 @@ from remoteg90ctl.server.protocol import (
     ADMIN_PERMISSIONS,
     AUDIO_BUSY,
     AUDIO_UNAVAILABLE,
+    FORBIDDEN,
+    INTERNAL_ERROR,
     INVALID_VALUE,
     IQ_OFF,
     IQ_UNAVAILABLE,
@@ -104,6 +106,8 @@ NO_IDENTITY_TEXT = (
     "Tailscale identity.\nIt came through Tailscale Funnel (the public internet), "
     "a tagged device or another proxy.\nSwitch Funnel off; `tailscale funnel status` shows it.\n"
 )
+# Requests a page sends to transmit: each checks that its login session lives.
+TRANSMIT_REQUESTS = frozenset({"tx_request", "tx_renew", "atu_tune"})
 # How often open pages are checked against their session (expired, revoked).
 SESSION_CHECK_S = 30.0
 MAX_API_BODY = 4096
@@ -348,7 +352,8 @@ class WebTransport:
         self._sockets.add(ws)
         if not self._pages:
             self._active_since = time.time()
-        self._pages[ws] = (account.callsign, self._accounts.session_id(token))
+        session_id = self._accounts.session_id(token)
+        self._pages[ws] = (account.callsign, session_id)
         context = ClientContext(
             "web",
             secrets.token_hex(4),
@@ -364,6 +369,7 @@ class WebTransport:
             outgoing,
             self.traffic,
             pages=self._open_pages if account.admin else None,
+            session_live=lambda: session_id in self._accounts.session_ids(account.callsign),
         )
         self._page_clients[ws] = (
             account.callsign,
@@ -901,9 +907,14 @@ class _WebClient:
         server_traffic: Traffic,
         *,
         pages: Callable[[], list[dict[str, object]]] | None = None,
+        session_live: Callable[[], bool] | None = None,
     ) -> None:
         self._core = core
         self._pages = pages  # the open pages, given only to an administrator's page
+        # Whether the page's login session still lives: asked before every
+        # transmit request, not only every SESSION_CHECK_S (server review S7).
+        self._session_live = session_live
+        self._close_after: object = None  # the answer after which the page is closed
         self._traffic = Traffic()  # this browser since it connected
         self._server_traffic = server_traffic
         self._connected_at = time.monotonic()
@@ -1006,6 +1017,28 @@ class _WebClient:
         refusal = self._core.permission_refusal(self._session, request)
         if refusal is not None:
             return refusal
+        if (
+            request.type in TRANSMIT_REQUESTS
+            and self._session_live is not None
+            and not self._session_live()
+        ):
+            # Losing the session during TX ends the lease (rule 16): at once,
+            # not at the next periodic check.
+            logger.info("session_ended", extra=kv(source=self._session.context.source))
+            self._ended("session_ended")
+            # Closed right after this answer is sent, so the page reads why;
+            # closing ends the lease (close_session).
+            self._close_after = request.id
+            return error(request.id, FORBIDDEN, "the login session has ended; log in again")
+        try:
+            return await self._answer_request(request)
+        except Exception:
+            # One failing request must not stop this page's answers (server
+            # review 2026-12-18, S4); the page gets an error and the log the cause.
+            logger.exception("request_failed", extra=kv(type=request.type))
+            return error(request.id, INTERNAL_ERROR, "the server failed on this request")
+
+    async def _answer_request(self, request: Request) -> Message:
         match request.type:
             case "waterfall_subscribe":
                 return self._subscribe(request)
@@ -1193,6 +1226,9 @@ class _WebClient:
                 await asyncio.wait_for(self._ws.send_str(text), SEND_TIMEOUT_S)
             except (TimeoutError, ConnectionError, RuntimeError) as exc:
                 await self._send_failed("messages", exc)
+                return
+            if self._close_after is not None and message.get("id") == self._close_after:
+                await self._ws.close()
                 return
 
     async def _send_lines(self, subscriber: Subscriber) -> None:

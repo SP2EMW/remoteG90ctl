@@ -663,3 +663,37 @@ async def test_the_clock_is_watched_also_without_audio(tmp_path: Path) -> None:
         await asyncio.sleep(0.05)
         task_names = {t.get_coro().__qualname__ for t in asyncio.all_tasks()}  # type: ignore[union-attr]
         assert "ClockWatch.run" in task_names
+
+
+async def test_the_server_ends_a_silent_clients_lease_itself(
+    client: AsyncClient, system: System, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In addition to the guard's own timeout (rule 5): with the guard's expiry
+    out of the way, the server's watch ends the lease (server review S6)."""
+    from remoteg90ctl.guard.core import GuardCore  # noqa: PLC0415
+
+    monkeypatch.setattr(GuardCore, "_check_lease", lambda _self: None)
+    assert (await client.request("tx_request"))["ok"]
+    ended = await client.next_event("tx_ended", timeout=TIMEOUT_S + 2.0)
+    assert ended["reason"] == "client_silent"
+    await async_wait_for(lambda: not system.ptt_active, timeout=1.0)
+
+
+async def test_a_grant_without_its_limits_is_given_back(
+    client: AsyncClient, system: System, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A guard answer the server does not understand leaves no lease without an
+    owner (server review S13)."""
+    real = system.core.guard.request
+
+    async def without_limits(kind: str, **fields: Any) -> dict[str, Any]:
+        response = await real(kind, **fields)
+        if kind == "tx_request":
+            response = {k: v for k, v in response.items() if k != "hard_limit_s"}
+        return response
+
+    monkeypatch.setattr(system.core.guard, "request", without_limits)
+    answer = await client.request("tx_request")
+    assert answer["error"] == "guard_unavailable"
+    await async_wait_for(lambda: not system.ptt_active, timeout=1.0)
+    assert system.harness.tx_events("tx_end")[-1]["reason"] == "released"

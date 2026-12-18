@@ -107,6 +107,13 @@ class AlsaSink:
             stream.stop()  # type: ignore[attr-defined]
             stream.close()  # type: ignore[attr-defined]
 
+    def abort(self) -> None:
+        """Close without playing what PortAudio still buffers (server review S11)."""
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            stream.abort()  # type: ignore[attr-defined]
+            stream.close()  # type: ignore[attr-defined]
+
 
 class NullSink:
     """For the synthetic audio source: frames are counted, nothing is played."""
@@ -166,6 +173,7 @@ class TxAudio:
         self._server_audio = False
         self._queue: FrameQueue = queue.Queue(QUEUE_FRAMES + self._margin_max)
         self._stop_event = threading.Event()
+        self._discard = threading.Event()
         self._thread: threading.Thread | None = None
         self._decoder: OpusDecoder | None = None
         self._limiter = Limiter(config.tx_peak_dbfs)
@@ -185,7 +193,10 @@ class TxAudio:
             sink = self._sink_factory(self.config)
             sink.open()
             decoder = OpusDecoder(AUDIO_SAMPLE_RATE)
-        except (SourceError, OpusUnavailableError, OSError) as exc:
+        except Exception as exc:
+            # Any failure to open, not only OSError: sounddevice's PortAudioError
+            # is a plain Exception. The lease is then ended as audio_unavailable
+            # (server review 2026-12-18, S4).
             logger.error("tx_audio_unavailable", extra=kv(error=exc))
             return
         # Counted per lease (the page shows them while transmitting).
@@ -197,8 +208,11 @@ class TxAudio:
         self._queue = queue.Queue(QUEUE_FRAMES + self._margin_max)
         self._server_audio = False
         self._stop_event = threading.Event()
+        self._discard = threading.Event()
         self._thread = threading.Thread(
-            target=self._play, args=(sink, self._queue, self._stop_event), daemon=True
+            target=self._play,
+            args=(sink, self._queue, self._stop_event, self._discard),
+            daemon=True,
         )
         self._thread.start()
         logger.info("tx_audio_started")
@@ -216,6 +230,9 @@ class TxAudio:
         sink, self._sink = self._sink, None
         if self._thread is not None:
             if not play_tail:
+                # The card's own buffer too: the guard has released PTT, so
+                # those few tens of ms must not reach the radio (S11).
+                self._discard.set()
                 with contextlib.suppress(queue.Empty):
                     while True:
                         self._queue.get_nowait()
@@ -313,6 +330,7 @@ class TxAudio:
         sink: PlaybackSink,
         frames: FrameQueue,
         stop: threading.Event,
+        discard: threading.Event | None = None,
     ) -> None:
         primed = False
         calm_since = time.monotonic()
@@ -355,5 +373,9 @@ class TxAudio:
                     logger.exception("tx_audio_write_failed")
                     return
         finally:
+            abort = getattr(sink, "abort", None)
             with contextlib.suppress(Exception):
-                sink.close()
+                if discard is not None and discard.is_set() and callable(abort):
+                    abort()
+                else:
+                    sink.close()
