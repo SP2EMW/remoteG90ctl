@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 import numpy.typing as npt
+import pytest
 import pytest_asyncio
 from aiohttp.test_utils import TestClient
 
@@ -353,3 +354,31 @@ async def test_a_renewal_tells_the_page_about_its_voice_path(
     lease = (await ask(ws, "tx_request"))["lease"]
     assert (await ask(ws, "tx_renew", lease=lease))["audio"]["played"] == 0  # a new lease
     await ws.close()
+
+
+class AbortingSink(FakeSink):
+    """A card that can drop its own buffer, as PortAudio's abort()."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed_by: str | None = None
+
+    def close(self) -> None:
+        self.closed_by = self.closed_by or "close"
+        super().close()
+
+    def abort(self) -> None:
+        self.closed_by = "abort"
+        super().close()
+
+
+@pytest.mark.parametrize(("tail", "closed_by"), [(False, "abort"), (True, "close")])
+def test_a_lease_the_guard_ended_drops_the_cards_buffer(tail: bool, closed_by: str) -> None:
+    """When the guard has released PTT, what the card still buffers must not
+    play on (server review 2026-12-18, S11); a tail the server keeps PTT for does."""
+    sink = AbortingSink()
+    audio = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    audio.start(owner)
+    audio.stop(play_tail=tail)
+    assert sink.closed_by == closed_by

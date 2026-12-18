@@ -18,7 +18,14 @@ from pathlib import Path
 
 from remoteg90ctl.logging_setup import kv
 from remoteg90ctl.server.core import ClientContext, Message, ServerCore, Session
-from remoteg90ctl.server.protocol import MAX_LINE_BYTES, RequestError, encode, error, parse_request
+from remoteg90ctl.server.protocol import (
+    INTERNAL_ERROR,
+    MAX_LINE_BYTES,
+    RequestError,
+    encode,
+    error,
+    parse_request,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +113,13 @@ class UnixSocketTransport:
             except RequestError as exc:
                 outgoing.put_nowait(error(exc.request_id, exc.code, exc.message))
                 continue
-            outgoing.put_nowait(await self._core.handle(session, request))
+            try:
+                answer = await self._core.handle(session, request)
+            except Exception:
+                # One failing request must not end the client's answers (S4).
+                logger.exception("request_failed", extra=kv(type=request.type))
+                answer = error(request.id, INTERNAL_ERROR, "the server failed on this request")
+            outgoing.put_nowait(answer)
 
     @staticmethod
     async def _send_loop(

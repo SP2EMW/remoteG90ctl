@@ -1190,9 +1190,9 @@ class ServerCore:
             case "tx_release":
                 return await self._tx_release(session, request)
             case "ft8_transmit":
-                return self._ft8_transmit(session, request)
+                return await self._ft8_transmit(session, request)
             case "js8_transmit":
-                return self._js8_transmit(session, request)
+                return await self._js8_transmit(session, request)
             case "rtty_start":
                 return self._rtty_start(session, request)
             case "rtty_text" | "rtty_end":
@@ -1354,10 +1354,13 @@ class ServerCore:
             if not response.get("ok"):
                 return self._passthrough(request, response)
             guard_lease = str(response["lease"])
-            limits = {
-                key: response[key]
-                for key in ("lease_renew_interval_s", "lease_timeout_s", "hard_limit_s")
-            }
+            keys = ("lease_renew_interval_s", "lease_timeout_s", "hard_limit_s")
+            if any(key not in response for key in keys):
+                # Not a grant this server understands: give it back at once
+                # rather than leave it without an owner (server review S13).
+                await self.guard.request("tx_release", lease=guard_lease)
+                return error(request.id, GUARD_UNAVAILABLE, "the guard's answer lacks its limits")
+            limits = {key: response[key] for key in keys}
             tx = _Transmission(secrets.token_hex(8), guard_lease, session, self._clock(), limits)
             self._tx = tx
             refusal = await self._confirm_grant(
@@ -1520,35 +1523,58 @@ class ServerCore:
     # FT8/FT4 transmission (stage 7, D53): the page holds the lease; the
     # server makes the signal and plays it, only within that lease.
 
-    def _ft8_transmit(self, session: Session, request: Request) -> Message:
+    def _digital_refusal(
+        self, session: Session, request: Request, what: str
+    ) -> tuple[_Transmission | None, Message | None]:
+        """The FT8/FT4 or JS8 lease of ``session``, or why its signal may not play now.
+
+        Checked before the signal is made and again after, since it is made off
+        the event loop (server review 2026-12-18, S10) and anything may change
+        meanwhile."""
         if session.context.kind != "web":
             # Only a browser's lease opens the audio path to the radio.
-            return error(request.id, FORBIDDEN, "FT8/FT4 transmission is for the web page")
+            return None, error(request.id, FORBIDDEN, f"{what} transmission is for the web page")
         tx = self._owned(session, request)
         if tx is None:
-            return error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
+            return None, error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
         if self.tx_audio is None or self.audio is None:
-            return error(request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration")
+            return None, error(
+                request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration"
+            )
         if self.audio.clock.synchronized is not True:
-            # AGENTS.md stage 7: no FT8/FT4 transmission without a synchronised clock.
-            return error(
+            # AGENTS.md section 10: no FT8/FT4 or JS8 transmission without a
+            # synchronised clock.
+            return None, error(
                 request.id, CLOCK_NOT_SYNCHRONIZED, "the server's clock is not synchronised (NTP)"
             )
         if self._ft8_task is not None and not self._ft8_task.done():
-            return error(request.id, TX_BUSY, "an FT8/FT4 transmission is already playing")
+            return None, error(request.id, TX_BUSY, "an FT8/FT4 or JS8 signal is already playing")
         if self._rtty_busy():
-            return error(request.id, TX_BUSY, "an RTTY transmission is being keyed")
+            return None, error(request.id, TX_BUSY, "an RTTY transmission is being keyed")
         if self._sstv_busy():
-            return error(request.id, TX_BUSY, "an SSTV picture is being sent")
+            return None, error(request.id, TX_BUSY, "an SSTV picture is being sent")
+        return tx, None
+
+    async def _ft8_transmit(self, session: Session, request: Request) -> Message:
+        tx, refusal = self._digital_refusal(session, request, "FT8/FT4")
+        if refusal is not None:
+            return refusal
         fields = request.fields
         try:
-            signal = make_signal(
+            signal = await asyncio.to_thread(
+                make_signal,
                 fields.get("mode"),
                 fields.get("message"),
                 fields.get("tone_hz"),
                 fields.get("level_db", -10),
                 fields.get("start_ms"),
             )
+        except Ft8Error as exc:
+            return error(request.id, exc.code, str(exc))
+        tx, refusal = self._digital_refusal(session, request, "FT8/FT4")
+        if refusal is not None or tx is None:
+            return refusal or error(request.id, UNKNOWN_LEASE, "the lease ended")
+        try:
             check_timing(signal, self.ft8_wall_clock())
         except Ft8Error as exc:
             return error(request.id, exc.code, str(exc))
@@ -1570,14 +1596,20 @@ class ServerCore:
         def alive() -> bool:
             return self._tx is tx and audio.active
 
-        done = await play(
-            signal,
-            feed,
-            alive=alive,
-            wall_clock=self.ft8_wall_clock,
-            monotonic=self.ft8_monotonic,
-            sleep=self.ft8_sleep,
-        )
+        try:
+            done = await play(
+                signal,
+                feed,
+                alive=alive,
+                wall_clock=self.ft8_wall_clock,
+                monotonic=self.ft8_monotonic,
+                sleep=self.ft8_sleep,
+            )
+        except Exception:
+            # A bug in the generator: the lease must not stay keyed without
+            # sound (server review 2026-12-18, S3).
+            logger.exception("ft8_playback_error", extra=kv(source=tx.session.context.source))
+            done = False
         if self._tx is not tx:
             return  # the lease ended meanwhile; whoever ended it told the page
         if done:
@@ -1595,29 +1627,14 @@ class ServerCore:
     # a lease for each period; the server encodes the frame and plays it, only
     # within that lease, in the slot FT8/FT4 playback uses (one at a time).
 
-    def _js8_transmit(self, session: Session, request: Request) -> Message:
-        if session.context.kind != "web":
-            # Only a browser's lease opens the audio path to the radio.
-            return error(request.id, FORBIDDEN, "JS8 transmission is for the web page")
-        tx = self._owned(session, request)
-        if tx is None:
-            return error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
-        if self.tx_audio is None or self.audio is None:
-            return error(request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration")
-        if self.audio.clock.synchronized is not True:
-            # AGENTS.md section 10 (D68): no JS8 transmission without a synchronised clock.
-            return error(
-                request.id, CLOCK_NOT_SYNCHRONIZED, "the server's clock is not synchronised (NTP)"
-            )
-        if self._ft8_task is not None and not self._ft8_task.done():
-            return error(request.id, TX_BUSY, "an FT8/FT4 or JS8 signal is already playing")
-        if self._rtty_busy():
-            return error(request.id, TX_BUSY, "an RTTY transmission is being keyed")
-        if self._sstv_busy():
-            return error(request.id, TX_BUSY, "an SSTV picture is being sent")
+    async def _js8_transmit(self, session: Session, request: Request) -> Message:
+        tx, refusal = self._digital_refusal(session, request, "JS8")
+        if refusal is not None:
+            return refusal
         fields = request.fields
         try:
-            signal = js8_make_signal(
+            signal = await asyncio.to_thread(
+                js8_make_signal,
                 fields.get("submode"),
                 fields.get("frame"),
                 fields.get("flags"),
@@ -1625,12 +1642,18 @@ class ServerCore:
                 fields.get("level_db", -10),
                 fields.get("start_ms"),
             )
+        except Js8Error as exc:
+            return error(request.id, exc.code, str(exc))
+        tx, refusal = self._digital_refusal(session, request, "JS8")
+        if refusal is not None or tx is None:
+            return refusal or error(request.id, UNKNOWN_LEASE, "the lease ended")
+        try:
             js8_check_timing(signal, self.ft8_wall_clock())
         except Js8Error as exc:
             return error(request.id, exc.code, str(exc))
-        refusal = self._js8_automation(session, fields.get("auto"), signal)
-        if refusal is not None:
-            return error(request.id, refusal[0], refusal[1])
+        automation = self._js8_automation(session, fields.get("auto"), signal)
+        if automation is not None:
+            return error(request.id, automation[0], automation[1])
         self._ft8_task = asyncio.create_task(self._js8_play(tx, signal))
         logger.info(
             "js8_transmit",
@@ -1762,15 +1785,21 @@ class ServerCore:
         def alive() -> bool:
             return self._tx is tx and audio.active
 
-        done = await play(
-            signal,
-            feed,
-            delay_s=signal.delay_s,
-            alive=alive,
-            wall_clock=self.ft8_wall_clock,
-            monotonic=self.ft8_monotonic,
-            sleep=self.ft8_sleep,
-        )
+        try:
+            done = await play(
+                signal,
+                feed,
+                delay_s=signal.delay_s,
+                alive=alive,
+                wall_clock=self.ft8_wall_clock,
+                monotonic=self.ft8_monotonic,
+                sleep=self.ft8_sleep,
+            )
+        except Exception:
+            # A bug in the generator: the lease must not stay keyed without
+            # sound (server review 2026-12-18, S3).
+            logger.exception("js8_playback_error", extra=kv(source=tx.session.context.source))
+            done = False
         if self._tx is not tx:
             return  # the lease ended meanwhile; whoever ended it told the page
         if done:
@@ -1862,6 +1891,11 @@ class ServerCore:
                 monotonic=self.ft8_monotonic,
                 sleep=self.ft8_sleep,
             )
+        except Exception:
+            # A bug in the generator: the lease must not stay keyed without
+            # sound (server review 2026-12-18, S3).
+            logger.exception("rtty_playback_error", extra=kv(source=tx.session.context.source))
+            done = False
         finally:
             if self._rtty is not None and self._rtty[1] is signal:
                 self._rtty = None
@@ -1969,6 +2003,11 @@ class ServerCore:
                 monotonic=self.ft8_monotonic,
                 sleep=self.ft8_sleep,
             )
+        except Exception:
+            # A bug in the generator: the lease must not stay keyed without
+            # sound (server review 2026-12-18, S3).
+            logger.exception("sstv_playback_error", extra=kv(source=tx.session.context.source))
+            done = False
         finally:
             # The pause counts from the end, whatever ended it (D66).
             self._sstv_next_at = self.ft8_monotonic() + PAUSE_S + signal.seconds_sent

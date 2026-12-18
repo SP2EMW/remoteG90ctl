@@ -44,6 +44,16 @@ section 11:
   check: a tuning could go out outside the band, and a transmission keyed for
   a moment before the check after the grant ended it. A page that is closing
   can no longer start a transmission.
+- **Failures while transmitting end the transmission** (from a review of the
+  server): an error in the generator of an RTTY, SSTV, FT8/FT4 or JS8 signal
+  now ends the lease at once (`…_playback_failed`) instead of keeping the
+  radio keyed without sound until the operator watchdog or the 180 s limit. A
+  sound card that fails to open with any error refuses the transmission as
+  `audio_unavailable`; before, some errors left the page without answers. A
+  page's transmit requests check that its login session still lives, rather
+  than every 30 s. When the guard has released PTT, what the card still
+  buffers is dropped. A grant from the guard without its limits is given
+  back at once.
 - **The duty history survives a step of the wall clock** (decisions.md D31):
   `tx_history.json` (format version 2) also keeps the time in the monotonic
   clock of the boot that wrote it, and a restart in the same boot uses that.
@@ -54,6 +64,12 @@ section 11:
   survive a restart. The older format is still read; going back to an older
   release reads the new file as unreadable, which means no transmitting for
   10 minutes once.
+
+### Fixed
+
+- A request on which the server fails gets the error `internal_error`, and
+  the page's or the CLI's later requests are still answered. FT8/FT4 and
+  JS8 signals are made off the server's event loop.
 
 ## [0.13.0rc4] — 2026-12-17
 
