@@ -31,9 +31,13 @@ test("anything else is refused with a reason", () => {
 
 test("the question names a change of locator and another account", () => {
   const file = parseSettingsFile(makeSettingsFile("1", "SP2XYZ", "FN31pr", page, {}));
-  const question = describeImport(file, "SP1ABC", "JO82lj");
+  const question = describeImport(file, "SP1ABC", "JO82lj", true);
   assert.match(question, /another account's \(SP2XYZ\)/);
   assert.match(question, /JO82lj → FN31pr/);
+  // Only the administrator changes a locator (D54; data review Z10).
+  const notAdmin = describeImport(file, "SP1ABC", "JO82lj", false);
+  assert.match(notAdmin, /FN31pr\) is not imported: only the administrator/);
+  assert.doesNotMatch(notAdmin, /→/);
   assert.match(question, /radio's settings are not changed/);
   const same = describeImport(parseSettingsFile(makeSettingsFile("1", "SP1ABC", "JO82LJ", page, {})), "SP1ABC", "JO82lj");
   assert.doesNotMatch(same, /locator|another account/);

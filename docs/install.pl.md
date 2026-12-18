@@ -516,6 +516,7 @@ sudo apt install libportaudio2
    remoteg90ctl user list
    remoteg90ctl user passwd SP1ABC     # pyta o nowe hasło; sesje konta wygasają
    remoteg90ctl user delete SP2XYZ     # nie dotyczy administratora
+   remoteg90ctl user locator SP2XYZ JO92ab   # lokator QTH konta, a z nim region ITU (D54)
    ```
 
    **Z telefonu przez Tailscale** (`docs/decisions.md` D38). Serwer zostaje na

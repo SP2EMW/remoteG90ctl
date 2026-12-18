@@ -544,6 +544,7 @@ sudo apt install libportaudio2
    remoteg90ctl user list
    remoteg90ctl user passwd SP1ABC     # asks for the new password; the account's sessions expire
    remoteg90ctl user delete SP2XYZ     # not for the administrator
+   remoteg90ctl user locator SP2XYZ JO92ab   # its QTH locator and so its ITU region (D54)
    ```
 
    **From a phone through Tailscale** (`docs/decisions.md` D38). The server

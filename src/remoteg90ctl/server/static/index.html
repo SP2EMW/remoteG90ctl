@@ -87,9 +87,17 @@
       <h3>Settings</h3>
       <p>
         <button type="button" id="settings-export" title="A file with this account's page settings, its QTH locator and this browser's window layout; not the radio's settings">Export settings</button>
-        <button type="button" id="settings-import" title="Settings from an exported file: page settings, window layout and the QTH locator (checked as for a new account; it sets the ITU region, rule 17). The radio's settings are not changed. Asks first">Import settings</button>
+        <button type="button" id="settings-import" title="Settings from an exported file: page settings and window layout; the QTH locator too for the administrator only (it sets the ITU region, rule 17). The radio's settings are not changed. Asks first">Import settings</button>
         <input type="file" id="settings-file" accept=".json,application/json" hidden>
       </p>
+      <div id="locator-admin" hidden>
+        <h3>QTH locator of an account</h3>
+        <p title="The administrator only (decisions.md D54): the locator sets the account's ITU region and so the bands it may transmit in (rule 17); never while that account transmits">
+          <label>account <input id="locator-account" autocomplete="off" size="10"></label>
+          <label>locator <input id="locator-value" autocomplete="off" size="7" placeholder="JO82lj"></label>
+          <button type="button" id="locator-set">Set</button>
+        </p>
+      </div>
       <p class="dialog-error" id="account-error" role="alert"></p>
       <div class="dialog-buttons">
         <button type="button" id="add-account" hidden>Add account</button>

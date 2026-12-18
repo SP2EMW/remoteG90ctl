@@ -17,6 +17,13 @@ section 11:
 
 ### Safety
 
+- **Only the administrator changes a QTH locator** (decisions.md D54, owner's
+  decision after a review of the data): the locator sets an account's ITU
+  region and so the bands it may transmit in. The administrator sets it for
+  any account in the Account window or with `remoteg90ctl user locator
+  CALLSIGN LOCATOR`; another account's settings import leaves its locator as
+  it is. `remoteg90ctl user passwd --password` warns that the password shows
+  in `ps` and the shell's history (better typed when asked).
 - **A config.toml from the page cannot move the state or switch
   transmitting on** (decisions.md D72, owner's decision after a review of
   the data): it may not change where the guard and the server keep their

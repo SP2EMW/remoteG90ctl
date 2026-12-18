@@ -118,6 +118,7 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "account_list": frozenset(),
     "account_password": frozenset({"callsign", "password"}),
     "account_delete": frozenset({"callsign"}),
+    "account_locator": frozenset({"callsign", "locator"}),
     "log_list": frozenset({"search", "limit"}),
     "js8_mailbox_list": frozenset(),
     "js8_mailbox_add": frozenset({"kind", "from", "to", "text"}),
@@ -255,6 +256,7 @@ REQUEST_PERMISSIONS: dict[str, Permission] = {
     "account_list": Permission.ACCOUNTS,
     "account_password": Permission.ACCOUNTS,
     "account_delete": Permission.ACCOUNTS,
+    "account_locator": Permission.ACCOUNTS,
     "log_list": Permission.LOG,
     # The JS8 mailbox (D68): reading and keeping what was heard is receiving;
     # marking a message handed out follows a transmission.

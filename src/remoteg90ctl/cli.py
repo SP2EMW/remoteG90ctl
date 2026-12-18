@@ -342,7 +342,23 @@ def cmd_user(conn: ServerConnection, args: argparse.Namespace) -> int:
         _checked(conn.request("account_delete", callsign=args.callsign))
         _out(f"{args.callsign.upper()} deleted; its pages were closed")
         return EXIT_OK
+    if args.action == "locator":
+        if args.locator is None:
+            raise CliError("user locator needs a callsign and a locator", EXIT_USAGE)
+        answer = _checked(
+            conn.request("account_locator", callsign=args.callsign, locator=args.locator)
+        )
+        _out(
+            f"QTH locator of {args.callsign.upper()}: {answer['locator']} (its ITU region follows)"
+        )
+        return EXIT_OK
     password = args.password
+    if password is not None:
+        # Data review 2026-12-18, Z12: kept, but said why it is better not used.
+        sys.stderr.write(
+            "warning: a password on the command line shows in `ps` and stays in the shell's "
+            "history; leave --password out to type it\n"
+        )
     if password is None:
         password = getpass.getpass(f"new password for {args.callsign.upper()}: ")
         if getpass.getpass("again: ") != password:
@@ -625,10 +641,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     tx.set_defaults(func=cmd_tx_test)
     sub.add_parser("tx-unlock", help="clear the transmit lockout").set_defaults(func=cmd_tx_unlock)
-    user = sub.add_parser("user", help="browser accounts: list, passwd CALLSIGN, delete CALLSIGN")
-    user.add_argument("action", choices=["list", "passwd", "delete"])
+    user = sub.add_parser(
+        "user",
+        help="browser accounts: list, passwd CALLSIGN, delete CALLSIGN, locator CALLSIGN LOCATOR",
+    )
+    user.add_argument("action", choices=["list", "passwd", "delete", "locator"])
     user.add_argument("callsign", nargs="?")
-    user.add_argument("--password", help="the new password (asked for when left out)")
+    user.add_argument("locator", nargs="?", help="for locator: the QTH locator, e.g. JO82lj")
+    user.add_argument(
+        "--password",
+        help="the new password; better left out and typed when asked: a password "
+        "on the command line shows in `ps` and stays in the shell's history",
+    )
     user.set_defaults(func=cmd_user)
     sub.add_parser("port-open", help="reopen the serial port after it was lost").set_defaults(
         func=cmd_port_open
