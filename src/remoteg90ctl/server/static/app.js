@@ -47,6 +47,7 @@ import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./wate
 import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
 import { coverCrop, fitFont, PAUSE_S, pictureTexts, powerState, powerText, replyCall, rgbOf, SEND_MODES, waitText, } from "./sstv-send.js";
 import { stampCallsign } from "./sstv-stamp.js";
+import { isOperatorActivity, PttKeys } from "./ptt-keys.js";
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
 const HEADER_BYTES = 28;
@@ -3735,7 +3736,10 @@ function installTxControls(connection) {
     let callTimer;
     let lastActivity = performance.now();
     for (const kind of ["pointerdown", "keydown"]) {
-        document.addEventListener(kind, () => (lastActivity = performance.now()), true);
+        document.addEventListener(kind, (e) => {
+            if (isOperatorActivity(e))
+                lastActivity = performance.now();
+        }, true);
     }
     interval.value = loadSetting(TX_CALL_INTERVAL_KEY) ?? "15";
     const intervalS = () => Math.min(120, Math.max(5, Math.round(Number(interval.value) || 15)));
@@ -3880,25 +3884,28 @@ function installTxControls(connection) {
     }
     // Keyboard: left Ctrl + left Alt held together (owner's choice); letting
     // go of either one ends the transmission, like releasing the button.
-    const hotkey = ["ControlLeft", "AltLeft"];
-    const down = new Set();
+    // Not while the operator types in a field or an open dialog, and any other
+    // key pressed meanwhile ends it (front-end review 2026-12-18, W1).
+    const keys = new PttKeys();
+    const typing = (e) => typingTarget(e.target) || typingTarget(document.activeElement) || document.querySelector("dialog[open]") !== null;
     window.addEventListener("keydown", (e) => {
-        if (!hotkey.includes(e.code))
-            return;
-        e.preventDefault();
-        down.add(e.code);
-        if (!e.repeat && !held && hotkey.every((k) => down.has(k)))
+        const inField = typing(e);
+        if (keys.claims(e.code, inField))
+            e.preventDefault();
+        const action = keys.keydown(e.code, e.repeat, inField);
+        if (action === "press" && !held)
             void press();
+        else if (action === "release" && held)
+            release();
     });
     window.addEventListener("keyup", (e) => {
-        if (!hotkey.includes(e.code))
-            return;
-        e.preventDefault();
-        down.delete(e.code);
-        release();
+        if (keys.claims(e.code, typing(e)))
+            e.preventDefault();
+        if (keys.keyup(e.code) === "release")
+            release();
     });
     window.addEventListener("blur", () => {
-        down.clear(); // keys released while the window was elsewhere are never reported
+        keys.clear(); // keys released while the window was elsewhere are never reported
         if (!calling)
             release(); // a call may go on while another window has focus
     });
@@ -5431,7 +5438,10 @@ class Js8Window {
                 this.onMessageReceived(raw, this.radio.frequencyHz);
         });
         for (const kind of ["pointerdown", "keydown"]) {
-            document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
+            document.addEventListener(kind, (e) => {
+                if (isOperatorActivity(e))
+                    this.lastActivity = performance.now();
+            }, true);
         }
         this.connection.eventHandlers.push((message) => {
             if (message.event === "js8_mailbox_changed" && (!this.box.hidden || this.running))
@@ -6508,7 +6518,10 @@ class DigitalReceiver {
             return true;
         };
         for (const kind of ["pointerdown", "keydown"]) {
-            document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
+            document.addEventListener(kind, (e) => {
+                if (isOperatorActivity(e))
+                    this.lastActivity = performance.now();
+            }, true);
         }
         this.cqToInput.value = this.stored.cqTo;
         this.cqToInput.addEventListener("change", () => {
@@ -7192,7 +7205,10 @@ class RttyReceiver {
         });
         this.typeArea.addEventListener("beforeinput", (e) => this.typing(e));
         for (const kind of ["pointerdown", "keydown"]) {
-            document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
+            document.addEventListener(kind, (e) => {
+                if (isOperatorActivity(e))
+                    this.lastActivity = performance.now();
+            }, true);
         }
         this.connection.eventHandlers.push((message) => this.onEvent(message));
         const closed = this.connection.onClose;
@@ -8200,7 +8216,10 @@ class SstvWindow {
                 void this.transmit();
         });
         for (const kind of ["pointerdown", "keydown"]) {
-            document.addEventListener(kind, () => (this.lastActivity = performance.now()), true);
+            document.addEventListener(kind, (e) => {
+                if (isOperatorActivity(e))
+                    this.lastActivity = performance.now();
+            }, true);
         }
         this.connection.eventHandlers.push((message) => this.onSendEvent(message));
         const closed = this.connection.onClose;
