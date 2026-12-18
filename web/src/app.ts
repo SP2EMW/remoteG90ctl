@@ -173,6 +173,7 @@ import {
   type SendMode,
   waitText,
 } from "./sstv-send.js";
+import { stampCallsign } from "./sstv-stamp.js";
 
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
@@ -8574,6 +8575,11 @@ class SstvWindow {
     // request 2026-12-06: the grey one was lost in the noise).
     if (logo && this.version !== "") outlined(`remoteG90ctl v${this.version}`, h - 6, 20);
     outlined(texts.bottom, logo ? h - 56 : h - 20, kind === "cq" ? 36 : 32);
+    // The server's own stamp of the callsign (D66), drawn here as well, so the
+    // preview is the picture that goes out.
+    const pixels = ctx.getImageData(0, 0, w, h);
+    stampCallsign(pixels.data, w, this.mycall);
+    ctx.putImageData(pixels, 0, 0);
   }
 
   // Once a second while the window is open: the tuning lines, the power and

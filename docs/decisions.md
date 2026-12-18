@@ -488,6 +488,13 @@ lost connection, any refusal, an ended lease, and after **6 minutes** without
 operator activity (as WSJT-X's Tx watchdog); enabling transmission needs a
 confirmation that names the frequency and power.
 
+**Kept by the page, not the server** (server review 2026-12-18, S8): the
+operator watchdog (6 minutes, here and for JS8, RTTY and SSTV) runs in the
+page; the server cannot see clicks, so it does not check them. A changed
+client of a logged-in account could keep a lease without an operator: the
+lease chain (rule 5), the hard limit, the duty cycle, the band check, the
+clock and the tone are still enforced by the server and the guard.
+
 "Synchronised clock" means chrony's error bound (|offset| + root delay / 2 +
 root dispersion) is at most **0.2 s**; without chrony the operating system's
 flag counts. A flag alone was not enough: a laptop's clock once drifted 2.3 s
@@ -819,7 +826,10 @@ overridden from the page. Heartbeats and heartbeat acknowledgements also
 need the HB checkbox in the JS8 window (one for both) ticked and JS8
 reception on (Start); the window may be hidden. Stop of JS8 reception
 (also by another decoding window) clears the checkbox, and it is off after
-every page load (owner's decisions 2026-12-10). Automatic replies answer
+every page load (owner's decisions 2026-12-10). The HB and AUTO checkboxes
+are kept by the page: the server checks the `[js8]` keys, the kind of each
+frame and the 30 minutes between automatic heartbeats, not the checkboxes
+(server review 2026-12-18, S8). Automatic replies answer
 SNR?, GRID?, INFO?, STATUS?, HEARING? and QUERY CALL as JS8Call-improved
 does: only to this station or its groups (@R1EMCOR and the groups the
 operator added), never to @ALLCALL; INFO and STATUS from the operator's own
@@ -962,7 +972,12 @@ received picture sent back; by default the program's logo with a small line
 at the very bottom, "remoteG90ctl v<version>". The operator's callsign is
 always written on the picture. A CQ text and a reply text (to a station that
 called CQ) can be written on it too. The page shows a preview of exactly what
-will be sent.
+will be sent. Besides the page's own "de <callsign>" at the bottom, the
+server stamps the account's callsign on every picture before it is sent, in
+white on a small black box in the top right corner; the page draws the same
+stamp in its preview, so the preview stays what goes out, and a page that
+leaves the callsign out still cannot send a picture without it (owner's
+decision 2026-12-18, server review S8).
 
 **Power and pauses** (owner's decisions 2026-12-05, the power limit changed
 2026-12-06): a picture is up to about 2 minutes of a continuous carrier, and

@@ -352,3 +352,12 @@ async def test_a_picture_only_once_only_from_a_page(web: Any) -> None:  # noqa: 
     assert (await cli.request("tx_release", lease=cli_lease))["ok"]
     await cli.close()
     await ws.close()
+
+
+async def test_the_server_stamps_the_callsign_on_every_picture(web: Any) -> None:  # noqa: F811
+    """Whatever the page drew (D66; server review 2026-12-18, S8)."""
+    system, client, _sink, _ = web
+    await upload(client, ROBOT36)
+    ((_, _, picture),) = (system.core._sstv_pictures or {}).values()
+    assert picture[2, ROBOT36.width - 3].tolist() == [0, 0, 0]  # the stamp's box
+    assert (picture[:30, ROBOT36.width - 100 :] == 255).all(axis=2).any()

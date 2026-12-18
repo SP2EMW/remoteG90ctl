@@ -46,6 +46,7 @@ import { SpikeRemover } from "./spike.js";
 import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
 import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
 import { coverCrop, fitFont, PAUSE_S, pictureTexts, powerState, powerText, replyCall, rgbOf, SEND_MODES, waitText, } from "./sstv-send.js";
+import { stampCallsign } from "./sstv-stamp.js";
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
 const HEADER_BYTES = 28;
@@ -8277,6 +8278,11 @@ class SstvWindow {
         if (logo && this.version !== "")
             outlined(`remoteG90ctl v${this.version}`, h - 6, 20);
         outlined(texts.bottom, logo ? h - 56 : h - 20, kind === "cq" ? 36 : 32);
+        // The server's own stamp of the callsign (D66), drawn here as well, so the
+        // preview is the picture that goes out.
+        const pixels = ctx.getImageData(0, 0, w, h);
+        stampCallsign(pixels.data, w, this.mycall);
+        ctx.putImageData(pixels, 0, 0);
     }
     // Once a second while the window is open: the tuning lines, the power and
     // the pause shown.

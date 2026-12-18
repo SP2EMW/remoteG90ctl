@@ -62,6 +62,12 @@ section 11:
   Run `remoteg90ctl setup` again, or copy
   `deploy/wireplumber/51-remoteg90ctl-radio.*` (docs/install.md). Not needed
   on DietPi without a desktop.
+- **The server stamps the callsign on every SSTV picture** (decisions.md D66,
+  owner's decision after a review of the server): the account's callsign, in
+  white on a small black box in the top right corner, besides the page's own
+  "de <callsign>". The page draws the same stamp in its preview, so the
+  preview is still what goes out. The operator watchdog and the JS8 HB and
+  AUTO checkboxes are kept by the page, and decisions D53 and D68 now say so.
 - **The duty history survives a step of the wall clock** (decisions.md D31):
   `tx_history.json` (format version 2) also keeps the time in the monotonic
   clock of the boot that wrote it, and a restart in the same boot uses that.
