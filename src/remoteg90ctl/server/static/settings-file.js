@@ -73,7 +73,7 @@ export function parseSettingsFile(text) {
     };
 }
 /** What an import will do, for the operator to confirm. */
-export function describeImport(file, callsign, locator) {
+export function describeImport(file, callsign, locator, admin = false) {
     const lines = [
         `Settings of ${file.callsign || "?"}${file.exported ? `, exported ${file.exported.slice(0, 16).replace("T", " ")} UTC` : ""}${file.program ? ` (remoteG90ctl ${file.program})` : ""}.`,
         `${Object.keys(file.page).length} page settings and ${Object.keys(file.layout).length} of the window layout replace those of the same name; others stay.`,
@@ -81,7 +81,9 @@ export function describeImport(file, callsign, locator) {
     if (file.callsign !== "" && file.callsign.toUpperCase() !== callsign.toUpperCase())
         lines.push(`They are another account's (${file.callsign}), not ${callsign}'s.`);
     if (file.locator !== "" && file.locator.toUpperCase() !== locator.toUpperCase()) {
-        lines.push(`QTH locator: ${locator} → ${file.locator}. The ITU region, and the bands this account may transmit in, follow the locator.`);
+        lines.push(admin
+            ? `QTH locator: ${locator} → ${file.locator}. The ITU region, and the bands this account may transmit in, follow the locator.`
+            : `The QTH locator in the file (${file.locator}) is not imported: only the administrator changes locators; ${locator} stays.`);
     }
     lines.push("The radio's settings are not changed. The page reloads afterwards. Import?");
     return lines.join("\n");

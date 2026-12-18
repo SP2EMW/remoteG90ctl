@@ -4227,6 +4227,7 @@ class AccountUi {
       this.menu.showModal();
     });
     el<HTMLButtonElement>("settings-export").addEventListener("click", () => void this.exportSettings());
+    el<HTMLButtonElement>("locator-set").addEventListener("click", () => void this.setLocator());
     const file = el<HTMLInputElement>("settings-file");
     el<HTMLButtonElement>("settings-import").addEventListener("click", () => file.click());
     file.addEventListener("change", () => {
@@ -4251,6 +4252,32 @@ class AccountUi {
     window.setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   }
 
+  // The administrator sets an account's QTH locator, and so its ITU region
+  // (D54; owner's decision 2026-12-18, data review Z10).
+  private async setLocator(): Promise<void> {
+    const account = this.account;
+    const error = el<HTMLElement>("account-error");
+    error.textContent = "";
+    if (account === null || !account.admin) return;
+    const callsign = el<HTMLInputElement>("locator-account").value.trim().toUpperCase();
+    const locator = el<HTMLInputElement>("locator-value").value.trim();
+    if (callsign === "" || locator === "") {
+      error.textContent = "give the account's callsign and the locator";
+      return;
+    }
+    if (!window.confirm(`Set the QTH locator of ${callsign} to ${locator}? The ITU region, and the bands ${callsign} may transmit in, follow it.`)) return;
+    const answer = await api("PUT", "/api/locator", { callsign, locator });
+    if (answer.ok !== true) {
+      error.textContent = `${callsign}: ${String(answer.message ?? answer.error)}`;
+      return;
+    }
+    error.textContent = `${callsign}: QTH locator ${String(answer.locator)}`;
+    if (callsign === account.callsign.toUpperCase()) {
+      account.locator = String(answer.locator);
+      this.loggedIn(account);
+    }
+  }
+
   private async importSettings(chosen: File): Promise<void> {
     const account = this.account;
     const error = el<HTMLElement>("account-error");
@@ -4263,7 +4290,7 @@ class AccountUi {
       error.textContent = exc instanceof Error ? exc.message : String(exc);
       return;
     }
-    if (!window.confirm(describeImport(file, account.callsign, account.locator))) return;
+    if (!window.confirm(describeImport(file, account.callsign, account.locator, account.admin))) return;
     // The page settings first: refused (too many), nothing has changed. The
     // locator last, checked here already, so only a transmission can stop it
     // (review 2026-12-16, S1).
@@ -4275,7 +4302,8 @@ class AccountUi {
       return;
     }
     for (const [key, value] of Object.entries(file.layout)) saveLayout(key, value === "" ? null : value);
-    if (file.locator !== "" && file.locator.toUpperCase() !== account.locator.toUpperCase()) {
+    // Only the administrator changes a locator (D54; data review Z10).
+    if (account.admin && file.locator !== "" && file.locator.toUpperCase() !== account.locator.toUpperCase()) {
       const changed = await api("PUT", "/api/locator", { locator: file.locator });
       if (changed.ok !== true) {
         window.alert(`The page settings and the layout are imported; the QTH locator is not: ${String(changed.message ?? changed.error)}. Import the file again to change it.`);
@@ -4386,6 +4414,7 @@ class AccountUi {
     el<HTMLElement>("account-info").textContent =
       `QTH locator ${account.locator}${account.admin ? " · administrator: manages the accounts, restarts the server" : ""}`;
     el<HTMLButtonElement>("add-account").hidden = !account.admin;
+    el<HTMLElement>("locator-admin").hidden = !account.admin; // D54: the administrator only
     el<HTMLButtonElement>("server-restart").hidden = !account.admin;
     el<HTMLButtonElement>("config-download").hidden = !account.admin; // config.toml (D72)
     el<HTMLButtonElement>("config-upload").hidden = !account.admin;

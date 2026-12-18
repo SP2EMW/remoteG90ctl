@@ -641,6 +641,18 @@ class ServerCore:
                     broken=store.broken,
                 )
             callsign = str(request.fields.get("callsign", "")).strip().upper()
+            if request.type == "account_locator":
+                # The ITU region follows the locator (rule 17): set by the
+                # administrator only, never while the account transmits (D54;
+                # data review 2026-12-18, Z10).
+                if self.tx_account() == callsign:
+                    raise AccountsError("account_busy", "not while this account transmits")
+                old, new = store.set_locator(callsign, request.fields.get("locator"))
+                logger.warning(
+                    "account_locator_changed",
+                    extra=kv(account=callsign, old=old, new=new, by="cli"),
+                )
+                return ok(request.id, locator=new)
             if request.type == "account_password":
                 store.set_password(callsign, request.fields.get("password"))
             else:
@@ -1160,7 +1172,7 @@ class ServerCore:
                 | "log_unsubscribe"
             ):
                 return error(request.id, UNKNOWN_TYPE, f"{request.type} is served on the WebSocket")
-            case "account_list" | "account_password" | "account_delete":
+            case "account_list" | "account_password" | "account_delete" | "account_locator":
                 return self._account_request(request)
             case "log_list" | "log_worked" | "log_add" | "log_update" | "log_delete":
                 return self._log_request(session, request)

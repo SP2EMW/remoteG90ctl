@@ -636,26 +636,28 @@ class WebTransport:
         return web.json_response({"ok": True})
 
     async def _api_set_locator(self, request: web.Request) -> web.Response:
-        """The account's QTH locator, from an imported settings file (D54, 2026-12-15).
+        """An account's QTH locator: the administrator's only, for any account
+        (D54; owner's decision 2026-12-18, data review Z10).
 
         Its ITU region decides where the account may transmit (rule 17), so it
-        is never changed while the account transmits.
+        is never changed while that account transmits.
         """
-        account = self._account_of(request)
-        if account is None:
-            return self._api_error("not_logged_in", "log in first")
         try:
-            locator = (await self._body(request)).get("locator")
-            if self._core.tx_account() == account.callsign:
+            admin = self._admin(request)
+            body = await self._body(request)
+            target = body.get("callsign", admin.callsign)
+            callsign = str(target).strip().upper() if isinstance(target, str) else ""
+            if self._core.tx_account() == callsign:
                 raise AccountsError("account_busy", "not while this account transmits")
-            old, new = self._accounts.set_locator(account.callsign, locator)
+            old, new = self._accounts.set_locator(callsign, body.get("locator"))
         except AccountsError as exc:
             return self._api_error(exc.code, exc.message)
         if old != new:
             logger.warning(
-                "account_locator_changed", extra=kv(account=account.callsign, old=old, new=new)
+                "account_locator_changed",
+                extra=kv(account=callsign, old=old, new=new, by=admin.callsign),
             )
-        return web.json_response({"ok": True, "locator": new})
+        return web.json_response({"ok": True, "callsign": callsign, "locator": new})
 
     # config.toml from and to the page (D72): administrator only.
 

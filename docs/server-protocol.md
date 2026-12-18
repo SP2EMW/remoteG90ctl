@@ -193,7 +193,7 @@ in `server/protocol.py`); a request without it is answered with `forbidden`:
 |---|---|
 | `receive` | `status`, `get_frequency`, `get_mode`, `get_power_meter`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete`, `emcomm_frequencies` |
 | `control` | `set_frequency`, `set_mode`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split` |
-| `accounts` | `account_list`, `account_password`, `account_delete` (CLI only, D48) |
+| `accounts` | `account_list`, `account_password`, `account_delete`, `account_locator` (CLI only, D48) |
 | `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete`, `emcomm_stations`, `emcomm_station_in`, `emcomm_station_heard`, `emcomm_station_out`, `emcomm_station_remove`, `emcomm_hand_over` (the station's EmComm log, D69) |
 | `tune` | `atu_tune` (an antenna tuning transmits a short carrier, decisions.md D43) |
 | `transmit` | `tx_request`, `tx_renew`, `tx_release`, `ft8_transmit`, `js8_transmit`, `js8_mailbox_delivered`, `rtty_start`, `rtty_text`, `rtty_end`, `tx_unlock`, `port_open`, `set_tx_output` |
@@ -427,7 +427,7 @@ A browser logs in to a station account over plain HTTP JSON routes, then opens
 | `GET /api/accounts` | — | `accounts` (administrator only) |
 | `POST /api/accounts` | `callsign`, `locator`, `password` | `account` (administrator only, 403 `forbidden` otherwise) |
 | `DELETE /api/accounts/{callsign}` | — | deletes it and closes its pages (administrator only; it cannot delete itself) |
-| `PUT /api/locator` | `locator` | `locator` as kept: the account's QTH locator, checked as for a new account; 409 `account_busy` while the account transmits (D54) |
+| `PUT /api/locator` | `locator`, optional `callsign` (default: the administrator's own) | `callsign`, `locator` as kept: an account's QTH locator, the administrator only (403 otherwise), checked as for a new account; 409 `account_busy` while that account transmits, `unknown_account` (D54) |
 | `GET /api/config` | — | `text`, `path`, `helper` (whether the installation can replace the file); administrator only (D72) |
 | `POST /api/config` | `text` (at most 64 KiB) | `sha256`; checked by the rules of the start (400 `invalid_value` with `problems`), refused while transmitting (409 `tx_busy`) or without the helper (503 `config_unavailable`); staged for `remoteg90ctl-config.service`; `tx_request` and `atu_tune` then answer `config_changing` until the restart (at most 90 s); administrator only |
 | `GET /api/config/result` | — | `result`: the helper's last outcome (`status`, `sha256`, `message`, `problems`, `backup`, `at`) or null; `changing`; administrator only |
@@ -457,6 +457,7 @@ browsers never have:
 | `account_list` | — | `accounts`, `broken` (why the accounts file is unusable, or null) |
 | `account_password` | `callsign`, `password` | — (every session of the account ends) |
 | `account_delete` | `callsign` | — (not the administrator) |
+| `account_locator` | `callsign`, `locator` | `locator` as kept (its ITU region follows; `account_busy` while it transmits, D54) |
 
 **System log window.** The server keeps its last 500 log lines of level INFO
 and above in memory (`server/logbuffer.py`; DEBUG lines with every CI-V frame

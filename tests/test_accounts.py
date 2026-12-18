@@ -335,7 +335,7 @@ async def test_locator_change_is_checked_and_not_while_transmitting(
         )
         return response.status, await response.json()
 
-    assert await put("fn31pr") == (200, {"ok": True, "locator": "FN31pr"})
+    assert await put("fn31pr") == (200, {"ok": True, "callsign": "SP1ABC", "locator": "FN31pr"})
     session = await (await client.get("/api/session", headers=headers)).json()
     assert session["account"]["locator"] == "FN31pr"
     status, body = await put("XYZ")
@@ -349,6 +349,29 @@ async def test_locator_change_is_checked_and_not_while_transmitting(
     await ws.close()
     response = await client.put("/api/locator", data=json.dumps({"locator": "JO82"}), headers=OURS)
     assert response.status == 401
+
+
+async def test_only_the_administrator_changes_a_locator(
+    site: tuple[System, TestClient[Any, Any]],
+) -> None:
+    """For any account; another account cannot change its own, and so its ITU
+    region (D54; owner's decision 2026-12-18, data review Z10)."""
+    _system, client = site
+    _, _, admin = await post(client, "/api/first-account", FIRST)
+    await post(client, "/api/accounts", SECOND, admin)
+    _, _, other = await post(client, "/api/login", SECOND)
+
+    async def put(token: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        headers = {**OURS, "Cookie": f"{COOKIE}={token}"}
+        response = await client.put("/api/locator", data=json.dumps(body), headers=headers)
+        return response.status, await response.json()
+
+    status, body = await put(other, {"locator": "FN31"})
+    assert (status, body["error"]) == (403, "forbidden")
+    status, body = await put(admin, {"callsign": "sp2xyz", "locator": "FN31"})
+    assert (status, body["callsign"], body["locator"]) == (200, "SP2XYZ", "FN31")
+    status, body = await put(admin, {"callsign": "SP9NONE", "locator": "FN31"})
+    assert body["error"] == "unknown_account"
 
 
 async def test_cli_manages_accounts(
@@ -371,8 +394,13 @@ async def test_cli_manages_accounts(
         await asyncio.to_thread(run, "user", "passwd", "sp1abc", "--password", "reset password 1")
         == 0
     )
+    # Data review 2026-12-18, Z12: a password on the command line is warned of.
+    assert "shows in `ps`" in capsys.readouterr().err
     status, _, _ = await post(client, "/api/login", {**FIRST, "password": "reset password 1"})
     assert status == 200
+    assert await asyncio.to_thread(run, "user", "locator", "sp2xyz", "FN31pr") == 0
+    assert "SP2XYZ: FN31pr" in capsys.readouterr().out
+    assert await asyncio.to_thread(run, "user", "locator", "sp2xyz") != 0
     assert await asyncio.to_thread(run, "user", "delete", "SP2XYZ") == 0
     status, _, _ = await post(client, "/api/login", SECOND)
     assert status == 401
