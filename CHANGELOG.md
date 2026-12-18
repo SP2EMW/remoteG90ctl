@@ -115,6 +115,12 @@ section 11:
 
 ### Fixed
 
+- A config.toml uploaded from the page is written whole or not at all: on a
+  nearly full disk the file and its copy could be cut short before.
+- Text that is not valid Unicode in a password or an uploaded config.toml is
+  refused (`invalid_value`) instead of failing with an error 500.
+- `radio.port` must name a device in `/dev/serial/by-id/` itself: `..` or a
+  subdirectory, which could lead to a numbered device, is refused.
 - A microphone that cannot be opened (no permission) says so, and PTT is
   not left held.
 - Importing settings no longer carries the consent to connect to PSK

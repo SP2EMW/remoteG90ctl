@@ -394,6 +394,15 @@ def load_config(path: Path) -> Config:
     return parse_config(data, str(path))
 
 
+def _by_id(port: str) -> bool:
+    """A name in /dev/serial/by-id itself: no "..", "." or subdirectory, which
+    could lead to a numbered device (data review 2026-12-18, Z7; rule 8)."""
+    if not port.startswith(SERIAL_BY_ID_PREFIX):
+        return False
+    name = port[len(SERIAL_BY_ID_PREFIX) :]
+    return name not in ("", ".", "..") and "/" not in name
+
+
 def _parse_radio(s: _Section) -> RadioConfig | None:
     backend_name = s.string("backend")
     backend: Backend | None = None
@@ -405,7 +414,7 @@ def _parse_radio(s: _Section) -> RadioConfig | None:
 
     hardware = backend is Backend.HARDWARE
     port = s.string("port", required=hardware)
-    if hardware and port is not None and not port.startswith(SERIAL_BY_ID_PREFIX):
+    if hardware and port is not None and not _by_id(port):
         s.error(
             "port",
             f"must start with {SERIAL_BY_ID_PREFIX} (stable device name, AGENTS.md rule 8), "

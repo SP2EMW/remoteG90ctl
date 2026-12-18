@@ -170,18 +170,43 @@ def read_staged(path: Path, now: float) -> bytes | None:
         path.unlink(missing_ok=True)
 
 
+def write_all(fd: int, data: bytes) -> None:
+    """All of ``data``, or OSError: os.write may write less, e.g. on a nearly
+    full disk (data review 2026-12-18, Z2)."""
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        if written <= 0:
+            raise OSError("short write: the disk may be full")
+        view = view[written:]
+
+
+def check_written(path: Path, data: bytes) -> None:
+    """What reached the disk is ``data``; else the file is removed and OSError."""
+    if path.read_bytes() != data:
+        path.unlink(missing_ok=True)
+        raise OSError(f"{path.name}: what was written differs from the file; nothing replaced")
+
+
 def write_like(target: Path, data: bytes, like: os.stat_result) -> None:
-    """Replace ``target`` atomically, with the owner, group and mode of ``like``."""
+    """Replace ``target`` atomically, with the owner, group and mode of ``like``.
+
+    Nothing is replaced unless the whole of ``data`` is on the disk."""
     tmp = target.with_name(f".{target.name}.new")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     try:
         if os.geteuid() == 0:
             os.fchown(fd, like.st_uid, like.st_gid)
         os.fchmod(fd, stat.S_IMODE(like.st_mode))
-        os.write(fd, data)
-        os.fsync(fd)
+        try:
+            write_all(fd, data)
+            os.fsync(fd)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
     finally:
         os.close(fd)
+    check_written(tmp, data)
     os.replace(tmp, target)
     dir_fd = os.open(target.parent, os.O_RDONLY)
     try:

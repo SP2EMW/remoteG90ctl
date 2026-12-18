@@ -927,3 +927,23 @@ async def test_a_config_staged_before_the_start_is_dropped(
     )
     transport.drop_stale_upload()
     assert not files.staged.exists()
+
+
+async def test_text_that_is_not_unicode_is_refused_not_an_error(
+    config_site: tuple[System, TestClient[Any, Any], ConfigFiles],
+) -> None:
+    """A lone surrogate is valid JSON but not UTF-8: invalid_value, not an
+    error 500 (data review 2026-12-18, Z5)."""
+    _system, client, _files = config_site
+    lone = "\ud800"
+    status, body, _ = await post(
+        client, "/api/first-account", {**FIRST, "password": "x" * 12 + lone}
+    )
+    assert status == 400
+    assert body["error"] == "invalid_value"
+    _, _, admin = await post(client, "/api/first-account", FIRST)
+    status, body, _ = await post(
+        client, "/api/config", {"text": EXAMPLE_CONFIG + "#" + lone}, admin
+    )
+    assert status == 400
+    assert body["error"] == "invalid_value"

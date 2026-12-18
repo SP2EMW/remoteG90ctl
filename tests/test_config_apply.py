@@ -278,3 +278,37 @@ def test_the_helper_refuses_a_locked_change(files: tuple[Path, Path]) -> None:
     assert any("guard.state_dir" in p for p in outcome.problems)
     assert config.read_text() == EXAMPLE
     assert system.restarts == 0
+
+
+def test_a_short_write_replaces_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """os.write may write less on a full disk: write_like goes on to the end,
+    and nothing replaces the file unless all of it is there (data review Z2)."""
+    target = tmp_path / "config.toml"
+    target.write_text(EXAMPLE)
+    like = target.stat()
+    real = os.write
+
+    def short(fd: int, data: bytes | memoryview) -> int:
+        return real(fd, bytes(data[:100]))
+
+    monkeypatch.setattr(os, "write", short)
+    config_apply.write_like(target, CHANGED.encode(), like)
+    assert target.read_text() == CHANGED  # written in parts, but whole
+
+    monkeypatch.setattr(os, "write", lambda fd, data: 0)  # the disk is full
+    with pytest.raises(OSError, match="short write"):
+        config_apply.write_like(target, EXAMPLE.encode(), like)
+    assert target.read_text() == CHANGED  # untouched
+    assert not (tmp_path / ".config.toml.new").exists()
+
+
+def test_a_file_that_differs_on_the_disk_replaces_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "config.toml"
+    target.write_text(EXAMPLE)
+    real = os.write
+    monkeypatch.setattr(os, "write", lambda fd, data: real(fd, bytes(data).replace(b"420", b"999")))
+    with pytest.raises(OSError, match="differs"):
+        config_apply.write_like(target, EXAMPLE.encode(), target.stat())
+    assert target.read_text() == EXAMPLE

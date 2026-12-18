@@ -696,7 +696,7 @@ class WebTransport:
             admin = self._admin(request)
             where = self._config_files_or_error()
             text = (await self._body(request, config_apply.MAX_CONFIG_BYTES * 2)).get("text")
-            if not isinstance(text, str) or len(text.encode()) > config_apply.MAX_CONFIG_BYTES:
+            if not isinstance(text, str) or len(_utf8(text)) > config_apply.MAX_CONFIG_BYTES:
                 raise AccountsError(
                     "invalid_value", f"text: at most {config_apply.MAX_CONFIG_BYTES} bytes"
                 )
@@ -898,16 +898,26 @@ class WebTransport:
         return web.json_response({"ok": True})
 
 
+def _utf8(text: str) -> bytes:
+    """``text`` as UTF-8; a lone surrogate (valid in JSON, not in UTF-8) is a
+    refusal, not an error 500 (data review 2026-12-18, Z5)."""
+    try:
+        return text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise AccountsError("invalid_value", "text: not valid Unicode") from None
+
+
 def _stage(where: ConfigFiles, data: bytes) -> None:
     """The file for the helper, whole or not at all (the path unit sees the final name)."""
     where.result.unlink(missing_ok=True)  # an old outcome is not this upload's
     tmp = where.staged.with_name(f".{where.staged.name}.new")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
     try:
-        os.write(fd, data)
+        config_apply.write_all(fd, data)  # all of it, or OSError (data review Z2)
         os.fsync(fd)
     finally:
         os.close(fd)
+    config_apply.check_written(tmp, data)
     os.replace(tmp, where.staged)
 
 
