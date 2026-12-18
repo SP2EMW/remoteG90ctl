@@ -36,7 +36,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from remoteg90ctl.config import UNIX_LISTEN_PREFIX, ConfigError, parse_config
+from remoteg90ctl.config import UNIX_LISTEN_PREFIX, Config, ConfigError, parse_config
 from remoteg90ctl.logging_setup import kv, setup_logging
 
 logger = logging.getLogger("remoteg90ctl.config_apply")
@@ -53,8 +53,11 @@ STEADY_S = 5.0  # then still active, and not restarted again, this much later
 MAX_AGE_S = 90.0  # a staged file older than the server's hold on TX is stale
 
 
-def validate(text: str) -> list[str]:
-    """The problems the guard and the server would refuse to start with; [] if none."""
+def validate(text: str, current: str | None = None) -> list[str]:
+    """The problems the guard and the server would refuse to start with; [] if none.
+
+    With ``current`` (the file in place), also what a file from the page may
+    not change (data review 2026-12-18, Z1, Z3; owner's decision)."""
     try:
         config = parse_config(tomllib.loads(text), "config.toml")
     except tomllib.TOMLDecodeError as exc:
@@ -62,11 +65,55 @@ def validate(text: str) -> list[str]:
     except ConfigError as exc:
         return list(exc.problems)
     # As the server's check_startup (server/main.py).
-    return [
+    problems = [
         f"server.listen: {entry!r}: the web server listens on TCP loopback addresses only"
         for entry in config.server.listen
         if entry.startswith(UNIX_LISTEN_PREFIX)
     ]
+    if current is not None:
+        problems += locked_changes(config, current)
+    return problems
+
+
+# Keys a file from the page may not change: where the guard and the server
+# keep their state and logs (a path in memory or an empty directory would
+# start the duty history, the lockout, the TX log and the accounts afresh),
+# the radio's port and backend, and the tailnet identity check. Changed only
+# by hand over SSH (data review 2026-12-18, Z1, Z3; owner's decision).
+LOCKED: tuple[tuple[str, Callable[[Config], object]], ...] = (
+    ("guard.socket_path", lambda c: c.guard.socket_path),
+    ("guard.tx_log_path", lambda c: c.guard.tx_log_path),
+    ("guard.state_dir", lambda c: c.guard.state_dir),
+    ("server.socket_path", lambda c: c.server.socket_path),
+    ("server.state_dir", lambda c: c.server.state_dir),
+    ("server.require_tailnet_identity", lambda c: c.server.require_tailnet_identity),
+    ("radio.backend", lambda c: c.radio.backend),
+    ("radio.port", lambda c: c.radio.port),
+)
+# Switches a file from the page may turn off but not on.
+ONLY_OFF: tuple[tuple[str, Callable[[Config], bool]], ...] = (
+    ("safety.allow_transmit", lambda c: c.safety.allow_transmit),
+    ("safety.allow_atu_tune", lambda c: c.safety.allow_atu_tune),
+)
+
+
+def locked_changes(config: Config, current: str) -> list[str]:
+    """What the new configuration changes that only a change by hand may."""
+    try:
+        before = parse_config(tomllib.loads(current), "config.toml")
+    except (tomllib.TOMLDecodeError, ConfigError):
+        return ["the current config.toml cannot be read: change it by hand over SSH"]
+    problems = [
+        f"{key}: cannot be changed from the page (now {get(before)!s}); change it by hand over SSH"
+        for key, get in LOCKED
+        if get(config) != get(before)
+    ]
+    problems += [
+        f"{key}: can be turned off from the page, not on; turn it on by hand over SSH"
+        for key, get in ONLY_OFF
+        if get(config) and not get(before)
+    ]
+    return problems
 
 
 def digest(data: bytes) -> str:
@@ -201,11 +248,11 @@ def apply(staged: Path, config: Path, system: System) -> Outcome | None:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return Outcome("refused", sha, "the file is not UTF-8 text")
-    problems = validate(text)
-    if problems:
-        return Outcome("refused", sha, "the configuration is not valid", problems)
     like = config.stat()
     current = config.read_bytes()
+    problems = validate(text, current.decode("utf-8", errors="replace"))
+    if problems:
+        return Outcome("refused", sha, "the configuration is not valid", problems)
     if current == data:
         return Outcome("unchanged", sha, "the same as the current file; nothing restarted")
     backup = keep_backup(config, current, like, system.clock())

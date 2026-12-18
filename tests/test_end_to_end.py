@@ -40,8 +40,8 @@ def _spawn(module: str, config: Path) -> subprocess.Popen[bytes]:
 
 
 @pytest.fixture
-def processes(tmp_path: Path) -> Iterator[Processes]:
-    state = tmp_path / "state"
+def processes(tmp_path: Path, durable_path: Path) -> Iterator[Processes]:
+    state = durable_path / "state"
     state.mkdir()
     config = tmp_path / "config.toml"
     config.write_text(
@@ -60,7 +60,7 @@ duty_window_s = 600
 duty_max_tx_s = 300
 [guard]
 socket_path = "{tmp_path / "g.sock"}"
-tx_log_path = "{tmp_path / "tx.jsonl"}"
+tx_log_path = "{durable_path / "tx.jsonl"}"
 state_dir = "{state}"
 [server]
 socket_path = "{tmp_path / "s.sock"}"
@@ -70,7 +70,7 @@ level = "WARNING"
     )
     guard = _spawn("remoteg90ctl.guard.main", config)
     server = _spawn("remoteg90ctl.server.main", config)
-    procs = Processes(config, tmp_path / "s.sock", tmp_path / "tx.jsonl")
+    procs = Processes(config, tmp_path / "s.sock", durable_path / "tx.jsonl")
     try:
         wait_for(
             lambda: (

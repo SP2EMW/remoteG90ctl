@@ -17,6 +17,15 @@ section 11:
 
 ### Safety
 
+- **A config.toml from the page cannot move the state or switch
+  transmitting on** (decisions.md D72, owner's decision after a review of
+  the data): it may not change where the guard and the server keep their
+  state and logs, the radio's port and backend, or the tailnet identity
+  check, and may turn `allow_transmit` and `allow_atu_tune` off but not on.
+  These are changed by hand over SSH. The guard and the server refuse to
+  start with their state or the TX log in memory or under `/tmp` or `/run`,
+  where a restart would forget the lockout, the duty history and the
+  accounts.
 - **The page never keeps a lease without a signal** (from a review of the
   page): a microphone that goes away during PTT (a Bluetooth headset) ends
   the transmission with a message, and the next PTT opens it again; before,

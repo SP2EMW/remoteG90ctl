@@ -12,3 +12,4 @@ build/
 
 # Frontend build tools (web/); the compiled JavaScript is committed (decisions.md D36)
 web/node_modules/
+.pytest-durable/

@@ -302,9 +302,9 @@ def test_signal_lowers_lines_and_stops(harness: Harness, sig: signal.Signals) ->
     assert not (harness.config.guard.state_dir / RUNNING_FILE).exists()
 
 
-def test_guard_process_end_to_end(tmp_path: Path) -> None:
+def test_guard_process_end_to_end(tmp_path: Path, durable_path: Path) -> None:
     """Real process, simulator backend: start, transmit, SIGTERM, clean exit."""
-    state = tmp_path / "state"
+    state = durable_path / "state"
     state.mkdir()
     sock = tmp_path / "g.sock"
     config = tmp_path / "guard.toml"
@@ -324,7 +324,7 @@ duty_window_s = 600
 duty_max_tx_s = 300
 [guard]
 socket_path = "{sock}"
-tx_log_path = "{tmp_path / "tx.jsonl"}"
+tx_log_path = "{durable_path / "tx.jsonl"}"
 state_dir = "{state}"
 [server]
 socket_path = "{tmp_path / "s.sock"}"
@@ -343,7 +343,7 @@ socket_path = "{tmp_path / "s.sock"}"
         if process.poll() is None:
             process.kill()
         process.wait(TIMEOUT)
-    records = [json.loads(line) for line in (tmp_path / "tx.jsonl").read_text().splitlines()]
+    records = [json.loads(line) for line in (durable_path / "tx.jsonl").read_text().splitlines()]
     events = [r["event"] for r in records]
     assert events == ["guard_start", "tx_start", "tx_end", "guard_stop"]
     assert records[2]["reason"] == "shutdown"

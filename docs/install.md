@@ -166,6 +166,13 @@ systemctl status remoteg90ctl-guard remoteg90ctl-server
   unit. The helper keeps the 10 newest copies of the earlier file as
   `/etc/remoteg90ctl/config.toml.<UTC time>.bak` and puts it back if the
   services do not come up. Its log: `journalctl -u remoteg90ctl-config`.
+  Where the guard and the server keep their state and logs, the radio's
+  port and backend, the tailnet identity check, and switching transmitting
+  or tuning on are changed only by hand (D72).
+- The guard and the server refuse to start when their state directory or the
+  TX log is in memory (tmpfs) or under `/tmp`, `/var/tmp`, `/run` or
+  `/dev/shm`: those would start the lockout, the duty history and the
+  accounts afresh after a restart.
 - Logs: `journalctl -u remoteg90ctl-guard -u remoteg90ctl-server`.
   The transmission log: `/var/lib/remoteg90ctl/tx.jsonl` (`guard.tx_log_path`).
 - **Order: the radio first, then the services.** Reports on the internet say

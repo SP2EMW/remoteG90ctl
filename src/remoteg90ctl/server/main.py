@@ -21,6 +21,7 @@ from remoteg90ctl.server.js8_mailbox import Mailbox
 from remoteg90ctl.server.logbook import Logbook
 from remoteg90ctl.server.unix_transport import UnixSocketTransport
 from remoteg90ctl.server.web import ConfigFiles, WebTransport
+from remoteg90ctl.volatile import volatile
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,15 @@ def check_startup(config: Config) -> None:
                 f"server.listen: {entry!r}: the web server listens on TCP loopback "
                 "addresses only (e.g. '127.0.0.1:8078')"
             )
+
+
+def check_state_dir(config: Config) -> None:
+    """Accounts, the station log and EmComm must outlive a restart: on a path
+    in memory a reboot would offer the first account again (data review
+    2026-12-18, Z1). At the real start only (tests keep state in /tmp)."""
+    why = volatile(config.server.state_dir)
+    if why is not None:
+        raise StartupError(f"server.state_dir: {config.server.state_dir} is {why}")
 
 
 def open_logbook(state_dir: Path) -> Logbook | None:
@@ -135,6 +145,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = load_config(args.config)
         check_startup(config)
+        check_state_dir(config)
     except (ConfigError, StartupError) as exc:
         sys.stderr.write(f"remoteg90ctl-server: {exc}\n")
         return 2

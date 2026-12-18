@@ -162,6 +162,13 @@ systemctl status remoteg90ctl-guard remoteg90ctl-server
   `.path`. Helper trzyma 10 najnowszych kopii poprzedniego pliku jako
   `/etc/remoteg90ctl/config.toml.<czas UTC>.bak` i przywraca go, jeśli usługi
   nie wstaną. Jego dziennik: `journalctl -u remoteg90ctl-config`.
+  Miejsce stanu i dzienników strażnika i serwera, port i rodzaj radia,
+  wymóg tożsamości Tailscale oraz włączenie nadawania i strojenia zmienia się
+  tylko ręcznie (D72).
+- Strażnik i serwer nie wystartują, gdy ich katalog stanu albo dziennik
+  nadawania leży w pamięci (tmpfs) albo pod `/tmp`, `/var/tmp`, `/run` lub
+  `/dev/shm`: po restarcie blokada, historia cyklu pracy i konta zaczynałyby
+  się od nowa.
 - Dzienniki: `journalctl -u remoteg90ctl-guard -u remoteg90ctl-server`.
   Dziennik nadawania: `/var/lib/remoteg90ctl/tx.jsonl` (`guard.tx_log_path`).
 - **Kolejność: najpierw radio, potem usługi.** Według informacji z internetu

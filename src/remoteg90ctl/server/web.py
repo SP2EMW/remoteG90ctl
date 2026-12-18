@@ -700,7 +700,8 @@ class WebTransport:
                 raise AccountsError(
                     "invalid_value", f"text: at most {config_apply.MAX_CONFIG_BYTES} bytes"
                 )
-            problems = config_apply.validate(text)
+            current = await asyncio.to_thread(where.path.read_text, encoding="utf-8")
+            problems = config_apply.validate(text, current)
             if problems:
                 return web.json_response(
                     {
@@ -716,7 +717,6 @@ class WebTransport:
                     "config_unavailable",
                     "this installation cannot replace the file: run the installer again",
                 )
-            current = await asyncio.to_thread(where.path.read_text, encoding="utf-8")
             if text == current:
                 raise AccountsError("invalid_value", "the same as the current file")
             refusal = await self._core.begin_config_change()

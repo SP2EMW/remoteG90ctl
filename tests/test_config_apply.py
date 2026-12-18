@@ -219,3 +219,62 @@ def test_a_staged_file_left_behind_is_not_applied(files: tuple[Path, Path]) -> N
     assert config.read_text() == EXAMPLE
     assert not staged.exists()
     assert system.calls == []
+
+
+# What a file from the page may not change (data review 2026-12-18, Z1, Z3;
+# owner's decision): the guard's and the server's state and logs, the radio's
+# port and backend, the tailnet identity check; transmitting only off.
+
+ON = EXAMPLE.replace("allow_transmit = false", "allow_transmit = true")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "key"),
+    [
+        ('state_dir = "/var/lib/remoteg90ctl"', 'state_dir = "/tmp"', "guard.state_dir"),
+        (
+            'tx_log_path = "/var/lib/remoteg90ctl/tx.jsonl"',
+            'tx_log_path = "/run/tx.jsonl"',
+            "guard.tx_log_path",
+        ),
+        (
+            '# state_dir = "/var/lib/remoteg90ctl-server"',
+            'state_dir = "/run/fresh"',
+            "server.state_dir",
+        ),
+        (
+            "# require_tailnet_identity = true",
+            "require_tailnet_identity = false",
+            "server.require_tailnet_identity",
+        ),
+        ("allow_transmit = false", "allow_transmit = true", "safety.allow_transmit"),
+        ("allow_atu_tune = false", "allow_atu_tune = true", "safety.allow_atu_tune"),
+    ],
+)
+def test_a_file_from_the_page_cannot_change_the_locked_keys(old: str, new: str, key: str) -> None:
+    changed = EXAMPLE.replace(old, new)
+    assert changed != EXAMPLE
+    assert validate(changed) == []  # valid as such: a change by hand may do it
+    problems = validate(changed, EXAMPLE)
+    assert any(p.startswith(key) for p in problems), problems
+
+
+def test_transmitting_can_be_turned_off_from_the_page() -> None:
+    assert validate(EXAMPLE, ON) == []
+    assert validate(CHANGED, EXAMPLE) == []  # other keys as before
+
+
+def test_an_unreadable_current_file_refuses_changes_from_the_page() -> None:
+    assert any("by hand" in p for p in validate(CHANGED, "not = [toml"))
+
+
+def test_the_helper_refuses_a_locked_change(files: tuple[Path, Path]) -> None:
+    staged, config = files
+    staged.write_text(EXAMPLE.replace('state_dir = "/var/lib/remoteg90ctl"', 'state_dir = "/tmp"'))
+    system = FakeSystem()
+    outcome = apply(staged, config, system)
+    assert outcome is not None
+    assert outcome.status == "refused"
+    assert any("guard.state_dir" in p for p in outcome.problems)
+    assert config.read_text() == EXAMPLE
+    assert system.restarts == 0
