@@ -26,6 +26,16 @@ section 11:
   that tuning's 30 s, which still count in full, instead of for the whole
   600 s window as if the clock had gone back.
 - Both found by ALIGN-Tony in a fork; fixed here with our own code.
+- From a review of the guard (D43): after a restart during a tuning the guard
+  also refuses changes of the radio (frequency, mode, power) and the next
+  tuning until the tuning's longest end, and `status` shows it as tuning. The
+  lockout after a tuning longer than 30 s survives a restart even when
+  `lockout.json` cannot be written (the run marker carries it, as for the
+  180 s limit). A tuning frame whose write fails counts as a tuning, since it
+  may have reached the radio. The TX log gets the end of a tuning interrupted
+  by a stop or a crash. A tuning no longer drops earlier transmissions still
+  in the duty window from the history, and state files are written in full
+  even when the system writes them in parts.
 
 ## [0.13.0rc4] — 2026-12-17
 

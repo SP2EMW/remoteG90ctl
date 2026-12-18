@@ -150,7 +150,9 @@ def test_unsaved_history_blocks_the_window(h: Harness, monkeypatch: pytest.Monke
     monkeypatch.setattr(TxHistory, "save", fail)
     lease = transmit(h, 1)
     h.send("tx_release", lease=lease)
-    assert "history not saved" in h.tx_request()["message"]
+    # The blocker of its own, not only the duty block, which names it too.
+    message = h.tx_request()["message"]
+    assert "transmission history not saved (tried again at each request)" in message
 
 
 def test_history_file_is_written_after_each_transmission(h: Harness) -> None:

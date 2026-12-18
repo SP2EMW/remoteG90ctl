@@ -342,7 +342,11 @@ if that save fails, the tuning is refused (rule 4). A guard restart during a
 tuning finds those 30 s ending in the future: it counts them in full and blocks
 every transmission until their end (the radio may still be tuning), not for a
 whole window as for a clock that went back (17 December 2026; found by
-ALIGN-Tony in a fork, fixed in our own code). The next tuning is allowed 10 s after the end of the
+ALIGN-Tony in a fork, fixed in our own code). Until that end the guard also
+refuses changes of the radio and spaces the next tuning from it, and the TX
+log gets the tuning's end; an overrun lockout that cannot be written goes to
+the run marker, as for the hard limit; a tuning frame whose write fails counts
+as sent (18 December 2026, from a review of the guard). The next tuning is allowed 10 s after the end of the
 previous one. The server's readings can only shorten the hold, never fake its
 end: only frames from the radio count.
 

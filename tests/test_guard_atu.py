@@ -30,7 +30,9 @@ from remoteg90ctl.guard.core import (
     ATU_TUNE_MAX_S,
     ATU_TUNE_MIN_S,
 )
-from remoteg90ctl.guard.state import TxHistory
+from remoteg90ctl.guard.state import LockoutStore, TxHistory
+from remoteg90ctl.serial_port import PortLostError
+from remoteg90ctl.sim import SimulatedSerialPort
 
 TUNE = atu_tune_request(RADIO, CTRL)
 
@@ -186,19 +188,148 @@ def test_a_restart_during_a_tuning_keeps_the_longest_one_counted(tmp_path: Path)
     assert "no room for a tuning" in str(refused["message"])
 
 
-def test_a_restart_during_a_tuning_blocks_until_its_longest_end_only(tmp_path: Path) -> None:
-    """Not a whole window, as for a clock that went back: the radio may still tune."""
+@pytest.mark.parametrize("clean", [True, False], ids=["clean_restart", "crash_restart"])
+def test_a_restart_during_a_tuning_holds_the_radio_until_its_longest_end(
+    tmp_path: Path, clean: bool
+) -> None:
+    """The radio may still tune: no transmission, no tuning and no change of the
+    radio until the longest end, then free; not a whole window (audit Z3, Z6)."""
     harness = Harness(make_config(tmp_path, duty_window_s=600.0, duty_max_tx_s=100.0))
     harness.core.start()
     assert tune(harness)["ok"]
     harness.clock.advance(5)
-    _restart_during_tuning(harness)
+    if clean:
+        harness.core.shutdown(clean=True)  # SIGTERM, e.g. a config upload (D72)
+        harness.core = harness.new_core()
+        harness.core.start()
+    else:
+        _restart_during_tuning(harness)
+    change = set_frequency_request(RADIO, CTRL, 7_100_000).hex()
     refused = harness.tx_request()
-    assert refused["error"] == "tx_blocked"
-    assert "tuning was under way" in str(refused["message"])
+    assert refused["error"] == "tx_busy"
+    assert "may still be under way" in str(refused["message"])
+    assert tune(harness)["error"] == "tx_busy"
+    assert harness.send("civ", frame=change)["error"] == "tx_active"
+    assert bytes.fromhex(change) not in harness.port.radio.received
+    assert harness.send("status")["tuning"] is True
     harness.clock.advance(ATU_TUNE_MAX_S - 5 + 1)
+    assert harness.send("status")["tuning"] is False
+    assert harness.send("civ", frame=change)["ok"]
+    # The next tuning is spaced from that longest end.
+    assert "next tuning allowed" in str(tune(harness)["message"])
     response = harness.tx_request()  # 30 s used of 100: allowed
     assert response["ok"], response
+
+
+@pytest.mark.parametrize("clean", [True, False], ids=["clean_restart", "crash_restart"])
+def test_a_restart_during_a_tuning_closes_its_tx_log_record(tmp_path: Path, clean: bool) -> None:
+    """Rule 7: one end record, from the stop or from the next start (audit Z5)."""
+    harness = Harness(make_config(tmp_path, duty_max_tx_s=300.0))
+    harness.core.start()
+    assert tune(harness)["ok"]
+    harness.clock.advance(2)
+    if clean:
+        harness.core.shutdown(clean=True)
+        harness.core = harness.new_core()
+        harness.core.start()
+    else:
+        _restart_during_tuning(harness)
+    harness.clock.advance(60)
+    harness.core.poll()
+    (start,) = harness.tx_events("atu_tune")
+    (end,) = harness.tx_events("atu_tune_end")
+    if clean:
+        assert end["reason"] == "shutdown"
+        assert end["started"] == start["ts"]
+        assert end["duration_s"] == pytest.approx(2.0)
+    else:
+        assert end["reason"] == "unclean_shutdown"
+        assert end["duration_s"] is None
+
+
+def test_an_unsaved_overrun_lockout_survives_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As for the hard limit (D25.5): the run marker carries it (audit Z2)."""
+    harness = Harness(make_config(tmp_path, duty_max_tx_s=300.0))
+    harness.core.start()
+    assert tune(harness)["ok"]
+
+    def fail(self: LockoutStore, lockout: object) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(LockoutStore, "save", fail)
+    harness.clock.advance(ATU_TUNE_MAX_S)
+    harness.core.poll()
+    assert harness.core.lockout is not None
+    _restart_during_tuning(harness)  # a crash: the lockout file was never written
+    assert harness.core.lockout is not None
+    assert harness.core.lockout.reason == "atu_tune_overrun"
+    harness.clock.advance(60)
+    assert harness.tx_request()["error"] == "tx_locked"
+
+
+def test_an_unsaved_overrun_lockout_survives_a_clean_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = Harness(make_config(tmp_path, duty_max_tx_s=300.0))
+    harness.core.start()
+    assert tune(harness)["ok"]
+
+    def fail(self: LockoutStore, lockout: object) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(LockoutStore, "save", fail)
+    harness.clock.advance(ATU_TUNE_MAX_S)
+    harness.core.poll()
+    harness.core.shutdown(clean=True)  # tries the lockout file again, fails again
+    monkeypatch.undo()
+    harness.core = harness.new_core()
+    harness.core.start()
+    assert harness.core.lockout is not None
+    assert harness.core.lockout.reason == "atu_tune_overrun"
+
+
+def test_a_tuning_frame_that_fails_to_write_still_counts_as_a_tuning(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bytes may have reached the radio (a write timeout): no transmission
+    until the tuning is over, which without meter replies is the overrun lockout
+    (audit Z4)."""
+    real_write = SimulatedSerialPort.write
+
+    def write(self: SimulatedSerialPort, data: bytes) -> None:
+        real_write(self, data)
+        if data == TUNE:
+            raise PortLostError("write failed: Write timeout")
+
+    monkeypatch.setattr(SimulatedSerialPort, "write", write)
+    assert tune(h)["error"] == "port_unavailable"
+    monkeypatch.undo()
+    assert h.send("status")["tuning"] is True
+    h.clock.advance(1)
+    assert h.send("port_open")["ok"]
+    assert h.tx_request()["error"] == "tx_busy"
+    h.clock.advance(ATU_TUNE_MAX_S)
+    h.core.poll()
+    assert h.core.lockout is not None
+    assert h.core.lockout.reason == "atu_tune_overrun"
+    (end,) = h.tx_events("atu_tune_end")
+    assert end["reason"] == "overrun"
+
+
+def test_a_tuning_does_not_drop_transmissions_still_in_the_window(tmp_path: Path) -> None:
+    """Pruning at the present, not at the tuning's longest end (audit Z7)."""
+    harness = Harness(make_config(tmp_path, duty_window_s=600.0, duty_max_tx_s=300.0))
+    harness.core.start()
+    lease = harness.start_tx()
+    for _ in range(10):
+        harness.clock.advance(1)
+        harness.send("tx_renew", lease=lease)
+    harness.send("tx_release", lease=lease)
+    harness.clock.advance(585)  # those 10 s ended 585 s ago: still in the window
+    assert tune(harness)["ok"]
+    assert harness.send("status")["duty"]["used_s"] == pytest.approx(10.0)
 
 
 def test_no_tuning_without_a_saved_history(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
