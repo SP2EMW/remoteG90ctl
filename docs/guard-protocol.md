@@ -120,7 +120,12 @@ lockout, confirmed identity, duty cycle), with `safety.allow_atu_tune` instead
 of `allow_transmit` on hardware, and also that the previous tuning **ended** at
 least 10 s ago and that the longest tuning (30 s) fits into the duty cycle. It
 then writes an `atu_tune` record to the TX log (`source`, `frequency_hz`,
-`max_s`), counts 30 s in the duty history and sends the frame.
+`max_s`), counts 30 s in the duty history and sends the frame. If the duty
+history cannot be saved, nothing goes to the radio: `atu_tune_end` with
+`reason` `history_not_saved` (`emitted: false`) and the error `tx_blocked`.
+After a guard restart during a tuning those 30 s still count in full, and no
+transmission or tuning starts until their end (`tx_blocked`, "an antenna
+tuning was under way at the restart").
 
 The tuning lasts until the guard sees **two power meter replies in a row with
 the value 0** (`15 11 00 00`) from the radio, and at least 3 s. The guard reads

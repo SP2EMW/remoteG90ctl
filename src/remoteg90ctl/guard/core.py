@@ -76,6 +76,9 @@ _IDENTITY_POLL_S = 0.01
 # Stored history ending later than "now" by more than this means the wall clock
 # went back since it was written (D31); the window is then treated as full.
 _CLOCK_TOLERANCE_S = 5.0
+# How closely a stored interval's length must match ATU_TUNE_MAX_S to be read
+# as a tuning held for its longest possible end (stored as wall-clock floats).
+_TUNING_MATCH_S = 0.01
 
 # Antenna tuning (decisions.md D43): the only transmission the guard cannot end.
 # The G90 stops tuning by itself: 1-1.5 s with a matched antenna, about 9 s
@@ -607,6 +610,23 @@ class GuardCore:
             logger.error("tx_log_write_failed", extra=kv(error=exc))
             return self._refuse_tx(request, ErrorCode.TX_LOG_FAILED, f"TX log not written: {exc}")
         self._record_transmission((now, now + ATU_TUNE_MAX_S))
+        if self._history_unsaved:
+            # Rule 4: no transmission without a saved history. The TX log already
+            # holds the start, so it gets the end too; nothing went to the radio.
+            self._log_tx(
+                "atu_tune_end",
+                source=source,
+                frequency_hz=frequency,
+                started=started_ts,
+                duration_s=0.0,
+                reason="history_not_saved",
+                emitted=False,
+            )
+            return self._refuse_tx(
+                request,
+                ErrorCode.TX_BLOCKED,
+                "transmission history not saved: the tuning was not started",
+            )
         data = atu_tune_request(self._radio.radio_address, self._radio.controller_address)
         try:
             port.write(data)
@@ -1116,9 +1136,10 @@ class GuardCore:
             )
         return None
 
-    def _block_duty(self, now: float, reason: str) -> None:
-        """Treat the window as full from ``now`` on: no transmission for one window."""
-        until = now + self._safety.duty_window_s
+    def _block_duty(self, now: float, reason: str, *, until: float | None = None) -> None:
+        """No transmission until ``until``; by default one window from ``now`` (window full)."""
+        if until is None:
+            until = now + self._safety.duty_window_s
         if self._duty_blocked_until is None or until > self._duty_blocked_until:
             self._duty_blocked_until = until
             self._duty_block_reason = reason
@@ -1134,8 +1155,27 @@ class GuardCore:
         except HistoryUnreadableError as exc:
             self._block_duty(now, f"transmission history unreadable ({exc})")
             stored = []
-        if any(end > wall + _CLOCK_TOLERANCE_S for _, end in stored):
+        # A tuning is held in the history for its longest possible end until its
+        # real end is seen; a restart meanwhile leaves it ending in the future.
+        # The radio may still be tuning: nothing transmits until that end, and the
+        # whole of it counts.
+        tunings = [
+            (start, end)
+            for start, end in stored
+            if end > wall + _CLOCK_TOLERANCE_S
+            and start <= wall + _CLOCK_TOLERANCE_S
+            and abs(end - start - ATU_TUNE_MAX_S) < _TUNING_MATCH_S
+        ]
+        if any(
+            end > wall + _CLOCK_TOLERANCE_S for start, end in stored if (start, end) not in tunings
+        ):
             self._block_duty(now, "transmission history lies in the future (clock went back?)")
+        for _, end in tunings:
+            self._block_duty(
+                now,
+                "an antenna tuning was under way at the restart",
+                until=now + (end - wall),
+            )
         if unfinished is not None:
             started = _parse_timestamp(unfinished.get("started"))
             if started is None or started > wall:
