@@ -54,6 +54,14 @@ section 11:
   than every 30 s. When the guard has released PTT, what the card still
   buffers is dropped. A grant from the guard without its limits is given
   back at once.
+- **PipeWire leaves the DE-19's sound card alone** (AGENTS.md section 3, from
+  a review of the server): on a computer with a desktop, `remoteg90ctl setup`
+  now writes a WirePlumber rule for the DE-19's card too, not only for the
+  I/Q card, so no sound of the system or of another program reaches the
+  radio's audio input, and PipeWire cannot hold the card the server opens.
+  Run `remoteg90ctl setup` again, or copy
+  `deploy/wireplumber/51-remoteg90ctl-radio.*` (docs/install.md). Not needed
+  on DietPi without a desktop.
 - **The duty history survives a step of the wall clock** (decisions.md D31):
   `tx_history.json` (format version 2) also keeps the time in the monotonic
   clock of the boot that wrote it, and a restart in the same boot uses that.

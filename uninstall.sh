@@ -98,9 +98,9 @@ rm -f /etc/udev/rules.d/9[0-2]-remoteg90ctl-*.rules
 udevadm control --reload 2>/dev/null || true
 echo "udev rules removed"
 if [[ -n $OWNER_HOME ]]; then
-    rm -f "$OWNER_HOME/.config/wireplumber/main.lua.d/51-remoteg90ctl-iq.lua" \
-        "$OWNER_HOME/.config/wireplumber/wireplumber.conf.d/51-remoteg90ctl-iq.conf"
-    echo "WirePlumber's I/Q rule removed (in effect after the next login)"
+    rm -f "$OWNER_HOME"/.config/wireplumber/main.lua.d/51-remoteg90ctl-{iq,radio}.lua \
+        "$OWNER_HOME"/.config/wireplumber/wireplumber.conf.d/51-remoteg90ctl-{iq,radio}.conf
+    echo "WirePlumber's rules for the cards removed (in effect after the next login)"
 fi
 if command -v tailscale >/dev/null && tailscale serve status 2>/dev/null | grep -q ":$PORT\b"; then
     tailscale serve reset && echo "tailscale serve switched off (it served port $PORT)"

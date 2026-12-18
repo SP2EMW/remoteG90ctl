@@ -43,7 +43,7 @@ class System:
     dev: Path = Path("/dev")
     etc: Path = Path("/etc")
     example: Path = Path("/opt/remoteg90ctl/config/example.toml")
-    owner: str = ""  # the desktop user whose PipeWire gets the I/Q rule
+    owner: str = ""  # the desktop user whose PipeWire gets the rules for the cards
     run: Callable[[list[str]], int] = field(
         default=lambda argv: subprocess.run(argv, check=False).returncode  # noqa: S603
     )
@@ -209,8 +209,7 @@ def _save(  # noqa: PLR0913, PLR0917  (the answers of steps 1 and 2)
     """
     step(say, 3, t("Saving the settings"))
     _name_cards(say, system, radio_card, iq_card)
-    if iq_card is not None and iq_card.usb is not None:
-        _pipewire(say, system, iq_card)
+    _pipewire(say, system, radio_card, iq_card)
     transmitting = _configure(say, system, port, radio_card, iq_card)
     _move_tx_log(ask, say, system)
     return transmitting
@@ -261,10 +260,13 @@ def _name_cards(
             )
 
 
-def _pipewire(say: Say, system: System, iq_card: SoundCard) -> None:
-    """On a desktop, PipeWire would take the I/Q card the server opens directly."""
-    usb = iq_card.usb
-    if usb is None or not system.owner:
+def _pipewire(
+    say: Say, system: System, radio_card: SoundCard | None, iq_card: SoundCard | None
+) -> None:
+    """On a desktop, PipeWire would take the cards the server opens directly: the
+    I/Q card (D35) and the DE-19's card, whose input is the radio's (no sound of
+    the system may reach it; server review 2026-12-18, S5)."""
+    if not system.owner:
         return
     home = Path(os.path.expanduser(f"~{system.owner}"))
     wireplumber = shutil.which("wireplumber")
@@ -273,16 +275,32 @@ def _pipewire(say: Say, system: System, iq_card: SoundCard) -> None:
     version = subprocess.run(  # noqa: S603  (the found wireplumber, fixed arguments)
         [wireplumber, "--version"], capture_output=True, text=True, check=False
     ).stdout
-    if "0.4." in version:
-        target = home / ".config/wireplumber/main.lua.d/51-remoteg90ctl-iq.lua"
-        text = files.wireplumber_lua(usb.vendor, usb.product)
-    else:
-        target = home / ".config/wireplumber/wireplumber.conf.d/51-remoteg90ctl-iq.conf"
-        text = files.wireplumber_conf(usb.vendor, usb.product)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text)
-    shutil.chown(target, system.owner, system.owner)
-    ok(say, t("The computer's own sound leaves the waterfall card alone"))
+    written = False
+    for stem, card, what, done in (
+        ("iq", iq_card, "The I/Q card", "The computer's own sound leaves the waterfall card alone"),
+        (
+            "radio",
+            radio_card,
+            "The DE-19's sound card",
+            "The computer's own sound leaves the radio's card alone",
+        ),
+    ):
+        usb = card.usb if card is not None else None
+        if usb is None:
+            continue
+        if "0.4." in version:
+            target = home / f".config/wireplumber/main.lua.d/51-remoteg90ctl-{stem}.lua"
+            text = files.wireplumber_lua(usb.vendor, usb.product, what)
+        else:
+            target = home / f".config/wireplumber/wireplumber.conf.d/51-remoteg90ctl-{stem}.conf"
+            text = files.wireplumber_conf(usb.vendor, usb.product, what)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+        shutil.chown(target, system.owner, system.owner)
+        ok(say, t(done))
+        written = True
+    if not written:
+        return
     # In the desktop user's session; nothing happens when nobody is logged in.
     system.run(
         [

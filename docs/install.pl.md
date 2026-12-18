@@ -436,15 +436,21 @@ sudo apt install libportaudio2
    ```
    Wypnij i wepnij kartę I/Q, potem sprawdź: `cat /proc/asound/cards` — przy
    karcie ma być `[G90IQ ]`.
-2. **PipeWire bez tej karty.** Na komputerze z pulpitem PipeWire zajmuje
-   każdą kartę. Wyłącz w nim kartę I/Q (WirePlumber 0.4 — plik `.lua`,
-   0.5 — plik `.conf`; wersję pokaże `wireplumber --version`):
+2. **PipeWire bez karty I/Q i karty DE-19.** Na komputerze z pulpitem
+   PipeWire zajmuje każdą kartę. Wyłącz w nim obie: serwer otwiera je sam, a
+   wyjście DE-19 to wejście audio radia, więc żaden dźwięk systemu ani innego
+   programu nie może tam trafić (AGENTS.md sekcja 3). `remoteg90ctl setup`
+   zapisuje obie reguły; ręcznie (WirePlumber 0.4 — pliki `.lua`, 0.5 — pliki
+   `.conf` w `~/.config/wireplumber/wireplumber.conf.d/`; wersję pokaże
+   `wireplumber --version`):
    ```sh
    mkdir -p ~/.config/wireplumber/main.lua.d
-   cp deploy/wireplumber/51-remoteg90ctl-iq.lua ~/.config/wireplumber/main.lua.d/
+   cp deploy/wireplumber/51-remoteg90ctl-iq.lua deploy/wireplumber/51-remoteg90ctl-radio.lua \
+      ~/.config/wireplumber/main.lua.d/
    systemctl --user restart wireplumber
    ```
-   Sprawdź: `pactl list cards short` nie pokazuje już karty Speed Dragon.
+   Sprawdź: `pactl list cards short` nie pokazuje już ani karty Speed Dragon,
+   ani karty DE-19 (C-Media).
 3. **Konfiguracja** (`[iq]`, opis w `config/example.toml`):
    ```toml
    [iq]

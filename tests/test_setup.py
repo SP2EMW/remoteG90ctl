@@ -340,3 +340,45 @@ def test_the_wizard_speaks_polish(thinkpad: Path) -> None:
     assert any(q.endswith("[T/n] ") and "wyjścia I/Q" in q for q in asked)
     assert any("Krok 1 z 6" in line for line in out)
     assert any("Nadawanie jest na razie wyłączone" in line for line in out)
+
+
+def test_wireplumber_rules_name_the_card_they_keep_from_pipewire() -> None:
+    """The DE-19's card too, not only the I/Q card (server review 2026-12-18, S5)."""
+    for rule in (files.wireplumber_lua, files.wireplumber_conf):
+        text = rule("0d8c", "0012", "The DE-19's sound card")
+        assert "The DE-19's sound card is for remoteg90ctl only" in text
+        assert "0x0d8c" in text
+        assert "0x0012" in text
+        assert "device.disabled" in text
+        assert "The I/Q card is for remoteg90ctl only" in rule("0d8c", "8810")
+
+
+@pytest.mark.parametrize(
+    ("version", "folder", "suffix"),
+    [
+        ("wireplumber 0.4.17", "main.lua.d", "lua"),
+        ("wireplumber 0.5.6", "wireplumber.conf.d", "conf"),
+    ],
+)
+def test_the_setup_keeps_pipewire_off_both_cards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str, folder: str, suffix: str
+) -> None:
+    from remoteg90ctl.setup import wizard  # noqa: PLC0415
+    from remoteg90ctl.setup.detect import SoundCard, UsbDevice  # noqa: PLC0415
+
+    monkeypatch.setattr(wizard.os.path, "expanduser", lambda _p: str(tmp_path))
+    monkeypatch.setattr(wizard.shutil, "which", lambda _n: "/usr/bin/wireplumber")
+    monkeypatch.setattr(wizard.shutil, "chown", lambda *_a: None)
+    monkeypatch.setattr(
+        wizard.subprocess,
+        "run",
+        lambda *_a, **_k: wizard.subprocess.CompletedProcess([], 0, stdout=version),
+    )
+    radio = SoundCard(1, "G90AUDIO", UsbDevice(tmp_path, "0d8c", "0012", "C-Media"), 1)
+    iq = SoundCard(2, "G90IQ", UsbDevice(tmp_path, "0d8c", "8810", "Speed Dragon"), 2)
+    said: list[str] = []
+    system = wizard.System(owner="operator", run=lambda _argv: 0)
+    wizard._pipewire(said.append, system, radio, iq)
+    rules = tmp_path / ".config/wireplumber" / folder
+    assert "0x0012" in (rules / f"51-remoteg90ctl-radio.{suffix}").read_text()
+    assert "0x8810" in (rules / f"51-remoteg90ctl-iq.{suffix}").read_text()
