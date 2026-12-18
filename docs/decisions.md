@@ -337,7 +337,12 @@ starts and nothing changes the radio. A tuning still going after 30 s (the
 radio still emitting, or nobody asking for the meter) is a fault: transmit is
 locked until `tx_unlock`, durably. 30 s must fit into the duty cycle before a
 tuning starts; the history holds 30 s until the end is seen, then the real
-duration (at least 3 s). The next tuning is allowed 10 s after the end of the
+duration (at least 3 s). The 30 s are saved before the frame goes to the radio:
+if that save fails, the tuning is refused (rule 4). A guard restart during a
+tuning finds those 30 s ending in the future: it counts them in full and blocks
+every transmission until their end (the radio may still be tuning), not for a
+whole window as for a clock that went back (17 December 2026; found by
+ALIGN-Tony in a fork, fixed in our own code). The next tuning is allowed 10 s after the end of the
 previous one. The server's readings can only shorten the hold, never fake its
 end: only frames from the radio count.
 

@@ -15,6 +15,18 @@ section 11:
 
 ## [Unreleased]
 
+### Safety
+
+- **Antenna tuning without a saved duty history is refused** (rule 4,
+  decisions.md D43): the guard saves the longest tuning (30 s) before asking
+  the radio to tune; when that save failed, the tuning still went out. Now
+  nothing goes to the radio and the TX log gets `atu_tune_end` with `reason`
+  `history_not_saved`.
+- A guard restart during a tuning now blocks transmitting until the end of
+  that tuning's 30 s, which still count in full, instead of for the whole
+  600 s window as if the clock had gone back.
+- Both found by ALIGN-Tony in a fork; fixed here with our own code.
+
 ## [0.13.0rc4] — 2026-12-17
 
 A release candidate after 0.13.0rc3: the administrator can download and upload

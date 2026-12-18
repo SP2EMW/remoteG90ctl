@@ -30,6 +30,7 @@ from remoteg90ctl.guard.core import (
     ATU_TUNE_MAX_S,
     ATU_TUNE_MIN_S,
 )
+from remoteg90ctl.guard.state import TxHistory
 
 TUNE = atu_tune_request(RADIO, CTRL)
 
@@ -166,16 +167,55 @@ def test_the_real_duration_counts_towards_the_duty_cycle(tmp_path: Path) -> None
     assert tune(harness)["ok"]
 
 
+def _restart_during_tuning(harness: Harness) -> None:
+    """The guard dies while the radio tunes: the end of this tuning is never seen."""
+    harness.port.close()  # as after SIGKILL: the kernel drops the lines (HUPCL)
+    harness.core = harness.new_core()
+    harness.core.start()
+
+
 def test_a_restart_during_a_tuning_keeps_the_longest_one_counted(tmp_path: Path) -> None:
     harness = Harness(make_config(tmp_path, duty_window_s=600.0, duty_max_tx_s=50.0))
     harness.core.start()
     assert tune(harness)["ok"]
-    harness.core = harness.new_core()  # the end of this tuning is never seen
-    harness.core.start()
+    _restart_during_tuning(harness)
+    assert harness.core.status()["port"] == "open"  # a real restart, port reopened
     harness.clock.advance(ATU_TUNE_MAX_S + ATU_TUNE_INTERVAL_S)
     refused = tune(harness)  # 30 s counted, 30 more would exceed 50 s
     assert refused["error"] == "tx_blocked"
-    assert "duty" in str(refused["message"])
+    assert "no room for a tuning" in str(refused["message"])
+
+
+def test_a_restart_during_a_tuning_blocks_until_its_longest_end_only(tmp_path: Path) -> None:
+    """Not a whole window, as for a clock that went back: the radio may still tune."""
+    harness = Harness(make_config(tmp_path, duty_window_s=600.0, duty_max_tx_s=100.0))
+    harness.core.start()
+    assert tune(harness)["ok"]
+    harness.clock.advance(5)
+    _restart_during_tuning(harness)
+    refused = harness.tx_request()
+    assert refused["error"] == "tx_blocked"
+    assert "tuning was under way" in str(refused["message"])
+    harness.clock.advance(ATU_TUNE_MAX_S - 5 + 1)
+    response = harness.tx_request()  # 30 s used of 100: allowed
+    assert response["ok"], response
+
+
+def test_no_tuning_without_a_saved_history(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rule 4: the longest tuning is saved before the radio is asked to tune."""
+
+    def fail(self: TxHistory, intervals: list[tuple[float, float]]) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(TxHistory, "save", fail)
+    refused = tune(h)
+    assert refused["error"] == "tx_blocked"
+    assert "history not saved" in str(refused["message"])
+    assert TUNE not in h.port.radio.received
+    (end,) = h.tx_events("atu_tune_end")
+    assert end["reason"] == "history_not_saved"
+    assert end["emitted"] is False
+    assert not h.core.status()["tuning"]
 
 
 def test_no_tuning_during_a_transmission(h: Harness) -> None:
