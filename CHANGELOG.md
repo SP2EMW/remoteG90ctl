@@ -17,6 +17,12 @@ section 11:
 
 ### Safety
 
+- **Security headers on every answer** (decisions.md D34, from a review of
+  the page): a Content Security Policy (only the server's own scripts,
+  styles and connections, plus PSK Reporter's feed for "Heard by"; no
+  frames), `X-Content-Type-Options: nosniff` and `Referrer-Policy:
+  no-referrer`. A future mistake that put received text into the page as HTML
+  could not run a script, and no other site can show the page in a frame.
 - **PTT from the keyboard only outside text fields** (from a review of the
   page): left Ctrl + left Alt no longer transmits while you type in a field
   or an open dialog (on Windows that pair is AltGr for Polish letters), and
