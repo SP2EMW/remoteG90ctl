@@ -194,6 +194,12 @@ transmitting.
 The part about a separate upload service is replaced by D59: TQSL runs on the
 operator's computer, not on the server.
 
+**Characters in ADIF** (owner's decision 2026-12-18, data review Z8, Z9): an
+`.adi` String holds ASCII 32–126 only, so the export writes letters without
+their marks ("Łódź" → "Lodz") and other characters as "?". An import reads
+each field as UTF-8, and as CP1250 (which Polish programs wrote) when it is
+not UTF-8; field lengths count the file's bytes.
+
 ## D31. Duty cycle in the guard
 
 At most **300 s of transmission in any sliding 600 s window** (raised to

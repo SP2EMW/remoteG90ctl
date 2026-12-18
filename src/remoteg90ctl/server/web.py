@@ -855,11 +855,11 @@ class WebTransport:
                 return self._api_error("invalid_value", "ADIF file larger than 5 MB")
             chunks.append(chunk)
         try:
-            text = b"".join(chunks).decode(errors="replace")
+            data = b"".join(chunks)  # decoded field by field (UTF-8, else CP1250; Z9)
             # In a thread with its own connection: 20 000 records took seconds,
             # and the event loop forwards the lease renewals (data review
             # 2026-12-18, Z4).
-            result = await asyncio.to_thread(logbook.import_adif_apart, account.callsign, text)
+            result = await asyncio.to_thread(logbook.import_adif_apart, account.callsign, data)
         except LogbookError as exc:
             return self._api_error(exc.code, exc.message)
         logger.info("log_imported", extra=kv(account=account.callsign, **result))
