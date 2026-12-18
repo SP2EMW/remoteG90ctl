@@ -165,6 +165,10 @@ SPEAKER_CHECK_S = 30.0
 # carrier cannot be stopped, D43); the speaker check keeps away a little longer.
 TUNING_HOLD_S = 4.0
 # Requests that retune the radio; held while a transmission or a tuning starts.
+# What a browser's lease is for (tx_request "purpose", S9).
+VOICE = "voice"
+DIGITAL = "digital"
+NOT_DIGITAL = "this lease is for voice; ask for one with purpose 'digital'"
 RADIO_TARGET_CHANGES = frozenset({"set_frequency", "set_mode", "set_vfo", "set_split"})
 # How long a transmission or tuning waits for retunes already under way.
 RETUNE_WAIT_S = 5.0
@@ -258,6 +262,10 @@ class _Transmission:
     session: Session
     last_client_renew: float
     limits: dict[str, Any] = field(default_factory=dict)
+    # What a browser's lease is for (server review 2026-12-18, S9; owner's
+    # decision): VOICE takes the page's audio, DIGITAL only the signals the
+    # server makes (FT8/FT4, JS8, RTTY, SSTV); "" for the CLI (no audio).
+    purpose: str = ""
     # Diagnostics only: renewals from the client, the longest pause between
     # them and the slowest forwarding to the guard (logged at the end).
     renewals: int = 0
@@ -492,6 +500,10 @@ class ServerCore:
             return False
         kind, codec, _samples, _seq = TX_HEADER.unpack_from(frame)
         if kind != FRAME_TX_AUDIO:
+            return False
+        tx = self._tx
+        if tx is None or tx.session is not session or tx.purpose != VOICE:
+            # Only a voice lease takes the page's audio (S9).
             return False
         return self.tx_audio.feed(session, codec, frame[TX_HEADER.size :])
 
@@ -1038,6 +1050,28 @@ class ServerCore:
             return error(request.id, TX_BUSY, "the radio is being retuned; try again")
         return None
 
+    def _purpose(self, request: Request, *, web: bool) -> tuple[str, Message | None]:
+        """What a browser's lease is for ("" for the CLI, S9), or why the
+        request is refused before anything else is looked at."""
+        confirmed = request.fields.get("dummy_load_confirmed", False)
+        on_antenna = request.fields.get("antenna_confirmed", False)
+        if not isinstance(confirmed, bool) or not isinstance(on_antenna, bool):
+            return "", error(request.id, INVALID_VALUE, "confirmations must be booleans")
+        if self._config.radio.backend is Backend.HARDWARE and not (confirmed or on_antenna):
+            return "", error(
+                request.id,
+                DUMMY_LOAD_REQUIRED,
+                "transmitting on hardware requires confirming a dummy load is connected",
+            )
+        purpose = request.fields.get("purpose", "")
+        if not web:
+            return "", None
+        if purpose not in (VOICE, DIGITAL):
+            # The voice path would otherwise carry a ready-made FT8 signal past
+            # the clock and tone checks of D53 (server review S9).
+            return "", error(request.id, INVALID_VALUE, "'purpose' must be 'voice' or 'digital'")
+        return str(purpose), None
+
     def _start_refusal(self, session: Session, request: Request) -> Message | None:
         """Why a transmission or tuning may not start now, or None."""
         if session.closed:
@@ -1310,22 +1344,17 @@ class ServerCore:
     # Transmit lease relay
 
     async def _tx_request(self, session: Session, request: Request) -> Message:
-        confirmed = request.fields.get("dummy_load_confirmed", False)
-        on_antenna = request.fields.get("antenna_confirmed", False)
-        if not isinstance(confirmed, bool) or not isinstance(on_antenna, bool):
-            return error(request.id, INVALID_VALUE, "confirmations must be booleans")
         web = session.context.kind == "web"
+        purpose, wrong = self._purpose(request, web=web)
+        if wrong is not None:
+            return wrong
+        confirmed = request.fields.get("dummy_load_confirmed", False) is True
+        on_antenna = request.fields.get("antenna_confirmed", False) is True
         # The CLI test confirms a dummy load (D15), or the antenna at low power
         # (owner's decision 2026-11-11, D56: SSB, bands common to every ITU
         # region, at most ANTENNA_TEST_MAX_W set); a browser confirms
         # transmitting on the antenna in a dialog instead (stage 4, D46).
         antenna_test = not web and on_antenna and not confirmed
-        if self._config.radio.backend is Backend.HARDWARE and not (confirmed or on_antenna):
-            return error(
-                request.id,
-                DUMMY_LOAD_REQUIRED,
-                "transmitting on hardware requires confirming a dummy load is connected",
-            )
         refusal = self._start_refusal(session, request)
         if refusal is not None:
             return refusal
@@ -1362,7 +1391,14 @@ class ServerCore:
                 await self.guard.request("tx_release", lease=guard_lease)
                 return error(request.id, GUARD_UNAVAILABLE, "the guard's answer lacks its limits")
             limits = {key: response[key] for key in keys}
-            tx = _Transmission(secrets.token_hex(8), guard_lease, session, self._clock(), limits)
+            tx = _Transmission(
+                secrets.token_hex(8),
+                guard_lease,
+                session,
+                self._clock(),
+                limits,
+                purpose=purpose,
+            )
             self._tx = tx
             refusal = await self._confirm_grant(
                 session, request, tx, web=web, antenna_test=antenna_test
@@ -1538,6 +1574,8 @@ class ServerCore:
         tx = self._owned(session, request)
         if tx is None:
             return None, error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
+        if tx.purpose != DIGITAL:
+            return None, error(request.id, INVALID_VALUE, NOT_DIGITAL)
         if self.tx_audio is None or self.audio is None:
             return None, error(
                 request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration"
@@ -1825,6 +1863,8 @@ class ServerCore:
         tx = self._owned(session, request)
         if tx is None:
             return error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
+        if tx.purpose != DIGITAL:
+            return error(request.id, INVALID_VALUE, NOT_DIGITAL)
         if self.tx_audio is None:
             return error(request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration")
         if (
@@ -1935,6 +1975,8 @@ class ServerCore:
         tx = self._owned(session, request)
         if tx is None:
             return error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
+        if tx.purpose != DIGITAL:
+            return error(request.id, INVALID_VALUE, NOT_DIGITAL)
         if self.tx_audio is None:
             return error(request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration")
         if (

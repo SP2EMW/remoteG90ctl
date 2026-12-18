@@ -68,6 +68,13 @@ section 11:
   "de <callsign>". The page draws the same stamp in its preview, so the
   preview is still what goes out. The operator watchdog and the JS8 HB and
   AUTO checkboxes are kept by the page, and decisions D53 and D68 now say so.
+- **A browser's lease says what it is for** (decisions.md D53, owner's
+  decision after a review of the server): `tx_request` from a page names its
+  `purpose`, `voice` or `digital`. A voice lease plays the page's audio and
+  none of the server's signals; a digital lease plays only the FT8/FT4, JS8,
+  RTTY and SSTV signals the server makes. The page's audio can no longer
+  carry a ready-made digital signal past the server's clock and tone checks.
+  Reload open pages after the update: an older page's request is refused.
 - **The duty history survives a step of the wall clock** (decisions.md D31):
   `tx_history.json` (format version 2) also keeps the time in the monotonic
   clock of the boot that wrote it, and a restart in the same boot uses that.

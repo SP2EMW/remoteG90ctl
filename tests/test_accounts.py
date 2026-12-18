@@ -268,7 +268,7 @@ async def test_logout_ends_the_transmission(site: tuple[System, TestClient[Any, 
     _, _, token = await post(client, "/api/first-account", FIRST)
     ws = await page(client, token)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    assert (await ask(ws, "tx_request", antenna_confirmed=True))["ok"]
+    assert (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))["ok"]
     assert system.ptt_active
     await post(client, "/api/logout", {}, token)
     await async_wait_for(lambda: not system.ptt_active)
@@ -342,7 +342,7 @@ async def test_locator_change_is_checked_and_not_while_transmitting(
     assert (status, body["error"]) == (400, "invalid_value")
     ws = await page(client, token)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    assert (await ask(ws, "tx_request", antenna_confirmed=True))["ok"]
+    assert (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))["ok"]
     status, body = await put("JO82")
     assert (status, body["error"]) == (409, "account_busy")
     assert system.ptt_active
@@ -489,7 +489,7 @@ async def test_a_full_disk_does_not_keep_the_lease_or_the_account(
     ws = await page(client, admin)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
     assert (await ask(ws, "set_agc", agc="fast"))["ok"]  # a setting still to be saved
-    assert (await ask(ws, "tx_request", antenna_confirmed=True))["ok"]
+    assert (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))["ok"]
     monkeypatch.setattr(accounts_module, "_write_json", _disk_full)
     await ws.close()
     # The lease ends at once, not after the guard's 2 s of silence ...
@@ -575,7 +575,7 @@ async def test_the_administrator_sees_who_works_and_may_take_over(
     _, _, other = await post(client, "/api/login", SECOND)
     ws = await page(client, other)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    assert (await ask(ws, "tx_request", antenna_confirmed=True))["ok"]
+    assert (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))["ok"]
     assert system.ptt_active
     status, _, again = await post(client, "/api/login", FIRST)
     assert status == 200  # the administrator may log in, but takes nothing yet
@@ -668,7 +668,7 @@ async def test_only_the_administrator_may_restart_the_server(
     await asyncio.sleep(0.05)
     mine = await page(client, admin)
     assert (await ask(mine, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(mine, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(mine, "tx_request", antenna_confirmed=True, purpose="voice"))["lease"]
     # Allowed for the administrator, refused only because of the transmission.
     assert (await ask(mine, "server_restart"))["error"] == "tx_busy"
     assert not system.core.restart_requested.is_set()
@@ -887,7 +887,7 @@ async def test_config_upload_is_checked_staged_and_holds_transmissions(
     # Refused during a transmission.
     ws = await page(client, admin)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))["lease"]
     status, body, _ = await post(client, "/api/config", {"text": changed}, admin)
     assert (status, body["error"]) == (409, "tx_busy")
     assert not files.staged.exists()
@@ -899,7 +899,7 @@ async def test_config_upload_is_checked_staged_and_holds_transmissions(
     assert status == 200
     assert files.staged.read_text() == changed
     assert body["sha256"] == config_apply.digest(changed.encode())
-    refused = await ask(ws, "tx_request", antenna_confirmed=True)
+    refused = await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice")
     assert refused["error"] == "config_changing"
     assert not system.ptt_active
     answer = await (await client.get("/api/config/result", headers=as_admin)).json()
@@ -909,7 +909,7 @@ async def test_config_upload_is_checked_staged_and_holds_transmissions(
     answer = await (await client.get("/api/config/result", headers=as_admin)).json()
     assert answer["result"]["status"] == "refused"
     assert answer["changing"] is False
-    assert (await ask(ws, "tx_request", antenna_confirmed=True))["ok"]
+    assert (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))["ok"]
     await ws.close()
 
 

@@ -262,7 +262,7 @@ async def test_the_page_sends_ft4_within_its_lease(web: Any) -> None:
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
     assert (await ask(ws, "ft8_transmit", lease="nope", **FT4))["error"] == "unknown_lease"
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     answer = await ask(ws, "ft8_transmit", lease=lease, **FT4)
     assert answer["ok"], answer
     assert answer["duration_s"] == pytest.approx(5.04)
@@ -285,7 +285,7 @@ async def test_releasing_the_lease_stops_the_signal(web: Any) -> None:
     system.core.ft8_sleep = lambda s: asyncio.sleep(0.05)  # the card's real pace
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     assert (await ask(ws, "ft8_transmit", lease=lease, **FT4))["ok"]
     await async_wait_for(lambda: len(sink.frames) > 0)
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
@@ -300,7 +300,7 @@ async def test_no_ft8_without_a_synchronised_clock(web: Any) -> None:
     _, client, sink, set_clock = web
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     for value in (False, None):
         set_clock(value)
         refused = await ask(ws, "ft8_transmit", lease=lease, **FT4)
@@ -392,7 +392,7 @@ async def test_a_stuck_card_ends_the_lease_and_tells_the_page(web: Any) -> None:
     sink.write = slow_write  # type: ignore[method-assign]
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     assert (await ask(ws, "ft8_transmit", lease=lease, **FT4))["ok"]
     while True:
         message = await ws.receive_json(timeout=10)
@@ -414,7 +414,7 @@ async def test_a_card_that_does_not_open_refuses_the_voice_lease(web: Any) -> No
     system.core.tx_audio._sink_factory = broken
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    refused = await ask(ws, "tx_request", antenna_confirmed=True)
+    refused = await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital")
     assert refused["error"] == "audio_unavailable"
     await async_wait_for(lambda: not system.ptt_active)
     assert system.core._tx is None

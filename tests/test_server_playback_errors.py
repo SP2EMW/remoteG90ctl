@@ -51,7 +51,7 @@ async def test_an_rtty_generator_error_ends_the_lease(
     monkeypatch.setattr(rtty_tx.RttyTransmitter, "frame", broken)
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="L-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     assert (await ask(ws, "rtty_start", lease=lease, mark_hz=2125, text="CQ CQ"))["ok"]
     ended = await _next_event(ws, "tx_ended")
     assert ended["reason"] == "rtty_playback_failed"
@@ -75,7 +75,7 @@ async def test_an_sstv_generator_error_ends_the_lease(
     picture = await upload(client, ROBOT36)
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    lease = (await ask(ws, "tx_request", antenna_confirmed=True))["lease"]
+    lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     assert (await ask(ws, "sstv_start", lease=lease, picture=picture["picture"]))["ok"]
     ended = await _next_event(ws, "tx_ended")
     assert ended["reason"] == "sstv_playback_failed"
@@ -101,7 +101,7 @@ async def test_a_card_that_fails_with_any_error_refuses_the_lease(web: Web) -> N
     system.core.tx_audio._sink_factory = lambda _c: BadSink()
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
-    answer = await ask(ws, "tx_request", antenna_confirmed=True)
+    answer = await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital")
     assert answer["error"] == "audio_unavailable", answer
     await async_wait_for(lambda: not system.ptt_active)
     assert (await ask(ws, "get_frequency"))["ok"]  # the page still gets answers
