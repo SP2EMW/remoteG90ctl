@@ -823,3 +823,29 @@ async def test_a_request_that_fails_does_not_stop_the_page(
     monkeypatch.undo()
     assert (await ask(ws, "get_mode"))["ok"]
     await ws.close()
+
+
+async def test_every_answer_carries_the_security_headers(
+    web: tuple[System, TestClient[Any, Any]],
+) -> None:
+    """A second line of defence for a page that may transmit (front-end review
+    2026-12-18, D1): own scripts and connections only, no frames, no sniffing."""
+    _system, client = web
+    for path in ("/", "/static/app.js", "/api/session"):
+        response = await client.get(path, headers=OURS)
+        policy = response.headers["Content-Security-Policy"]
+        assert "script-src 'self'" in policy, path
+        assert "frame-ancestors 'none'" in policy, path
+        assert "connect-src 'self' wss://mqtt.pskreporter.info:1886" in policy, path
+        assert "unsafe-inline" not in policy, path
+        assert response.headers["X-Content-Type-Options"] == "nosniff", path
+        assert response.headers["Referrer-Policy"] == "no-referrer", path
+
+
+def test_the_page_has_nothing_inline_the_policy_would_block() -> None:
+    """No <style> block, style attribute, inline script or handler in index.html."""
+    page = (STATIC_DIR / "index.html").read_text()
+    assert "<style" not in page
+    assert ' style="' not in page
+    assert re.search(r"<script(?![^>]*\bsrc=)", page) is None
+    assert re.search(r"\son[a-z]+=", page) is None

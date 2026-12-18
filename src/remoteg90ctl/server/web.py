@@ -108,6 +108,31 @@ NO_IDENTITY_TEXT = (
 )
 # Requests a page sends to transmit: each checks that its login session lives.
 TRANSMIT_REQUESTS = frozenset({"tx_request", "tx_renew", "atu_tune"})
+# Content Security Policy (front-end review 2026-12-18, D1): only our own
+# scripts, workers, styles and connections; the one exception is the browser's
+# own connection to PSK Reporter's feed for "Heard by" (decisions.md D70).
+# Pictures and sounds the page makes itself come as blob: (and data:) URLs.
+# No page may put this one in a frame.
+CONTENT_SECURITY_POLICY = "; ".join(
+    (
+        "default-src 'self'",
+        "script-src 'self'",
+        "worker-src 'self'",
+        "style-src 'self'",
+        "connect-src 'self' wss://mqtt.pskreporter.info:1886",
+        "img-src 'self' blob: data:",
+        "media-src 'self' blob:",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    )
+)
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 # How often open pages are checked against their session (expired, revoked).
 SESSION_CHECK_S = 30.0
 MAX_API_BODY = 4096
@@ -327,6 +352,9 @@ class WebTransport:
             )
             raise web.HTTPForbidden(text=f"refused: {problem}\n")
         response = await handler(request)
+        # A second line of defence (front-end review 2026-12-18, D1): no script,
+        # style or frame but our own, nothing sniffed, no referrer sent out.
+        response.headers.update(SECURITY_HEADERS)
         if request.path == "/" or request.path.startswith("/static/"):
             # Ask the server every time (a cheap 304 when unchanged): without
             # it the browser kept old scripts for hours after an update, e.g.

@@ -268,6 +268,16 @@ same-origin policy; without this check a page in another tab could retune the
 radio or try to transmit. Checking `Host` also defeats DNS rebinding.
 Authentication complements this check, it does not replace it.
 
+Every answer also carries a Content Security Policy (front-end review
+2026-12-18, D1): scripts, workers, styles and connections only from the server
+itself, the one exception being the browser's connection to PSK Reporter's
+feed for "Heard by" (D70); pictures and sounds the page makes as `blob:`
+URLs; no frames (`frame-ancestors 'none'`), so another site, also another
+service on the same machine, cannot cover the page and catch clicks. With
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The page
+has nothing inline. A future mistake that inserts HTML could then still not
+run a script.
+
 ## D35. The I/Q card through ALSA, opened only by the server
 
 The server opens the I/Q sound card directly through ALSA by a stable name set
