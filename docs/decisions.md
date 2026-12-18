@@ -517,6 +517,15 @@ outside. No locator or no frequency reading means refusal.
   the new locator. The server checks it as when an account is made, refuses it
   while the account transmits (`account_busy`) and logs the change
   (`account_locator_changed`); the next `tx_request` uses the new region.
+- **The band check sees where the radio really is** (server review
+  2026-12-18, S1, S2). From the check to the guard's grant (or the start of a
+  tuning) no change of frequency, mode, VFO or split can start, and those
+  already under way (another page of the same account, the CLI, the restore
+  after login) reach the radio before it is read; at most 5 s, then the
+  request is refused. Before this, such a change could land after the check:
+  a tuning, which cannot be stopped, could go out on a frequency outside the
+  band, and a lease could key for a moment before the check after the grant
+  ended it.
 
 ## D72. config.toml from and to the page
 
