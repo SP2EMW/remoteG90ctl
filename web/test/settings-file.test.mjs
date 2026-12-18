@@ -46,3 +46,17 @@ test("a locator the server would refuse is refused before anything changes", () 
   assert.equal(parseSettingsFile(file("jo82LJ")).locator, "jo82LJ");
   assert.equal(parseSettingsFile(file("")).locator, "");
 });
+
+test("the consent to connect to PSK Reporter is neither exported nor imported (D70)", () => {
+  const page = new Map([
+    ["remoteg90ctl.heardby", "1"],
+    ["ft8.tone", "1500"],
+  ]);
+  const text = makeSettingsFile("0.13.0", "SP1ABC", "JO82lj", page, {});
+  assert.equal(JSON.parse(text).page["remoteg90ctl.heardby"], undefined);
+  const forged = JSON.parse(text);
+  forged.page["remoteg90ctl.heardby"] = "1";
+  const file = parseSettingsFile(JSON.stringify(forged));
+  assert.equal(file.page["remoteg90ctl.heardby"], undefined);
+  assert.equal(file.page["ft8.tone"], "1500");
+});

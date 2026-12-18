@@ -473,3 +473,15 @@ test("the sender's grid is read from CQs and from replies", () => {
   assert.equal(gridOf("SP2EMW EA7AAF RR73"), null); // looks like a grid, is not
   assert.equal(gridOf("SP2EMW EA7AAF 73"), null);
 });
+
+import { txLevel, txTone } from "../../src/remoteg90ctl/server/static/ft8.js";
+
+test("the TX tone and level are kept within their limits, also from a file", () => {
+  assert.equal(txTone(3000, 1500), 2716);
+  assert.equal(txTone("100", 1500), 200);
+  assert.equal(txTone("abc", 1500), 1500);
+  assert.equal(txTone(undefined, 1234), 1234);
+  assert.equal(txLevel(5, -10), 0);
+  assert.equal(txLevel(-99, -10), -40);
+  assert.equal(txLevel(null, -10), 0); // Number(null) is 0, a valid level
+});

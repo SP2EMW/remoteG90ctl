@@ -542,3 +542,19 @@ export class Sequencer {
     this.reset(); // a later QSO with the same station starts afresh
   }
 }
+
+// TX tone limits: the whole signal in 200-2800 Hz (server/ft8_tx.py; FT4 is 83 Hz wide).
+export const FT8_TONE_MIN_HZ = 200;
+export const FT8_TONE_MAX_HZ = 2716; // a cycle already this far in is not joined
+
+// The TX tone and level from a field, a stored setting or an imported file,
+// within their limits; `fallback` when not a number (front-end review D7).
+export function txTone(value: unknown, fallback: number): number {
+  const tone = Math.round(Number(value));
+  return Number.isFinite(tone) ? Math.min(FT8_TONE_MAX_HZ, Math.max(FT8_TONE_MIN_HZ, tone)) : fallback;
+}
+
+export function txLevel(value: unknown, fallback: number): number {
+  const level = Math.round(Number(value));
+  return Number.isFinite(level) ? Math.min(0, Math.max(-40, level)) : fallback;
+}

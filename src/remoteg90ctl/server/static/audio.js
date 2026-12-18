@@ -389,6 +389,9 @@ export class TxAudio {
         this.frameBytes = 0;
         // Peak level of the microphone in dBFS, for the meter.
         this.onLevel = () => { };
+        // The microphone went away (a Bluetooth headset, unplugged): everything is
+        // closed, so the next prepare() opens it again (front-end review D3).
+        this.onMicLost = () => { };
     }
     // Microphone gain set on the page (linear), at the start of the chain.
     set gain(value) {
@@ -461,6 +464,14 @@ export class TxAudio {
             if (this.sending)
                 this.sendChunk(chunk);
         };
+        for (const track of stream.getAudioTracks()) {
+            track.addEventListener("ended", () => {
+                if (this.stream !== stream)
+                    return; // closed already
+                this.close();
+                this.onMicLost();
+            });
+        }
         this.context = context;
         this.stream = stream;
         this.applyDsp();

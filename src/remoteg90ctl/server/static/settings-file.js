@@ -8,6 +8,11 @@ export const SETTINGS_VERSION = 1;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_ENTRIES = 200; // as the server keeps (MAX_SETTINGS)
 const MAX_VALUE = 8 * 1024; // as the server (MAX_SETTING_VALUE)
+// The account's consent to connect to PSK Reporter for "Heard by" (D70): given
+// by the operator in the page only, never carried in a settings file
+// (front-end review 2026-12-18, D6).
+export const HEARD_BY_CONSENT_KEY = "remoteg90ctl.heardby";
+const NOT_IN_FILES = new Set([HEARD_BY_CONSENT_KEY]);
 export function makeSettingsFile(program, callsign, locator, page, layout, now = new Date()) {
     const file = {
         format: SETTINGS_FORMAT,
@@ -16,7 +21,7 @@ export function makeSettingsFile(program, callsign, locator, page, layout, now =
         exported: now.toISOString(),
         callsign,
         locator,
-        page: Object.fromEntries([...page].sort(([a], [b]) => a.localeCompare(b))),
+        page: Object.fromEntries([...page].filter(([key]) => !NOT_IN_FILES.has(key)).sort(([a], [b]) => a.localeCompare(b))),
         layout,
     };
     return JSON.stringify(file, null, 1) + "\n";
@@ -63,7 +68,7 @@ export function parseSettingsFile(text) {
         exported: text40(data.exported),
         callsign: text40(data.callsign),
         locator,
-        page: strings(data.page, "page"),
+        page: Object.fromEntries(Object.entries(strings(data.page, "page")).filter(([key]) => !NOT_IN_FILES.has(key))),
         layout: data.layout === undefined ? {} : strings(data.layout, "layout"),
     };
 }

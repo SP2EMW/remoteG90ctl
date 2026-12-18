@@ -435,6 +435,9 @@ export class TxAudio {
   }
   // Peak level of the microphone in dBFS, for the meter.
   onLevel: (dbfs: number) => void = () => {};
+  // The microphone went away (a Bluetooth headset, unplugged): everything is
+  // closed, so the next prepare() opens it again (front-end review D3).
+  onMicLost: () => void = () => {};
 
   static supported(): boolean {
     return typeof AudioEncoder !== "undefined" && navigator.mediaDevices !== undefined;
@@ -488,6 +491,13 @@ export class TxAudio {
       this.onLevel(20 * Math.log10(Math.max(Math.min(1, peak), 1e-6)));
       if (this.sending) this.sendChunk(chunk);
     };
+    for (const track of stream.getAudioTracks()) {
+      track.addEventListener("ended", () => {
+        if (this.stream !== stream) return; // closed already
+        this.close();
+        this.onMicLost();
+      });
+    }
     this.context = context;
     this.stream = stream;
     this.applyDsp();

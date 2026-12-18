@@ -17,6 +17,12 @@ section 11:
 
 ### Safety
 
+- **The page never keeps a lease without a signal** (from a review of the
+  page): a microphone that goes away during PTT (a Bluetooth headset) ends
+  the transmission with a message, and the next PTT opens it again; before,
+  every later PTT keyed the radio without sound until the page was reloaded.
+  An unexpected error while an FT8/FT4, JS8, RTTY or SSTV transmission starts
+  now stops it and gives the lease back.
 - **Security headers on every answer** (decisions.md D34, from a review of
   the page): a Content Security Policy (only the server's own scripts,
   styles and connections, plus PSK Reporter's feed for "Heard by"; no
@@ -100,6 +106,13 @@ section 11:
 
 ### Fixed
 
+- A microphone that cannot be opened (no permission) says so, and PTT is
+  not left held.
+- Importing settings no longer carries the consent to connect to PSK
+  Reporter for "Heard by" (decisions.md D70).
+- The FT8/FT4 TX tone and level are kept within their limits also when they
+  come from stored or imported settings.
+- SSTV no longer stays "starting…" when the browser cannot draw the picture.
 - A request on which the server fails gets the error `internal_error`, and
   the page's or the CLI's later requests are still answered. FT8/FT4 and
   JS8 signals are made off the server's event loop.
