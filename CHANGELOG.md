@@ -122,6 +122,13 @@ section 11:
 
 ### Fixed
 
+- Importing a large ADIF file no longer holds the server up for seconds (it
+  runs apart): a transmission in another tab of the account went on being
+  renewed, and audio and the waterfall kept going.
+- Failed logins sent at once count as failures before the password is
+  checked, so they can no longer all slip past the growing delay together.
+- An account's page settings together stay small enough to be imported
+  again from an exported file.
 - A config.toml uploaded from the page is written whole or not at all: on a
   nearly full disk the file and its copy could be cut short before.
 - Text that is not valid Unicode in a password or an uploaded config.toml is

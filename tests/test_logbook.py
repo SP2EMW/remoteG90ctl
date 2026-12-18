@@ -251,3 +251,37 @@ def test_an_import_is_limited_by_records_and_by_the_log_size(
         log.import_adif("SP1ABC", "".join(record.format(i) for i in range(10, 12)))
     # Another account's log is its own.
     assert log.import_adif("SP2XYZ", "".join(record.format(i) for i in range(2)))["added"] == 2
+
+
+async def test_an_import_does_not_hold_the_server_up(
+    site: tuple[System, TestClient[Any, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A large file takes seconds: it runs in a thread with its own connection,
+    while the event loop answers the page (lease renewals pass through it;
+    data review 2026-12-18, Z4)."""
+    import asyncio  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    _, client = site
+    loop_thread = threading.get_ident()
+    seen: list[int] = []
+    real = Logbook.import_adif
+
+    def slow(self: Logbook, account: str, text: str) -> dict[str, int]:
+        seen.append(threading.get_ident())
+        time.sleep(1.0)
+        return real(self, account, text)
+
+    monkeypatch.setattr(Logbook, "import_adif", slow)
+    record = "<CALL:6>DL1ABC<QSO_DATE:8>20240101<TIME_ON:4>1200<BAND:3>20m<MODE:3>SSB<EOR>"
+    importing = asyncio.create_task(client.post("/api/logbook/import", data=record, headers=OURS))
+    await asyncio.sleep(0.2)
+    started = time.monotonic()
+    session = await client.get("/api/session", headers=OURS)
+    assert session.status == 200
+    assert time.monotonic() - started < 0.5  # answered while the import runs
+    imported = await importing
+    assert (await imported.json())["added"] == 1
+    assert seen
+    assert seen[0] != loop_thread

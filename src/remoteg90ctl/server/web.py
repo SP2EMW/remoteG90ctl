@@ -142,6 +142,9 @@ MAX_SETTINGS_BODY = 32 * 1024
 MAX_SSTV_PICTURE = 320 * 256 * 3
 MAX_SETTINGS = 200  # one per band for the mode and the frequency (2026-12-05)
 MAX_SETTING_VALUE = 8 * 1024
+# All the page settings of an account together, as JSON: they must fit one
+# request again when a settings file is imported (data review 2026-12-18, Z13).
+MAX_SETTINGS_TOTAL = MAX_SETTINGS_BODY - 1024
 # API error codes and their HTTP status.
 _API_STATUS = {
     "invalid_value": 400,
@@ -630,6 +633,10 @@ class WebTransport:
             merged = {**(kept if isinstance(kept, dict) else {}), **page}
             if len(merged) > MAX_SETTINGS:
                 raise AccountsError("invalid_value", f"at most {MAX_SETTINGS} settings")
+            if len(json.dumps({"page": merged})) > MAX_SETTINGS_TOTAL:
+                raise AccountsError(
+                    "invalid_value", f"the settings together: at most {MAX_SETTINGS_TOTAL} bytes"
+                )
         except AccountsError as exc:
             return self._api_error(exc.code, exc.message)
         self._accounts.save_settings(account.callsign, {**account.settings, "page": merged})
@@ -849,9 +856,10 @@ class WebTransport:
             chunks.append(chunk)
         try:
             text = b"".join(chunks).decode(errors="replace")
-            # In the event loop: SQLite connections stay in their thread; one
-            # transaction keeps even a large file short.
-            result = logbook.import_adif(account.callsign, text)
+            # In a thread with its own connection: 20 000 records took seconds,
+            # and the event loop forwards the lease renewals (data review
+            # 2026-12-18, Z4).
+            result = await asyncio.to_thread(logbook.import_adif_apart, account.callsign, text)
         except LogbookError as exc:
             return self._api_error(exc.code, exc.message)
         logger.info("log_imported", extra=kv(account=account.callsign, **result))
