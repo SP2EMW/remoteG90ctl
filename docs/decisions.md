@@ -562,6 +562,19 @@ server's `config.toml` from the Resources window and upload a new one.
   rule 4 included: a file above them is refused) and shows the problems. The
   page shows the changes against the current file and sends nothing before
   the administrator confirms.
+- **Some keys only by hand** (owner's decision 2026-12-18, data review Z1,
+  Z3): a file from the page may not change `guard.socket_path`,
+  `guard.tx_log_path`, `guard.state_dir`, `server.socket_path`,
+  `server.state_dir`, `server.require_tailnet_identity`, `radio.backend` or
+  `radio.port`, and may turn `safety.allow_transmit` and
+  `safety.allow_atu_tune` off but not on; the server and the helper both
+  compare it with the file in place. Moving the state into memory or an empty
+  directory would start the duty history, the lockout, the TX log and the
+  accounts afresh (the page would offer the first account again), and the
+  password of the page would otherwise give what root on the machine gives.
+  These keys are changed over SSH. Besides, the guard and the server refuse
+  to start with their state or the TX log in memory (tmpfs, ramfs) or in a
+  place emptied at a restart (`/tmp`, `/var/tmp`, `/run`, `/dev/shm`).
 - **No privileges in the server.** The server (no root, `ProtectSystem=strict`)
   only puts the checked file at `/run/remoteg90ctl/config-upload.toml`. A
   systemd path unit, `remoteg90ctl-config.path`, starts

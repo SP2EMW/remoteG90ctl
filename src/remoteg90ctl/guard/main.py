@@ -39,6 +39,7 @@ from remoteg90ctl.guard.protocol import (
     parse_request,
 )
 from remoteg90ctl.logging_setup import kv, setup_logging
+from remoteg90ctl.volatile import volatile
 
 logger = logging.getLogger(__name__)
 
@@ -337,6 +338,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as exc:
         sys.stderr.write(f"remoteg90ctl-guard: {exc}\n")
         return 2
+    # The lockout, the duty history and the TX log must outlive a restart
+    # (rules 4, 7, 13; data review 2026-12-18, Z1).
+    for key, path in (
+        ("guard.state_dir", config.guard.state_dir),
+        ("guard.tx_log_path", config.guard.tx_log_path.parent),
+    ):
+        why = volatile(path)
+        if why is not None:
+            sys.stderr.write(f"remoteg90ctl-guard: {key}: {path} is {why}; refusing to start\n")
+            return 2
     setup_logging(config.logging.level)
 
     core = GuardCore(config, make_port_factory(config.radio))
