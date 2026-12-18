@@ -213,6 +213,19 @@ the guard is the last line of defence (D8).
   a save succeeds, and the file is emptied — an empty file is unreadable, so a
   restart in that state also sees a full window, rather than an old file
   without the latest transmissions.
+- **The history knows its boot** (owner's decision 18 December 2026, after a
+  review of the guard). Each interval is stored in wall-clock time and in the
+  monotonic clock of the boot that wrote it (`boot_id` from the kernel), with
+  its kind: a transmission, a tuning, or a tuning held for its longest end. A
+  restart in the same boot uses the monotonic times, so a step of the wall
+  clock (chrony correcting it, a wrong clock after a boot without the
+  internet) can no longer age the history out of the window; times ahead of
+  that boot's clock mean a full window. After a reboot the wall-clock times
+  are used, as before, so a clock stepped forward across a reboot can still
+  shorten the window: the owner chose not to block transmitting until the
+  clock is synchronised, which would also block local use without the
+  internet. The file has its own format version (2); version 1 is still read,
+  and an older guard reads version 2 as unreadable (a full window once).
 
 ## D32. Radio identity check at port open
 

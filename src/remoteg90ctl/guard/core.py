@@ -26,6 +26,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
+from typing import NamedTuple
 
 from remoteg90ctl import __version__
 from remoteg90ctl.civ import (
@@ -51,11 +53,16 @@ from remoteg90ctl.guard.protocol import ErrorCode, Request, error, event, ok
 from remoteg90ctl.guard.state import (
     ATU_TUNE_OVERRUN,
     HARD_LIMIT,
+    TUNE,
+    TUNE_HOLD,
+    TX,
     UNCLEAN_SHUTDOWN_DURING_TX,
     HistoryUnreadableError,
     Lockout,
     LockoutStore,
     RunMarker,
+    StoredHistory,
+    StoredInterval,
     TxHistory,
 )
 from remoteg90ctl.guard.txlog import TxLog
@@ -97,6 +104,26 @@ ATU_TUNE_ZERO_READINGS = 2
 ATU_TUNE_INTERVAL_S = 10.0
 
 Interval = tuple[float, float]
+
+
+class Span(NamedTuple):
+    """A transmission in the duty history, in this run's clock."""
+
+    start: float
+    end: float
+    kind: str = TX  # TX, TUNE or TUNE_HOLD (guard/state.py)
+
+
+BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
+
+
+def read_boot_id() -> str | None:
+    """This boot's identifier, or ``None``: the guard's monotonic clock
+    (``time.monotonic``) counts from the boot it names."""
+    try:
+        return BOOT_ID_PATH.read_text().strip() or None
+    except OSError:
+        return None
 
 
 class PortState(StrEnum):
@@ -186,7 +213,10 @@ class GuardCore:
         self._marker = RunMarker(config.guard.state_dir)
         self._history_store = TxHistory(config.guard.state_dir)
         # Finished transmissions within the duty window, in this run's clock.
-        self._history: list[Interval] = []
+        self._history: list[Span] = []
+        # The boot ``clock`` counts from (D31, guard review Z1): within it the
+        # stored monotonic times are used, not the wall clock.
+        self._boot_id: str | None = None
         self._history_unsaved = False  # the last save failed: no transmission until one works
         self._wall_offset = 0.0  # wall-clock seconds minus self._clock(), fixed at start
         self._duty_blocked_until: float | None = None
@@ -636,7 +666,7 @@ class GuardCore:
         except OSError as exc:
             logger.error("tx_log_write_failed", extra=kv(error=exc))
             return self._refuse_tx(request, ErrorCode.TX_LOG_FAILED, f"TX log not written: {exc}")
-        self._record_transmission((now, now + ATU_TUNE_MAX_S))
+        self._record_transmission(Span(now, now + ATU_TUNE_MAX_S, TUNE_HOLD))
         if self._history_unsaved:
             # Rule 4: no transmission without a saved history. The TX log already
             # holds the start, so it gets the end too; nothing went to the radio.
@@ -716,10 +746,10 @@ class GuardCore:
         end = max(now, tune.started_at + ATU_TUNE_MIN_S)
         if reason != "overrun":
             # The duty history held the longest tuning: now the real one.
-            planned = (tune.started_at, tune.started_at + ATU_TUNE_MAX_S)
+            planned = Span(tune.started_at, tune.started_at + ATU_TUNE_MAX_S, TUNE_HOLD)
             if planned in self._history:
                 self._history.remove(planned)
-            self._record_transmission((tune.started_at, end))
+            self._record_transmission(Span(tune.started_at, end, TUNE))
         self._log_tx(
             "atu_tune_end",
             source=tune.source,
@@ -889,7 +919,7 @@ class GuardCore:
         confirmed = self._lower_lines()
         ended_at = self._clock()
         duration = ended_at - lease.started_at
-        self._record_transmission((lease.started_at, ended_at))
+        self._record_transmission(Span(lease.started_at, ended_at, TX))
         self._log_tx(
             "tx_end",
             lease=lease.id,
@@ -1128,7 +1158,7 @@ class GuardCore:
     def _duty_used(self, now: float) -> float:
         """Seconds transmitted within the window ending at ``now``."""
         since = now - self._safety.duty_window_s
-        used = sum(max(0.0, min(end, now) - max(start, since)) for start, end in self._history)
+        used = sum(max(0.0, min(end, now) - max(start, since)) for start, end, _ in self._history)
         if self._lease is not None:
             used += now - max(self._lease.started_at, since)
         return used
@@ -1143,7 +1173,7 @@ class GuardCore:
             # oldest first, one second per second.
             window = self._safety.duty_window_s
             to_shed = self._duty_used(now) - self._safety.duty_max_tx_s + 0.001
-            for begin, end in sorted(self._history):
+            for begin, end, _ in sorted(self._history):
                 if to_shed <= 0:
                     break
                 start = max(begin, now - window)
@@ -1183,55 +1213,86 @@ class GuardCore:
         now = self._clock()
         wall = self._txlog.now().timestamp()
         self._wall_offset = wall - now
+        self._boot_id = read_boot_id()
         try:
             stored = self._history_store.load()
         except HistoryUnreadableError as exc:
             self._block_duty(now, f"transmission history unreadable ({exc})")
-            stored = []
-        # A tuning is held in the history for its longest possible end until its
-        # real end is seen; a restart meanwhile leaves it ending in the future.
-        # The radio may still be tuning: until that end nothing transmits, nothing
-        # changes the radio and no other tuning starts, and the whole of it counts.
-        tunings = [
-            (start, end)
-            for start, end in stored
-            if end > wall + _CLOCK_TOLERANCE_S
-            and start <= wall + _CLOCK_TOLERANCE_S
-            and abs(end - start - ATU_TUNE_MAX_S) < _TUNING_MATCH_S
-        ]
-        if any(
-            end > wall + _CLOCK_TOLERANCE_S for start, end in stored if (start, end) not in tunings
-        ):
-            self._block_duty(now, "transmission history lies in the future (clock went back?)")
-        for start, end in tunings:
-            hold = now + (end - wall)
-            if self._tune_hold_until is None or hold > self._tune_hold_until:
-                self._tune_hold_until = hold
-            # The next tuning is spaced from this end, the latest it can be.
-            self._last_tune_end = hold
-            logger.warning("atu_tune_held_after_restart", extra=kv(hold_s=round(end - wall, 1)))
-            if unclean:
-                # A clean stop wrote its end; after a crash the record stays open.
-                self._log_tx(
-                    "atu_tune_end",
-                    started=datetime.fromtimestamp(start, UTC).isoformat(timespec="milliseconds"),
-                    duration_s=None,
-                    reason=UNCLEAN_SHUTDOWN,
-                    emitted=None,
-                    detail="guard ended during a tuning; held until its longest end",
-                )
+            stored = StoredHistory(None, [])
+        # The same boot: the monotonic times, which a step of the wall clock does
+        # not move, so a step forward cannot age the history out of the window
+        # (guard review 2026-12-18, Z1). Another boot: the wall clock, as before.
+        same_boot = self._boot_id is not None and stored.boot_id == self._boot_id
+        history: list[Span] = []
+        future = False
+        for item in stored.intervals:
+            if same_boot and item.mono_start is not None and item.mono_end is not None:
+                span = Span(item.mono_start, item.mono_end, item.kind)
+            else:
+                span = Span(item.start - self._wall_offset, item.end - self._wall_offset, item.kind)
+            # A tuning is held in the history for its longest possible end until
+            # its real end is seen; a restart meanwhile leaves it ending ahead.
+            # Version 1 files have no kinds: recognised by its length there.
+            held = item.kind == TUNE_HOLD or (
+                stored.version == 1
+                and abs(span.end - span.start - ATU_TUNE_MAX_S) < _TUNING_MATCH_S
+            )
+            if span.end > now + _CLOCK_TOLERANCE_S:
+                if held and span.start <= now + _CLOCK_TOLERANCE_S:
+                    self._hold_tuning(span, item.start, unclean=unclean)
+                else:
+                    future = True
+            elif item.kind == TUNE and (
+                self._last_tune_end is None or span.end > self._last_tune_end
+            ):
+                # The next tuning is spaced from the end of this one (guard review Z6).
+                self._last_tune_end = span.end
+            history.append(span if not held else Span(span.start, span.end, TUNE_HOLD))
+        if future:
+            reason = (
+                "transmission history lies in the future (clock went back?)"
+                if not same_boot
+                else "transmission history lies ahead of this boot's clock"
+            )
+            self._block_duty(now, reason)
         if unfinished is not None:
             started = _parse_timestamp(unfinished.get("started"))
             if started is None or started > wall:
                 self._block_duty(now, "start of the interrupted transmission is unknown")
             else:
                 # Assume the worst: it transmitted until this restart.
-                stored.append((started, wall))
-        self._history = [(a - self._wall_offset, b - self._wall_offset) for a, b in stored]
+                history.append(Span(started - self._wall_offset, now, TX))
+        self._history = history
         self._prune_history(now)
         self._save_history(now)
 
-    def _record_transmission(self, interval: Interval) -> None:
+    def _hold_tuning(self, span: Span, started_wall: float, *, unclean: bool) -> None:
+        """A tuning the previous run could not see end: the radio may still be
+        tuning until ``span.end``. Until then nothing transmits, nothing changes
+        the radio and no other tuning starts, and the whole of it counts."""
+        hold = span.end
+        if self._tune_hold_until is None or hold > self._tune_hold_until:
+            self._tune_hold_until = hold
+        # The next tuning is spaced from this end, the latest it can be.
+        if self._last_tune_end is None or hold > self._last_tune_end:
+            self._last_tune_end = hold
+        logger.warning(
+            "atu_tune_held_after_restart", extra=kv(hold_s=round(hold - self._clock(), 1))
+        )
+        if unclean:
+            # A clean stop wrote its end; after a crash the record stays open.
+            self._log_tx(
+                "atu_tune_end",
+                started=datetime.fromtimestamp(started_wall, UTC).isoformat(
+                    timespec="milliseconds"
+                ),
+                duration_s=None,
+                reason=UNCLEAN_SHUTDOWN,
+                emitted=None,
+                detail="guard ended during a tuning; held until its longest end",
+            )
+
+    def _record_transmission(self, interval: Span) -> None:
         self._history.append(interval)
         # At the present: a tuning's interval ends up to ATU_TUNE_MAX_S ahead, and
         # pruning there dropped transmissions still in the window (audit Z7).
@@ -1241,12 +1302,18 @@ class GuardCore:
 
     def _prune_history(self, now: float) -> None:
         since = now - self._safety.duty_window_s
-        self._history = [(a, b) for a, b in self._history if b > since]
+        self._history = [span for span in self._history if span.end > since]
 
     def _save_history(self, now: float) -> None:
         offset = self._wall_offset
         try:
-            self._history_store.save([(a + offset, b + offset) for a, b in self._history])
+            self._history_store.save(
+                self._boot_id,
+                [
+                    StoredInterval(a + offset, b + offset, kind, a, b)
+                    for a, b, kind in self._history
+                ],
+            )
         except OSError as exc:
             # Without a saved history a restart could forget this window: block it,
             # here for a window, and after a restart through an emptied (unreadable)

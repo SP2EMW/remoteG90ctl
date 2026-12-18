@@ -30,7 +30,7 @@ from remoteg90ctl.guard.core import (
     ATU_TUNE_MAX_S,
     ATU_TUNE_MIN_S,
 )
-from remoteg90ctl.guard.state import LockoutStore, TxHistory
+from remoteg90ctl.guard.state import LockoutStore, StoredInterval, TxHistory
 from remoteg90ctl.serial_port import PortLostError
 from remoteg90ctl.sim import SimulatedSerialPort
 
@@ -335,7 +335,7 @@ def test_a_tuning_does_not_drop_transmissions_still_in_the_window(tmp_path: Path
 def test_no_tuning_without_a_saved_history(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """Rule 4: the longest tuning is saved before the radio is asked to tune."""
 
-    def fail(self: TxHistory, intervals: list[tuple[float, float]]) -> None:
+    def fail(self: TxHistory, boot_id: str | None, intervals: list[StoredInterval]) -> None:
         raise OSError("No space left on device")
 
     monkeypatch.setattr(TxHistory, "save", fail)

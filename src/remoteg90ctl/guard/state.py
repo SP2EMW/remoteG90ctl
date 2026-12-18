@@ -180,41 +180,133 @@ class HistoryUnreadableError(Exception):
     """The transmission history exists but cannot be used; treat the window as full."""
 
 
+# Intervals in the history file (decisions.md D31, D43).
+TX = "tx"  # a lease
+TUNE = "tune"  # a tuning whose end was seen: its real duration
+TUNE_HOLD = "tune_hold"  # a tuning held for its longest possible end
+INTERVAL_KINDS = (TX, TUNE, TUNE_HOLD)
+
+# The history's own format version, apart from STATE_VERSION, so that another
+# program version still reads the lockout and the run marker (an older guard
+# reads this file as unreadable: a full window once, the safe side).
+HISTORY_VERSION = 2
+
+
+@dataclass(frozen=True, slots=True)
+class StoredInterval:
+    """One transmission: wall-clock UNIX seconds, and the monotonic clock of the
+    boot it was written in (``None`` in a version 1 file)."""
+
+    start: float
+    end: float
+    kind: str = TX
+    mono_start: float | None = None
+    mono_end: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StoredHistory:
+    boot_id: str | None  # the boot the monotonic times belong to
+    intervals: list[StoredInterval]
+    version: int = HISTORY_VERSION
+
+
+def _number(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise TypeError("interval bounds must be numbers")
+    return float(value)
+
+
+def _interval(item: object) -> StoredInterval:
+    """One interval of a version 2 file."""
+    if not isinstance(item, dict):
+        raise TypeError("an interval must be an object")
+    kind = item["kind"]
+    if not isinstance(kind, str) or kind not in INTERVAL_KINDS:
+        raise ValueError(f"unknown interval kind {kind!r}")
+    mono_start, mono_end = item["mono_start"], item["mono_end"]
+    if (mono_start is None) != (mono_end is None):
+        raise ValueError("monotonic bounds must come together")
+    stored = StoredInterval(
+        _number(item["start"]),
+        _number(item["end"]),
+        kind,
+        None if mono_start is None else _number(mono_start),
+        None if mono_end is None else _number(mono_end),
+    )
+    if (
+        stored.mono_start is not None
+        and stored.mono_end is not None
+        and stored.mono_end < stored.mono_start
+    ):
+        raise ValueError("interval ends before it starts")
+    return stored
+
+
 class TxHistory:
-    """``tx_history.json``: recent transmissions as ``[start, end]`` in UNIX seconds."""
+    """``tx_history.json``: recent transmissions for the duty cycle.
+
+    Version 2: each interval in wall-clock UNIX seconds and in the monotonic
+    clock of the boot named by ``boot_id``, with its kind. Within the same boot
+    the guard uses the monotonic times, which a step of the wall clock does not
+    move (guard review 2026-12-18, Z1). Version 1 (``[start, end]`` in wall-clock
+    seconds) is still read.
+    """
 
     def __init__(self, state_dir: Path) -> None:
         self.path = state_dir / HISTORY_FILE
 
-    def load(self) -> list[tuple[float, float]]:
-        """Return the stored intervals; raises :class:`HistoryUnreadableError`."""
+    def load(self) -> StoredHistory:
+        """Return the stored history; raises :class:`HistoryUnreadableError`."""
         try:
             raw = self.path.read_bytes()
         except FileNotFoundError:
             if self.path.parent.is_dir():
-                return []
+                return StoredHistory(None, [])
             raise HistoryUnreadableError("state directory is missing") from None
         except OSError as exc:
             raise HistoryUnreadableError(f"cannot read {self.path.name}: {exc}") from exc
         try:
             data = json.loads(raw)
-            if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
+            if not isinstance(data, dict):
                 raise ValueError("unsupported history file format")
-            intervals = []
-            for item in data["intervals"]:
-                start, end = item
-                if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in item):
-                    raise TypeError("interval bounds must be numbers")
-                if end < start:
+            version = data.get("version")
+            if version == 1:
+                history = StoredHistory(
+                    None,
+                    [StoredInterval(_number(a), _number(b)) for a, b in data["intervals"]],
+                    1,
+                )
+            elif version == HISTORY_VERSION:
+                boot_id = data["boot_id"]
+                if boot_id is not None and not isinstance(boot_id, str):
+                    raise TypeError("boot_id must be a string")
+                history = StoredHistory(boot_id, [_interval(item) for item in data["intervals"]])
+            else:
+                raise ValueError("unsupported history file format")
+            for stored in history.intervals:
+                if stored.end < stored.start:
                     raise ValueError("interval ends before it starts")
-                intervals.append((float(start), float(end)))
         except (ValueError, KeyError, TypeError) as exc:
             raise HistoryUnreadableError(f"corrupt {self.path.name}: {exc}") from exc
-        return intervals
+        return history
 
-    def save(self, intervals: list[tuple[float, float]]) -> None:
+    def save(self, boot_id: str | None, intervals: list[StoredInterval]) -> None:
         """Persist the intervals. Raises ``OSError`` on failure."""
-        record = {"version": STATE_VERSION, "intervals": [[a, b] for a, b in intervals]}
+        record = {
+            "version": HISTORY_VERSION,
+            "boot_id": boot_id,
+            "intervals": [
+                {
+                    "start": i.start,
+                    "end": i.end,
+                    "kind": i.kind,
+                    "mono_start": i.mono_start,
+                    "mono_end": i.mono_end,
+                }
+                for i in intervals
+            ],
+        }
         write_atomic(self.path, (json.dumps(record) + "\n").encode())
 
     def invalidate(self) -> None:

@@ -11,7 +11,12 @@ from pathlib import Path
 import pytest
 
 from guard_helpers import Harness, make_config
-from remoteg90ctl.guard.state import HISTORY_FILE, UNCLEAN_SHUTDOWN_DURING_TX, TxHistory
+from remoteg90ctl.guard.state import (
+    HISTORY_FILE,
+    UNCLEAN_SHUTDOWN_DURING_TX,
+    StoredInterval,
+    TxHistory,
+)
 
 WINDOW_S = 600.0
 MAX_TX_S = 10.0
@@ -144,7 +149,7 @@ def test_history_from_the_future_means_a_full_window(h: Harness) -> None:
 
 
 def test_unsaved_history_blocks_the_window(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(self: TxHistory, intervals: list[tuple[float, float]]) -> None:
+    def fail(self: TxHistory, boot_id: str | None, intervals: list[StoredInterval]) -> None:
         raise OSError("disk full")
 
     monkeypatch.setattr(TxHistory, "save", fail)
@@ -158,9 +163,9 @@ def test_unsaved_history_blocks_the_window(h: Harness, monkeypatch: pytest.Monke
 def test_history_file_is_written_after_each_transmission(h: Harness) -> None:
     lease = transmit(h, 2)
     h.send("tx_release", lease=lease)
-    stored = TxHistory(h.config.guard.state_dir).load()
+    stored = TxHistory(h.config.guard.state_dir).load().intervals
     assert len(stored) == 1
-    start, end = stored[0]
+    start, end = stored[0].start, stored[0].end
     assert end - start == pytest.approx(2.0)
 
 
@@ -173,10 +178,10 @@ def _failing_save(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     failing = [True]
     real = TxHistory.save
 
-    def save(self: TxHistory, intervals: list[tuple[float, float]]) -> None:
+    def save(self: TxHistory, boot_id: str | None, intervals: list[StoredInterval]) -> None:
         if failing[0]:
             raise OSError("No space left on device")
-        real(self, intervals)
+        real(self, boot_id, intervals)
 
     monkeypatch.setattr(TxHistory, "save", save)
     return failing
