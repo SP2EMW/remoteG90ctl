@@ -40,7 +40,12 @@ from remoteg90ctl.server.waterfall import (
     encode_line,
     pool_bins,
 )
-from remoteg90ctl.server.web import STATIC_DIR, WebTransport, allowed_hosts
+from remoteg90ctl.server.web import (
+    MAX_WAITING_REQUESTS,
+    STATIC_DIR,
+    WebTransport,
+    allowed_hosts,
+)
 from server_helpers import System, async_wait_for, running_system
 from test_server_iq import iq_config
 
@@ -849,3 +854,32 @@ def test_the_page_has_nothing_inline_the_policy_would_block() -> None:
     assert ' style="' not in page
     assert re.search(r"<script(?![^>]*\bsrc=)", page) is None
     assert re.search(r"\son[a-z]+=", page) is None
+
+
+async def test_a_page_that_asks_without_end_is_closed(
+    web: tuple[System, TestClient[Any, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its waiting requests filled the server's memory (seen 2026-12-19); a
+    transmission of that page ends with it, and another page goes on."""
+    system, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    assert (await ask(ws, "tx_request", antenna_confirmed=True, purpose="voice"))["ok"]
+    stuck = asyncio.Event()
+    real = system.core.cat.get_frequency
+
+    async def waits() -> int:
+        await stuck.wait()
+        return await real()
+
+    monkeypatch.setattr(system.core.cat, "get_frequency", waits)
+    for number in range(MAX_WAITING_REQUESTS + 2):
+        await ws.send_json({"v": 1, "id": 5000 + number, "type": "get_frequency"})
+    while (message := await ws.receive(timeout=5)).type in (WSMsgType.TEXT, WSMsgType.BINARY):
+        pass
+    assert message.type in (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED)
+    await async_wait_for(lambda: not system.ptt_active)
+    stuck.set()
+    again = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(again, "get_frequency"))["ok"]
+    await again.close()
