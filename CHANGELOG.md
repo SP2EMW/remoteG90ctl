@@ -180,6 +180,12 @@ section 11:
 
 ### Fixed
 
+- **A dropped SSH session no longer breaks off an update**: the restart, the
+  check that the services run and the way back to the earlier version run as a
+  unit of their own (`journalctl -t remoteg90ctl-update`), and an update
+  stopped earlier puts the earlier version back to the end.
+- The server starts also when the guard fails its first start, and connects
+  when the guard is up; until now it stayed off.
 - **An open page no longer floods the server and the radio when the radio does
   not answer**: every failed read made the page ask for seven more, so with
   the radio off or unplugged the requests multiplied without end, the server

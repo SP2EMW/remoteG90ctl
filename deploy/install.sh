@@ -104,7 +104,7 @@ SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 . "$SRC/deploy/previous.sh"
 case "$ONLY" in
     --restart)
-        restart_checked
+        if [[ -n ${REMOTEG90CTL_APART:-} ]]; then restart_checked; else restart_apart; fi
         exit 0
         ;;
     --roll-back)
@@ -188,10 +188,14 @@ fi
 if [[ -z ${REMOTEG90CTL_PREVIOUS_SAVED:-} ]]; then save_previous; fi
 undo() {
     local status=$?
+    # Only an unfinished installation gets here, whatever $? says: it is 0 when
+    # the terminal is gone and an echo ends the script (SIGPIPE).
+    ((status)) || status=1
     trap - EXIT
-    if ((status)) && has_previous; then
-        echo "the installation failed: putting the earlier version back" >&2
-        roll_back >&2 || echo "could not; what is left of it is in $PREVIOUS" >&2
+    trap '' HUP INT TERM PIPE # to the end, as roll_back
+    if has_previous; then
+        echo "the installation failed: putting the earlier version back" >&2 || true
+        roll_back >&2 || echo "could not; what is left of it is in $PREVIOUS" >&2 || true
     fi
     exit "$status"
 }
@@ -303,7 +307,7 @@ trap - EXIT
 if $START; then
     say "Starting services"
     systemctl enable --quiet "${UNITS[@]}"
-    restart_checked
+    restart_apart
 fi
 
 say "Done"

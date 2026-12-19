@@ -487,12 +487,14 @@ if [[ -n $RESTORE ]]; then
 fi
 
 if ! $FRESH; then
+    # Stopped here, the new version must not be what the next boot starts. PIPE:
+    # the terminal is gone and something was written to it.
+    trap 'SUDO_USER=$OWNER "$SRC/deploy/install.sh" --roll-back || true; exit 130' INT TERM HUP PIPE
     say "Updated: restarting the services"
-    # Stopped here, the new version must not be what the next boot starts.
-    trap 'SUDO_USER=$OWNER "$SRC/deploy/install.sh" --roll-back || true; exit 130' INT TERM HUP
     before_restart
-    trap - INT TERM HUP
-    # Puts the earlier version back when the new one does not come up.
+    trap - INT TERM HUP PIPE
+    # Puts the earlier version back when the new one does not come up, also
+    # when this terminal is gone by then.
     SUDO_USER=$OWNER UV=$UV "$SRC/deploy/install.sh" --restart
     "$SRC/deploy/services.sh" --status
     echo "Up to date and running."

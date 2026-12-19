@@ -62,8 +62,9 @@ def test_installer_never_starts_a_new_installation() -> None:
             harmless = ("chrony", "cluster.socket", "config.path", '"${running[@]}"')
             assert any(word in line for word in harmless), line
     part = (ROOT / "deploy" / "install.sh").read_text()
-    assert part.count("restart_checked") == 2
-    assert part.index("if $START; then") < part.rindex("restart_checked")
+    assert part.count("restart_checked") == 1  # in --restart, as is one restart_apart
+    assert part.count("restart_apart") == 2
+    assert part.index("if $START; then") < part.rindex("restart_apart")
     assert text.index('install.sh" --restart') > update
 
 
@@ -473,6 +474,55 @@ def test_an_installation_that_fails_puts_the_earlier_version_back(
     assert result.returncode == 1
     assert "putting the earlier version back" in result.stderr
     assert installed.state() == before
+
+
+GONE = "exec > >(exit 0) 2>&1; read -rt 0.3 < <(tail -f /dev/null) || true\n"
+
+
+def test_an_installation_whose_terminal_is_gone_goes_back(installed: Installed) -> None:
+    """A dropped SSH session: the first echo ends the script with $? = 0, and
+    every message of the way back goes nowhere."""
+    text = (ROOT / "deploy" / "install.sh").read_text()
+    part = text[text.index("if [[ -z ${REMOTEG90CTL_PREVIOUS_SAVED:-} ]]") :]
+    part = part[: part.index("place_code\n")]
+    before = installed.state()
+    result = installed.run(
+        f"{part}\n"
+        f'echo new >"{installed.opt}/venv/version"; echo new >"{installed.units}/guard.service"\n'
+        f'{GONE}echo one; echo two; echo never >"{installed.units}/server.service"'
+    )
+    assert result.returncode != 0
+    assert installed.state() == before
+
+
+@pytest.mark.parametrize("signal", ["HUP", "TERM", "INT", "PIPE"])
+def test_the_way_back_is_not_broken_off(installed: Installed, signal: str) -> None:
+    before = installed.state()
+    assert installed.run("save_previous").returncode == 0
+    installed.update("new")
+    # The signal comes in the middle: the environment is away, the units are not back.
+    installed.run(f'mv() {{ command mv "$@"; kill -{signal} $$; }}\n{GONE}roll_back')
+    assert installed.state() == before
+
+
+def test_the_restart_runs_apart_from_the_terminal(installed: Installed) -> None:
+    tools = installed.root / "tools"
+    (tools / "systemd-run").write_text(f'#!/bin/bash\necho "$@" >>"{installed.calls}"\nexit 3\n')
+    (tools / "systemd-run").chmod(0o755)
+    result = installed.run("INVOKER=operator SRC=/checkout; restart_apart")
+    assert result.returncode == 3  # what happened there is what the installer says
+    call = installed.calls.read_text()
+    assert "--wait" in call
+    assert call.rstrip().endswith("REMOTEG90CTL_APART=1 /checkout/deploy/install.sh --restart")
+    assert "SUDO_USER=operator" in call
+
+
+def test_the_server_does_not_need_the_guards_first_start() -> None:
+    """Seen in a trial update (2026-12-19): with Requires= a guard that failed
+    once kept the server from starting, although the guard came up later."""
+    server = _unit("remoteg90ctl-server.service")
+    assert server["Wants"] == server["After"] == ["remoteg90ctl-guard.service"]
+    assert not {"Requires", "BindsTo", "Requisite"} & set(server)
 
 
 def test_removals_never_reach_outside_with_an_empty_name() -> None:
