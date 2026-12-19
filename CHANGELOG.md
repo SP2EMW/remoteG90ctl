@@ -175,6 +175,13 @@ section 11:
 
 ### Fixed
 
+- **An open page no longer floods the server and the radio when the radio does
+  not answer**: every failed read made the page ask for seven more, so with
+  the radio off or unplugged the requests multiplied without end, the server
+  ran at full load and its memory grew by the minute. The page now reads the
+  radio again only after a change the radio refused, and the server closes a
+  page with more than 300 requests waiting. Reload open pages after the
+  update.
 - The setup checks that ModemManager really leaves the radio's port alone, not
   only that the udev rule's file is there.
 - The uninstaller removes a package it once added only when nothing else

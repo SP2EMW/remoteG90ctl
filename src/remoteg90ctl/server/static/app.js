@@ -48,6 +48,7 @@ import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
 import { coverCrop, fitFont, PAUSE_S, pictureTexts, powerState, powerText, replyCall, rgbOf, SEND_MODES, waitText, } from "./sstv-send.js";
 import { stampCallsign } from "./sstv-stamp.js";
 import { isOperatorActivity, PttKeys } from "./ptt-keys.js";
+import { RefusedChanges } from "./refused-changes.js";
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
 const HEADER_BYTES = 28;
@@ -1030,6 +1031,8 @@ class Connection {
         // request 2026-12-09): less data and CPU for the decoder. The operator's
         // own choice comes back when they stop; "off" stays off.
         this.slowHolders = new Set();
+        // Which answers are refused changes: only those make the page read again.
+        this.refused = new RefusedChanges();
         // A request whose answer goes to the caller only (not to the radio display).
         this.pending = new Map();
         // Called with events the page's other parts do not handle (e.g. log_changed).
@@ -1161,6 +1164,8 @@ class Connection {
                 this.resources.show(message);
             else
                 this.radio.handle(message);
+            if (this.refused.answered(message.id, message.ok))
+                this.readAgain();
         };
         ws.onclose = () => {
             this.onClose();
@@ -1169,6 +1174,7 @@ class Connection {
                 resolve({ ok: false, error: "disconnected", message: "the connection to the server broke" });
             }
             this.pending.clear();
+            this.refused.clear();
             if (!this.running) {
                 this.showConnection("disconnected", "logged out");
                 return;
@@ -1209,7 +1215,13 @@ class Connection {
             return 0;
         const id = this.nextId++;
         this.ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, type, ...fields }));
+        this.refused.sent(id, type);
         return id;
+    }
+    // The controls show what was asked for: after a refusal, what the radio has.
+    readAgain() {
+        const reads = ["get_frequency", "get_mode", "get_power_meter", "get_front_end", "get_agc", "get_nb", "get_rf_gain"];
+        this.refused.reading(reads.map((type) => this.send(type)));
     }
     request(type, fields = {}) {
         return new Promise((resolve) => {
@@ -1985,14 +1997,8 @@ class Radio {
             return;
         }
         if (message.ok === false) {
+            // A refused change is also read back (Connection.readAgain).
             this.showError(String(message.message ?? message.error ?? "error"));
-            this.send("get_frequency"); // undo the optimistic display
-            this.send("get_mode");
-            this.send("get_power_meter"); // and the power field
-            this.send("get_front_end");
-            this.send("get_agc");
-            this.send("get_nb");
-            this.send("get_rf_gain");
         }
     }
     // The hardware checklist (sudo remoteg90ctl setup) not done or skipped for

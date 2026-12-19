@@ -133,6 +133,10 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }
+# Requests of one page waiting for their turn. Opening a page sends about 30 at
+# once; a page that asked again after every failed read sent tens of thousands
+# (seen 2026-12-19), each kept in memory.
+MAX_WAITING_REQUESTS = 300
 # How often open pages are checked against their session (expired, revoked).
 SESSION_CHECK_S = 30.0
 MAX_API_BODY = 4096
@@ -1047,6 +1051,14 @@ class _WebClient:
                 self._lease_tasks.add(task)
                 task.add_done_callback(self._lease_tasks.discard)
             else:
+                if self._in_order.qsize() >= MAX_WAITING_REQUESTS:
+                    # A page gone wrong must not fill the server's memory; its
+                    # lease, if any, ends with the connection (rule 5).
+                    logger.warning(
+                        "page_sends_too_much", extra=kv(source=self._session.context.source)
+                    )
+                    self._ended("too_many_requests")
+                    break
                 self._in_order.put_nowait(message.data)
 
     async def _answer_in_order(self) -> None:

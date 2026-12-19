@@ -179,6 +179,7 @@ import {
 } from "./sstv-send.js";
 import { stampCallsign } from "./sstv-stamp.js";
 import { isOperatorActivity, PttKeys } from "./ptt-keys.js";
+import { RefusedChanges } from "./refused-changes.js";
 
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
@@ -1339,6 +1340,7 @@ class Connection {
       if (this.systemLog.handle(message)) return;
       if (message.event === "system_stats") this.resources.show(message);
       else this.radio.handle(message);
+      if (this.refused.answered(message.id, message.ok)) this.readAgain();
     };
     ws.onclose = () => {
       this.onClose();
@@ -1347,6 +1349,7 @@ class Connection {
         resolve({ ok: false, error: "disconnected", message: "the connection to the server broke" });
       }
       this.pending.clear();
+      this.refused.clear();
       if (!this.running) {
         this.showConnection("disconnected", "logged out");
         return;
@@ -1385,7 +1388,17 @@ class Connection {
     if (this.ws?.readyState !== WebSocket.OPEN) return 0;
     const id = this.nextId++;
     this.ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, type, ...fields }));
+    this.refused.sent(id, type);
     return id;
+  }
+
+  // Which answers are refused changes: only those make the page read again.
+  private readonly refused = new RefusedChanges();
+
+  // The controls show what was asked for: after a refusal, what the radio has.
+  private readAgain(): void {
+    const reads = ["get_frequency", "get_mode", "get_power_meter", "get_front_end", "get_agc", "get_nb", "get_rf_gain"];
+    this.refused.reading(reads.map((type) => this.send(type)));
   }
 
   // A request whose answer goes to the caller only (not to the radio display).
@@ -2145,14 +2158,8 @@ class Radio {
       return;
     }
     if (message.ok === false) {
+      // A refused change is also read back (Connection.readAgain).
       this.showError(String(message.message ?? message.error ?? "error"));
-      this.send("get_frequency"); // undo the optimistic display
-      this.send("get_mode");
-      this.send("get_power_meter"); // and the power field
-      this.send("get_front_end");
-      this.send("get_agc");
-      this.send("get_nb");
-      this.send("get_rf_gain");
     }
   }
 
