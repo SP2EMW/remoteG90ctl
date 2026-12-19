@@ -6,7 +6,10 @@
 [Unit]
 Description=remoteG90ctl server
 Documentation=file:///opt/remoteg90ctl/docs/server-protocol.md
-Requires=remoteg90ctl-guard.service
+# Wants, not Requires: a guard that fails its first start comes up by itself a
+# little later, and the server must be there then. It connects by itself, and
+# without a guard it neither asks the radio nor transmits.
+Wants=remoteg90ctl-guard.service
 After=remoteg90ctl-guard.service
 
 [Service]

@@ -12,10 +12,11 @@
 # The owner of the guard's state follows the unit's User= by itself: systemd
 # gives a StateDirectory= to the user the service starts as.
 # roll_back puts it back without the internet. restart_checked restarts the
-# services, sees that they came up, and rolls back when they did not.
+# services, sees that they came up, and rolls back when they did not;
+# restart_apart does that where a lost terminal cannot stop it.
 #
 # The caller sets PREFIX, VENV, UNIT_DIR, CONFIG_DIR, ALL_UNITS (every unit it installs)
-# and UNITS (the guard and the server). Every removal stops the script when one
+# and UNITS (the guard and the server); for restart_apart also SRC and INVOKER. Every removal stops the script when one
 # of them is empty ("${NAME:?}"), rather than reach outside.
 
 PREVIOUS=${PREFIX:?}/previous
@@ -44,6 +45,9 @@ has_previous() { [[ -s $PREVIOUS/commit && -x $PREVIOUS/venv/bin/python ]]; }
 
 roll_back() {
     local unit commit
+    # To the end, also when the terminal is gone (a dropped SSH session): half
+    # an earlier version is worse than either.
+    trap '' HUP INT TERM PIPE
     has_previous || return 1
     commit=$(<"$PREVIOUS/commit")
     git -C "$PREFIX" -c advice.detachedHead=false checkout --quiet --force --detach "$commit" ||
@@ -65,7 +69,7 @@ roll_back() {
     fi
     systemctl daemon-reload
     rm -rf "${PREFIX:?}/previous"
-    echo "back at the earlier version ($(git -C "$PREFIX" rev-parse --short HEAD))"
+    echo "back at the earlier version ($(git -C "$PREFIX" rev-parse --short HEAD))" || true
 }
 
 unit_states() {
@@ -93,6 +97,24 @@ came_up() {
         sleep "${UP_RETRY_S:-2}"
     done
     return 1
+}
+
+# restart_checked away from the terminal, as a unit of its own: a dropped SSH
+# session (the restart may be what drops it) must not stop it between the new
+# version and the way back. Its output comes when it ends, and stays in the
+# journal: journalctl -t remoteg90ctl-update.
+restart_apart() {
+    local status=0 since
+    since=$(date +%s)
+    echo "restarting the services and watching them (about half a minute, longer when the earlier version goes back)"
+    echo "this goes on also when the connection breaks; the result: journalctl -t remoteg90ctl-update"
+    systemd-run --quiet --collect --wait --unit=remoteg90ctl-update \
+        -p SyslogIdentifier=remoteg90ctl-update \
+        --setenv=SUDO_USER="$INVOKER" --setenv=REMOTEG90CTL_APART=1 \
+        "$SRC/deploy/install.sh" --restart || status=$?
+    journalctl --sync 2>/dev/null || true
+    journalctl --no-pager -o cat -t remoteg90ctl-update --since "@$since" || true
+    return "$status"
 }
 
 restart_checked() {
