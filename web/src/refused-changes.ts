@@ -33,3 +33,17 @@ export class RefusedChanges {
     this.reads.clear();
   }
 }
+
+// What a change of the radio from the page is read back with.
+export const READ_BACK: Readonly<Record<string, string>> = {
+  set_frequency: "get_frequency",
+  set_mode: "get_mode",
+  set_rf_power: "get_power_meter",
+  set_front_end: "get_front_end",
+  set_agc: "get_agc",
+  set_nb: "get_nb",
+  set_rf_gain: "get_rf_gain",
+  set_atu: "get_atu",
+  set_vfo: "get_vfo",
+  set_split: "get_vfo",
+};

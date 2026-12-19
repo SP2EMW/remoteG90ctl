@@ -4,9 +4,10 @@
 // read: with a silent radio that asked seven times more each time (2026-12-19).
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { RefusedChanges } from "../../src/remoteg90ctl/server/static/refused-changes.js";
+import { READ_BACK, RefusedChanges } from "../../src/remoteg90ctl/server/static/refused-changes.js";
 
 // A radio that refuses everything: how many requests follow from the first ones.
 function storm(first, limit = 1000) {
@@ -49,4 +50,12 @@ test("a change that went well, an unknown answer and a lost connection read noth
   assert.equal(refused.answered(2, false), false);
   refused.sent(0, "set_mode"); // not connected: never sent
   assert.equal(refused.answered(0, false), false);
+});
+
+test("every change of the radio the page can ask for is read back", () => {
+  const page = readFileSync(new URL("../src/app.ts", import.meta.url), "utf8");
+  const changes = new Set([...page.matchAll(/"(set_[a-z_]+)"/g)].map((m) => m[1]));
+  changes.delete("set_tx_output"); // the sound card's level, not the radio's
+  assert.ok(changes.size >= 10);
+  for (const type of changes) assert.ok(type in READ_BACK, type);
 });

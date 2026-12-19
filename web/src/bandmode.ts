@@ -10,7 +10,8 @@
 // Amateur bands the G90 transmits on, IARU Region 1 edges in Hz (Poland's 60 m
 // allocation). Picking a band tunes to the last frequency used there in this
 // browser, or to the middle of the band (owner's request).
-export const BANDS: readonly (readonly [string, number, number])[] = [
+type Band = readonly [string, number, number];
+const REGION_1: readonly Band[] = [
   ["160m", 1_810_000, 2_000_000],
   ["80m", 3_500_000, 3_800_000],
   ["60m", 5_351_500, 5_366_500],
@@ -22,6 +23,31 @@ export const BANDS: readonly (readonly [string, number, number])[] = [
   ["12m", 24_890_000, 24_990_000],
   ["10m", 28_000_000, 29_700_000],
 ];
+
+// Where the other regions' bands are wider (as BANDS in bandplan.py).
+const WIDER: Readonly<Record<number, readonly Band[]>> = {
+  2: [["160m", 1_800_000, 2_000_000], ["80m", 3_500_000, 4_000_000], ["40m", 7_000_000, 7_300_000]],
+  3: [["160m", 1_800_000, 2_000_000], ["80m", 3_500_000, 3_900_000]],
+};
+
+export function bandsOf(region: number | null): readonly Band[] {
+  const wider = WIDER[region ?? 1] ?? [];
+  return REGION_1.map((band) => wider.find(([name]) => name === band[0]) ?? band);
+}
+
+// The bands of the account's ITU region; Region 1 until it is known. They only
+// name the band and remember its frequency and mode: where the page may
+// transmit the server decides (AGENTS.md rule 17).
+export let BANDS = bandsOf(1);
+
+export function useRegion(region: number | null): void {
+  BANDS = bandsOf(region);
+}
+
+// A frequency remembered for a band: checked before the region is known.
+export function inBandOfAnyRegion(name: string, hz: number): boolean {
+  return [1, 2, 3].some((region) => bandsOf(region).some(([band, low, high]) => band === name && hz >= low && hz <= high));
+}
 
 const LOWER_SIDEBAND_BELOW_HZ = 10_000_000;
 
