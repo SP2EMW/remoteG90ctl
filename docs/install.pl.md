@@ -842,7 +842,14 @@ skróty) i sesje, więc powstaje z prawami tylko dla Ciebie (0600).
 (`/var/lib/remoteg90ctl`, `/var/lib/remoteg90ctl-server`; innych nie przyjmuje),
 bierze tylko znane, zwykłe pliki (dowiązania odrzuca), niczego istniejącego nie
 nadpisuje, a ścieżkę dziennika TX w RAM (tmpfs) sam zmienia na katalog stanu
-strażnika. **Odtwarzaj tylko własne kopie:** archiwum z obcych rąk to jak
+strażnika. **Po odtworzeniu nadawanie i strojenie anteny są zawsze wyłączone,
+a wynik listy kontrolnej nie jest przenoszony:** następne
+`sudo remoteg90ctl setup` robi listę na tym komputerze i je włącza.
+`deploy/restore.sh --check PLIK` tylko mówi, czy odtworzenie się uda;
+instalator sprawdza to najpierw, więc odmowa nie zatrzymuje działającej stacji.
+Na końcu skrypt wymienia, co odtworzył, a co zostało w archiwum. Wydania do
+0.13.0rc4 nie odtwarzały dziennika TX, choć pisały, że tak: jeśli przenosiłeś
+stację takim wydaniem, wyjmij `tx.jsonl` z archiwum ręcznie. **Odtwarzaj tylko własne kopie:** archiwum z obcych rąk to jak
 cudzy skrypt uruchomiony jako root (zawiera też konfigurację radia i konta).
 
 Na starym komputerze:
@@ -862,8 +869,10 @@ tailnecie), port radia i nazwy kart, jeśli inne; jeszcze raz
 `sudo deploy/install.sh` (sprawdza konfigurację) i dopiero
 `sudo systemctl enable --now remoteg90ctl-guard remoteg90ctl-server`. Na
 starym komputerze: `sudo systemctl disable remoteg90ctl-server remoteg90ctl-guard`
-(radio jest podłączone tylko do jednego komputera). Archiwum po udanym
-przeniesieniu usuń albo schowaj (kopia zapasowa).
+(radio jest podłączone tylko do jednego komputera). Po udanym przeniesieniu
+sprawdź dziennik TX na nowym komputerze (`sudo head -n 2
+/var/lib/remoteg90ctl/tx.jsonl`); dopiero potem usuń archiwum albo schowaj je
+jako kopię zapasową.
 
 Kopia zapasowa w trakcie pracy: `sudo deploy/backup.sh` działa też przy
 włączonych usługach.

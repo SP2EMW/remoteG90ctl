@@ -886,7 +886,15 @@ machine into the services' state directories (`/var/lib/remoteg90ctl`,
 `/var/lib/remoteg90ctl-server`; it accepts no others), takes only the known
 regular files (links are refused), overwrites nothing that exists, and
 changes a TX log path in RAM (tmpfs) to the guard's state directory by
-itself. **Restore only your own backups:** an archive from someone else is
+itself. **Transmitting and antenna tuning are always off after a restore, and
+the hardware checklist's result is not restored:** the next
+`sudo remoteg90ctl setup` does the checklist on this computer and switches
+them on. `deploy/restore.sh --check FILE` only says whether the restore would
+work; the installer checks first, so a refusal does not stop a running
+station. At the end it lists what it restored and what it left in the
+archive. Releases up to 0.13.0rc4 did not restore the TX log, although they
+said so: take `tx.jsonl` from the archive by hand if you moved with one.
+**Restore only your own backups:** an archive from someone else is
 like their script run as root (it also carries the radio configuration and
 the accounts).
 
@@ -908,8 +916,10 @@ name in the tailnet), the radio's port and the cards' names if they differ;
 once more `sudo deploy/install.sh` (it checks the configuration) and only then
 `sudo systemctl enable --now remoteg90ctl-guard remoteg90ctl-server`. On the
 old computer: `sudo systemctl disable remoteg90ctl-server remoteg90ctl-guard`
-(the radio is connected to one computer only). After a successful move,
-delete the archive or keep it somewhere safe (a backup).
+(the radio is connected to one computer only). After a successful move, check
+the TX log on the new computer (`sudo head -n 2
+/var/lib/remoteg90ctl/tx.jsonl`); only then delete the archive, or keep it
+somewhere safe (a backup).
 
 A backup while running: `sudo deploy/backup.sh` also works with the services
 running.

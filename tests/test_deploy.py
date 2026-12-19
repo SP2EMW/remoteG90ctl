@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from remoteg90ctl.checklist_record import RECORD
+from remoteg90ctl.config import load_config
 from remoteg90ctl.server import (
     accounts,
     cluster,
@@ -348,6 +349,196 @@ def test_restore_reads_three_paths_or_stops(tmp_path: Path) -> None:
             assert result.stdout.strip() == "/b"
 
 
+class Station:
+    """backup.sh and restore.sh run whole, as the installer runs them, with
+    their directories and root's tools redirected into ``tmp_path``."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.root = tmp_path
+        self.guard = tmp_path / "lib" / "guard"
+        self.server = tmp_path / "lib" / "server"
+        self.config = tmp_path / "etc" / "config.toml"
+        self.tx_log = self.guard / "tx.jsonl"
+        bin_dir = tmp_path / "venv" / "bin"
+        tools = tmp_path / "tools"
+        for directory in (self.guard, self.server, self.config.parent, bin_dir, tools):
+            directory.mkdir(parents=True)
+        (bin_dir / "python").write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n')
+        # No root here: the owner options are dropped, the services are stopped.
+        fakes = {
+            "install": 'args=(); while (($#)); do case $1 in -o|-g) shift 2;; *) args+=("$1");'
+            ' shift;; esac; done; exec /usr/bin/install "${args[@]}"',
+            "systemctl": "exit 3",
+            "id": "echo 1000",
+            "chown": "exit 0",
+            "findmnt": "echo ext4",
+        }
+        for name, body in fakes.items():
+            (tools / name).write_text(f"#!/bin/bash\n{body}\n")
+        for tool in (bin_dir / "python", *tools.iterdir()):
+            tool.chmod(0o755)
+        self.env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"}
+        self.env.pop("SUDO_USER", None)
+
+    def write_config(self, *, transmit: bool) -> None:
+        text = (ROOT / "config/example.toml").read_text()
+        for old, new in (
+            ("/var/lib/remoteg90ctl/tx.jsonl", str(self.tx_log)),
+            ('"/var/lib/remoteg90ctl"', f'"{self.guard}"'),
+            ('# state_dir = "/var/lib/remoteg90ctl-server"', f'state_dir = "{self.server}"'),
+        ):
+            assert old in text
+            text = text.replace(old, new)
+        if transmit:
+            for key in ("allow_transmit", "allow_atu_tune"):
+                assert f"{key} = false" in text
+                text = text.replace(f"{key} = false", f"{key} = true")
+        self.config.write_text(text)
+
+    def run(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
+        text = (ROOT / "deploy" / script).read_text()
+        for old, new in (
+            ('[[ $EUID -eq 0 ]] || die "run with sudo"\n', ""),
+            ("PREFIX=/opt/remoteg90ctl\n", f"PREFIX={self.root}\n"),
+            ("/etc/remoteg90ctl", str(self.config.parent)),
+            ("GUARD_STATE=/var/lib/remoteg90ctl\n", f"GUARD_STATE={self.guard}\n"),
+            ("SERVER_STATE=/var/lib/remoteg90ctl-server\n", f"SERVER_STATE={self.server}\n"),
+        ):
+            assert old in text or script == "backup.sh", old
+            text = text.replace(old, new)
+        copy = self.root / script
+        copy.write_text(text)
+        return subprocess.run(  # noqa: S603  (our own script on test files)
+            ["bash", str(copy), *args],  # noqa: S607
+            env=self.env,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def everything(self) -> dict[str, str]:
+        return {
+            str(p.relative_to(self.root)): p.read_text()
+            for base in (self.guard, self.server, self.config.parent)
+            for p in base.rglob("*")
+            if p.is_file() and ".sqlite" not in p.name
+        }
+
+
+@pytest.fixture
+def station(tmp_path: Path) -> Station:
+    """A station that has transmitted, with transmitting on and its checklist done."""
+    made = Station(tmp_path)
+    made.write_config(transmit=True)
+    made.tx_log.write_text('{"event": "tx_start"}\n')
+    (made.guard / "lockout.json").write_text('{"locked": true}')
+    (made.guard / "tx_history.json").write_text("{}")
+    (made.server / "accounts.json").write_text('{"accounts": []}')
+    (made.server / RECORD).write_text('{"result": "passed"}')
+    logbook.Logbook(made.server).close()
+    return made
+
+
+def _backup_and_move(station: Station) -> Path:
+    """The backup of ``station``, whose files are then gone: a new computer."""
+    archive = station.root / "b.tgz"
+    made = station.run("backup.sh", str(archive))
+    assert made.returncode == 0, made.stderr
+    assert archive.stat().st_mode & 0o777 == 0o600  # password hashes and sessions
+    for base in (station.guard, station.server):
+        for path in base.iterdir():
+            path.unlink()
+    station.config.unlink()
+    return archive
+
+
+def test_a_backup_comes_back_whole_with_transmitting_off(station: Station) -> None:
+    """The TX log was in the archive, not restored, and said to be (deployment
+    review 2026-12-19, K1); a moved station kept transmitting on and its
+    checklist passed, on another computer (W1)."""
+    before = station.everything()
+    archive = _backup_and_move(station)
+    restored = station.run("restore.sh", str(archive))
+    assert restored.returncode == 0, restored.stderr
+    after = station.everything()
+    record, config = f"lib/server/{RECORD}", "etc/config.toml"
+    assert set(after) == set(before) - {record}
+    assert station.tx_log.read_text() == '{"event": "tx_start"}\n'
+    said = restored.stdout.split("restored:")[1]  # after the archive's manifest
+    for name in set(after) - {config}:
+        assert after[name] == before[name], name
+        assert name in said, name
+    assert record not in said
+    assert (station.server / logbook.LOGBOOK_FILE).is_file()
+    safety = load_config(station.config).safety
+    assert (safety.allow_transmit, safety.allow_atu_tune) == (False, False)
+    assert "not restored" not in restored.stderr
+    assert "OFF" in restored.stdout
+
+
+def test_a_restore_says_what_it_leaves_in_the_archive(station: Station) -> None:
+    (station.guard / "new-in-a-later-version.json").write_text("{}")
+    station.tx_log.unlink()
+    archive = _backup_and_move(station)
+    restored = station.run("restore.sh", str(archive))
+    assert restored.returncode == 0, restored.stderr
+    assert "guard/new-in-a-later-version.json" in restored.stderr
+    assert "holds no TX log" in restored.stderr
+    assert str(station.tx_log) not in restored.stdout.split("restored:")[1]
+
+
+@pytest.mark.parametrize("check", [True, False], ids=["check", "restore"])
+def test_a_restore_never_replaces_state(station: Station, check: bool) -> None:
+    """Above all a lockout set since the backup (rule 13)."""
+    archive = station.root / "b.tgz"
+    assert station.run("backup.sh", str(archive)).returncode == 0
+    (station.guard / "lockout.json").write_text('{"locked": true, "reason": "later"}')
+    before = station.everything()
+    refused = station.run("restore.sh", *(["--check"] if check else []), str(archive))
+    assert refused.returncode != 0
+    assert "exists" in refused.stderr
+    assert station.everything() == before
+
+
+def test_a_check_changes_nothing(station: Station) -> None:
+    archive = _backup_and_move(station)
+    checked = station.run("restore.sh", "--check", str(archive))
+    assert checked.returncode == 0, checked.stderr
+    assert "can be restored here" in checked.stdout
+    assert station.everything() == {}
+
+
+def test_a_refused_restore_leaves_the_services_running(tmp_path: Path) -> None:
+    """The installer's restore step (deployment review 2026-12-19, W11): checked
+    before the services stop; failing later, those that ran start again."""
+    text = (ROOT / "install.sh").read_text()
+    step = text[text.index("if [[ -n $RESTORE ]]; then\n    say") : text.index("if ! $FRESH; then")]
+    deploy = tmp_path / "deploy"
+    deploy.mkdir()
+    calls = tmp_path / "calls"
+    (deploy / "install.sh").write_text("#!/bin/bash\nexit 0\n")
+    prelude = (
+        'set -euo pipefail; die() { echo "$*" >&2; exit 1; }; say() { :; };'
+        f'systemctl() {{ echo "$*" >>{calls}; }};'
+        f"SRC={tmp_path} RESTORE=b.tgz OWNER=me UV=uv\n"
+    )
+    for fails_at, last in (("--check", None), ("b.tgz", "start"), ("never", "stop")):
+        calls.write_text("")
+        (deploy / "restore.sh").write_text(f'#!/bin/bash\n[[ $1 != "{fails_at}" ]]\n')
+        for script in deploy.iterdir():
+            script.chmod(0o755)
+        result = subprocess.run(  # noqa: S603  (a part of our own script)
+            ["bash", "-c", prelude + step],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert (result.returncode == 0) is (fails_at == "never"), result.stderr
+        changes = [c for c in calls.read_text().splitlines() if not c.startswith("is-active")]
+        assert (changes[-1].split()[0] if changes else None) == last, (fails_at, changes)
+
+
 def test_restore_unpacks_only_the_files_a_backup_has(tmp_path: Path) -> None:
     """Dependency audit 2026-11-15 (GNU tar CVE-2026-5704): entries hidden from
     the listing must not be unpacked, so only the known names are."""
@@ -373,7 +564,6 @@ def test_restore_knows_every_file_the_server_keeps() -> None:
     kept = {
         accounts.ACCOUNTS_FILE,
         accounts.SESSIONS_FILE,
-        RECORD,
         cluster.CONFIG_FILE,
         emcomm.EMCOMM_FILE,
         emcomm_freq.FREQUENCIES_FILE,

@@ -17,6 +17,15 @@ section 11:
 
 ### Safety
 
+- **A restored backup brings the TX log, and never transmitting switched on**
+  (AGENTS.md rule 7, from a review of the deployment): `deploy/restore.sh`
+  left the TX log in the archive although it said it had restored it. **If you
+  moved a station with an earlier release, do not delete the old archive
+  before taking `tx.jsonl` from it** (docs/install.md 8.4). Transmitting and
+  antenna tuning are now off after every restore and the hardware checklist's
+  result stays behind, since it was made on another computer. The installer
+  checks the archive before it stops the services (`restore.sh --check`), and
+  starts them again if the restore fails.
 - **Only the administrator changes a QTH locator** (decisions.md D54, owner's
   decision after a review of the data): the locator sets an account's ITU
   region and so the bands it may transmit in. The administrator sets it for
