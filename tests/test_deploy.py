@@ -546,6 +546,98 @@ def test_every_recorded_change_is_undone_by_the_uninstaller() -> None:
         assert f"recorded {kind}" in uninstaller, kind
 
 
+def _uninstaller(tmp_path: Path, command: str, **tools: str) -> subprocess.CompletedProcess[str]:
+    """A command after uninstall.sh's functions are loaded; ``tools``: stand-ins."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for name, body in tools.items():
+        tool = bin_dir / name.replace("_", "-")
+        tool.write_text(f"#!/bin/bash\n{body}\n")
+        tool.chmod(0o755)
+    return subprocess.run(  # noqa: S603  (our own script, functions only)
+        ["bash", "-c", f'source "{ROOT / "uninstall.sh"}"; {command}'],  # noqa: S607
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_uninstaller_takes_no_program_of_the_users_with_it(tmp_path: Path) -> None:
+    """Deployment review 2026-12-19, W8: a package installed since may need one
+    the installer added."""
+    apt = (
+        '[[ $1 == -s ]] || { echo "really run: $*" >&2; exit 1; }\n'
+        'for p in "${@:4}"; do echo "Remv $p [1.0]"; done\n'
+        '[[ " $* " != *" libopus0 "* ]] || echo "Remv firefox [1.0] (1.1 Ubuntu)"\n'
+        '[[ " $* " != *" git curl "* ]] || [[ -z ${TOGETHER:-} ]] || echo "Remv both [1]"'
+    )
+    result = _uninstaller(tmp_path, "removable git libopus0 curl", apt_get=apt)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["git", "curl"]
+    assert "libopus0 stays" in result.stderr
+    assert "firefox" in result.stderr
+    together = _uninstaller(tmp_path, "TOGETHER=1 removable git curl", apt_get=apt)
+    assert (together.returncode, together.stdout) == (0, "")
+    assert "both" in together.stderr
+
+
+@pytest.mark.parametrize(
+    ("entries", "called"),
+    [
+        ("|-- / proxy http://127.0.0.1:8078", "reset"),
+        ("|-- / proxy http://127.0.0.1:8078\n|-- /x proxy http://127.0.0.1:3000", ""),
+        ("|-- / proxy http://127.0.0.1:3000", ""),
+        ("No serve config", ""),
+    ],
+)
+def test_the_uninstaller_keeps_other_tailscale_entries(
+    tmp_path: Path, entries: str, called: str
+) -> None:
+    calls = tmp_path / "calls"
+    result = _uninstaller(
+        tmp_path,
+        "serve_off 8078",
+        tailscale=f"[[ $2 == status ]] && echo '{entries}' && exit; echo \"$2\" >>'{calls}'",
+    )
+    assert result.returncode == 0, result.stderr
+    assert (calls.read_text().strip() if calls.exists() else "") == called
+    assert ("left as it is" in result.stderr) is ("3000" in entries and "8078" in entries)
+
+
+def test_the_uninstaller_keeps_a_checkout_with_work_in_it(tmp_path: Path, upstream: Path) -> None:
+    clone = tmp_path / "clone"
+    sudo = 'shift 4; exec "$@"'
+
+    def own_work() -> bool:
+        result = _uninstaller(tmp_path, f'has_own_work "{clone}"', sudo=sudo)
+        assert result.stderr == ""
+        return result.returncode == 0
+
+    _git(tmp_path, "clone", "-q", str(upstream), str(clone))
+    _git(clone, "-c", "advice.detachedHead=false", "checkout", "-q", "v0.5.0rc1")
+    assert not own_work()  # as the installer leaves it
+    (clone / "notes.txt").write_text("mine")
+    assert own_work()
+    _git(clone, "checkout", "-q", "-b", "mine")
+    _git(clone, "add", "-A")
+    _git(clone, "commit", "-qm", "not pushed")
+    assert own_work()
+
+
+def test_the_uninstaller_goes_on_without_the_account(tmp_path: Path) -> None:
+    result = _uninstaller(tmp_path, 'home=$(home_of no-such-user-here); echo "[$home]"')
+    assert (result.returncode, result.stdout.strip()) == (0, "[]")
+
+
+def test_tailscale_goes_last() -> None:
+    """It may carry the connection the uninstaller runs over (review D7)."""
+    text = (ROOT / "uninstall.sh").read_text()
+    last = text.index("tailscale logout")
+    for step in ('uninstall.sh" --purge', 'rm -rf "$RECORD_DIR"', "apt-get remove -y", "{clone:?}"):
+        assert text.index(step) < last, step
+
+
 def _unit(name: str) -> dict[str, list[str]]:
     """A unit's settings; a setting may be given more than once."""
     found: dict[str, list[str]] = {}

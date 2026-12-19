@@ -84,6 +84,9 @@ and only that: the units it masked, DietPi's clock and swap settings, the
 packages it installed (systemd-timesyncd comes back in chrony's place), uv and
 Tailscale (logged out; also delete the computer on the tailnet's admin page),
 the cloned code. It asks once (type `yes`); `--yes` skips the question.
+It leaves, and says so: a package that something installed since needs, a
+`tailscale serve` with entries of your own, and a code directory with changes
+of yours. Tailscale goes last, as your connection may run over it.
 Without that record (an installation by hand): `--all` undoes every change
 the installer can make and only lists the packages.
 
