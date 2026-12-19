@@ -79,7 +79,10 @@ dziennik łączności i nagrania, reguły udev i regułę WirePlumbera kreatora,
 ustawienia zegara i swapu DietPi, zainstalowane przez niego pakiety (w
 miejsce chrony wraca systemd-timesyncd), uv i Tailscale (wylogowany; komputer
 usuń jeszcze ze strony administracyjnej tailnetu), sklonowany kod. Pyta raz
-(wpisz `tak` albo `yes`); `--yes` bez pytania. Bez tego
+(wpisz `tak` albo `yes`); `--yes` bez pytania. Zostawia i mówi o tym: pakiet
+potrzebny czemuś, co zainstalowano później, `tailscale serve` z Twoimi
+wpisami i katalog kodu z Twoimi zmianami. Tailscale usuwa na końcu, bo
+połączenie może iść przez niego. Bez tego
 zapisu (instalacja ręczna): `--all` cofa wszystko, co instalator mógł zmienić, a pakiety tylko
 wypisuje.
 

@@ -170,6 +170,11 @@ section 11:
 
 ### Fixed
 
+- The uninstaller removes a package it once added only when nothing else
+  needs it: before, programs installed since could go with it, without a
+  question. It leaves your own `tailscale serve` entries and a checkout with
+  changes of yours alone, goes on when the account it was installed for is
+  gone, and removes Tailscale last, since the connection may run over it.
 - **`sudo ~/remoteG90ctl/install.sh` updates the program** (from a review of
   the deployment): it installed the code it already had and called it up to
   date, and ignored `REMOTEG90CTL_RELEASE` and `REMOTEG90CTL_BRANCH`. **From

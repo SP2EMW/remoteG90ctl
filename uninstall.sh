@@ -52,6 +52,66 @@ die() {
 # The values recorded under a key, one per line.
 recorded() { [[ -f $RECORD ]] && sed -n "s/^$1 //p" "$RECORD" || true; }
 
+# The home of an account; nothing when the account is gone, which used to end
+# the script without a word (deployment review 2026-12-19, D8).
+home_of() { { getent passwd "$1" || true; } | cut -d: -f6; }
+
+# What removing packages would take with it: every package apt would remove.
+would_remove() {
+    LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -s -q remove "$@" 2>/dev/null |
+        sed -n 's/^Remv \([^ ]*\).*/\1/p'
+}
+
+# Of the packages the installer added, those that nothing installed since needs
+# (review W8): libopus0, for one, takes a hundred programs with it on a desktop.
+# One per line; why the others stay goes to stderr.
+removable() {
+    local package others
+    local -a keep=()
+    for package in "$@"; do
+        others=$(would_remove "$package" | grep -vxF -f <(printf '%s\n' "$@") || true)
+        if [[ -n $others ]]; then
+            warn "$package stays: removing it would also remove $(wc -l <<<"$others") other package(s), e.g. $(head -n 3 <<<"$others" | paste -sd ' ')"
+        else
+            keep+=("$package")
+        fi
+    done
+    ((${#keep[@]})) || return 0
+    # Together they may take what none of them takes alone.
+    others=$(would_remove "${keep[@]}" | grep -vxF -f <(printf '%s\n' "$@") || true)
+    if [[ -n $others ]]; then
+        warn "none removed: together they would also remove $(paste -sd ' ' <<<"$others")"
+        return 0
+    fi
+    printf '%s\n' "${keep[@]}"
+}
+
+# Switches off the page's entry in tailscale serve (review D6): "reset" drops
+# every entry, so only when they are all the page's.
+serve_off() {
+    local port=$1 entries others
+    entries=$(tailscale serve status 2>/dev/null | grep -E 'proxy|path|text' || true)
+    grep -q ":$port\b" <<<"$entries" || return 0
+    others=$(grep -v ":$port\b" <<<"$entries" || true)
+    if [[ -z $others ]]; then
+        tailscale serve reset && echo "tailscale serve switched off (it served port $port)"
+    else
+        warn "tailscale serve has entries of yours too and was left as it is; switch the page's off yourself, e.g.: tailscale serve --https=443 off"
+    fi
+}
+
+# Whether a checkout holds work of the user's that would be lost with it.
+# Git runs as its owner: a repository's configuration can name programs to run.
+has_own_work() {
+    local clone=$1 owner
+    owner=$(stat -c %U "$clone")
+    [[ -n $(sudo -u "$owner" -H -- git -C "$clone" status --porcelain 2>/dev/null || echo unknown) ]] ||
+        [[ -n $(sudo -u "$owner" -H -- git -C "$clone" log --branches --not --remotes --tags --oneline 2>/dev/null || echo unknown) ]]
+}
+
+# Sourced (the tests): the functions only.
+(return 0 2>/dev/null) && return 0
+
 [[ $EUID -eq 0 ]] || die "run as root: sudo $0"
 HERE=$(cd "$(dirname "$0")" && pwd)
 [[ -x $HERE/deploy/uninstall.sh ]] || die "$HERE/deploy/uninstall.sh not found; run this from the program's code"
@@ -67,7 +127,9 @@ else
 Run with --all to undo every change the installer can make (packages are only listed)."
 fi
 OWNER_HOME=""
-[[ -n $OWNER ]] && OWNER_HOME=$(getent passwd "$OWNER" | cut -d: -f6)
+[[ -n $OWNER ]] && OWNER_HOME=$(home_of "$OWNER")
+[[ -z $OWNER || -n $OWNER_HOME ]] ||
+    warn "the account $OWNER, for which the program was installed, is gone; files in its home are not looked for"
 
 if ! $YES; then
     cat <<EOF
@@ -102,9 +164,7 @@ if [[ -n $OWNER_HOME ]]; then
         "$OWNER_HOME"/.config/wireplumber/wireplumber.conf.d/51-remoteg90ctl-{iq,radio}.conf
     echo "WirePlumber's rules for the cards removed (in effect after the next login)"
 fi
-if command -v tailscale >/dev/null && tailscale serve status 2>/dev/null | grep -q ":$PORT\b"; then
-    tailscale serve reset && echo "tailscale serve switched off (it served port $PORT)"
-fi
+if command -v tailscale >/dev/null; then serve_off "$PORT"; fi
 
 # ---- What install.sh changed in the system ----
 
@@ -153,15 +213,9 @@ if [[ -n $uv_home && -x $uv_home/.local/bin/uv ]]; then
     done
     echo "uv removed from $uv_home"
 fi
+# Read now, done last (below).
 tailscale_ours=$(recorded tailscale | head -n 1)
 $ALL && [[ ! -f $RECORD ]] && command -v tailscale >/dev/null && tailscale_ours=installed
-if [[ -n $tailscale_ours ]] && command -v tailscale >/dev/null; then
-    tailscale logout 2>/dev/null || true
-    DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq tailscale >/dev/null
-    rm -rf /var/lib/tailscale /etc/apt/sources.list.d/tailscale.list \
-        /usr/share/keyrings/tailscale-archive-keyring.gpg
-    echo "Tailscale logged out and removed (the computer stays in the tailnet's admin page until you delete it there)"
-fi
 
 say "Packages"
 mapfile -t packages < <(recorded package)
@@ -171,8 +225,11 @@ if ((${#packages[@]})); then
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd-timesyncd >/dev/null &&
             echo "systemd-timesyncd back"
     fi
-    DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq "${packages[@]}" >/dev/null
-    echo "removed: ${packages[*]} (apt autoremove removes what only they needed)"
+    mapfile -t packages < <(removable "${packages[@]}")
+    if ((${#packages[@]})); then
+        DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq "${packages[@]}" >/dev/null
+        echo "removed: ${packages[*]} (apt autoremove removes what only they needed)"
+    fi
 elif $ALL && [[ ! -f $RECORD ]]; then
     echo "not removed (no record of which were there before): git curl ca-certificates libportaudio2 libopus0 alsa-utils sysstat chrony"
 else
@@ -186,8 +243,26 @@ $ALL && [[ ! -f $RECORD && $HERE == "$OWNER_HOME/remoteG90ctl" ]] && clone=$HERE
 rm -rf "$RECORD_DIR"
 if [[ -n $clone && -d $clone/.git ]]; then
     say "Code"
-    cd /
-    rm -rf "$clone"
-    echo "removed $clone"
+    if has_own_work "$clone"; then
+        warn "$clone has changes that are nowhere else; it stays. Remove it yourself when you no longer need them"
+    else
+        cd /
+        rm -rf "${clone:?}"
+        echo "removed $clone"
+    fi
 fi
-say "Done: remoteG90ctl is removed"
+
+# ---- The very last: it may be the connection this runs over (review D7) ----
+
+if [[ -n $tailscale_ours ]] && command -v tailscale >/dev/null; then
+    say "Tailscale"
+    echo "logging out and removing it; a connection over Tailscale ends here, everything else is done"
+    echo "(the computer stays in the tailnet's admin page until you delete it there)"
+    # Nothing below writes to the terminal, which may be gone.
+    trap '' HUP PIPE
+    tailscale logout >/dev/null 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq tailscale >/dev/null 2>&1 || true
+    rm -rf /var/lib/tailscale /etc/apt/sources.list.d/tailscale.list \
+        /usr/share/keyrings/tailscale-archive-keyring.gpg
+fi
+say "Done: remoteG90ctl is removed" || true
