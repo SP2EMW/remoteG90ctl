@@ -116,7 +116,10 @@ export class SlotCollector {
     let from = 0;
     while (from < samples.length) {
       const slotStart = Math.floor(timeMs / this.slotMs) * this.slotMs;
-      if (this.start !== null && slotStart < this.start) return; // late audio of a finished slot
+      if (this.start !== null && slotStart < this.start) {
+        if (this.start - slotStart <= this.slotMs) return; // late audio of a finished slot
+        this.start = null; // the server's clock was set back: begin anew
+      }
       if (slotStart !== this.start) {
         if (this.start !== null) {
           this.onSlot({ startMs: this.start, samples: this.buffer, coverage: Math.min(1, this.filled / this.slotSamples) });
