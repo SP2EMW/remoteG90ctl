@@ -217,6 +217,11 @@ install_udev_rules() {
     for rule in 91-remoteg90ctl-iq.rules 92-remoteg90ctl-audio.rules; do
         [[ -e $into/$rule ]] || install -m 0644 "$SRC/deploy/udev/$rule" "$into/"
     done
+    # Written by an earlier setup: without the part that keeps a desktop's sound
+    # off the radio's card (review W7).
+    if ${DESKTOP:-false} && ! grep -q PULSE_IGNORE "$into/92-remoteg90ctl-audio.rules"; then
+        warn "the computer's own sound may still use the radio's sound card: run sudo remoteg90ctl setup once more"
+    fi
 }
 
 # Before the services restart (review D11): a transmission under way is let

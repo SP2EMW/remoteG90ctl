@@ -10,4 +10,7 @@
 #
 # Install:  sudo cp deploy/udev/91-remoteg90ctl-iq.rules /etc/udev/rules.d/
 #           sudo udevadm control --reload, then unplug and plug the card in.
-SUBSYSTEM=="sound", KERNEL=="card*", ATTRS{idVendor}=="0d8c", ATTRS{idProduct}=="8810", ATTR{id}="G90IQ"
+#
+# ACP_IGNORE and PULSE_IGNORE: PipeWire and PulseAudio leave the card alone, for
+# every account and on the login screen: the server opens it directly through ALSA (decisions.md D35).
+SUBSYSTEM=="sound", KERNEL=="card*", ATTRS{idVendor}=="0d8c", ATTRS{idProduct}=="8810", ATTR{id}="G90IQ", ENV{ACP_IGNORE}="1", ENV{PULSE_IGNORE}="1"

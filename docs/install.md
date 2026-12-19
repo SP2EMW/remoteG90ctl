@@ -268,8 +268,11 @@ Go back to `level = "INFO"` after diagnosing.
 
 ## 5. Hardware checklist — before connecting for the first time
 
-The wizard `sudo remoteg90ctl setup` (section 0) walks you through this list
-itself; each item is described below. What is known about the G90 and the
+The wizard `sudo remoteg90ctl setup` (section 0) walks you through most of
+this list itself; each item is described below. **The wizard does not cover**,
+so do them by hand: the firmware version (step 1), the radio's screen blanking
+(step 2), measuring which line keys the radio (its default, RTS, is right for
+the DE-19) and killing the guard during a transmission. What is known about the G90 and the
 measurements: [g90-measurements.md](g90-measurements.md) — "item" in the text
 is the item number in that table. Do everything below **with the radio on a
 dummy load or at low power**. The results of the first pass through the list
@@ -479,7 +482,11 @@ sudo apt install libportaudio2
    Unplug the I/Q card and plug it in again, then check: `cat
    /proc/asound/cards` must show `[G90IQ ]` next to the card.
 2. **PipeWire without the I/Q card and the DE-19's card.** On a computer with
-   a desktop PipeWire takes every card. Switch both off in it: the server
+   a desktop PipeWire (or PulseAudio) takes every card. The udev rules `91`
+   and `92` keep both off these two, for every account and on the login screen
+   (`ACP_IGNORE`, `PULSE_IGNORE`); rules written by a setup up to 0.13.0rc4
+   lack that: run `sudo remoteg90ctl setup` once more. As a second layer,
+   switch both off in WirePlumber: the server
    opens them itself, and the DE-19's output is the radio's audio input, so
    no sound of the system or of another program may reach it (section 3 of
    AGENTS.md). `remoteg90ctl setup` writes both rules; by hand (WirePlumber
