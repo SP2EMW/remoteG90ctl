@@ -188,8 +188,12 @@ systemctl status remoteg90ctl-guard remoteg90ctl-server
   1. włącz radio (w trybie SSB, D23) i poczekaj, aż skończy rozruch;
   2. dopiero wtedy uruchom usługi: `sudo systemctl start remoteg90ctl-guard remoteg90ctl-server`.
 
-  Jeśli radio trzeba wyłączyć i włączyć, najpierw zatrzymaj usługi
-  (`sudo systemctl stop remoteg90ctl-server remoteg90ctl-guard`).
+  Jeśli radio trzeba wyłączyć i włączyć przy działających usługach: po pięciu
+  kolejnych pytaniach bez odpowiedzi serwer przestaje pytać (D74). Wyłącz radio,
+  poczekaj, aż strona pokaże **radio is on** (do 10 s), włącz radio i kliknij
+  przycisk, gdy radio skończy rozruch (albo `remoteg90ctl radio-on`). Do tego
+  czasu nadawanie i strojenie są zablokowane. Radio włączone wcześniej jest
+  nadal odpytywane w trakcie rozruchu.
 
 ## 3. Sprawdzenie w trybie symulatora
 

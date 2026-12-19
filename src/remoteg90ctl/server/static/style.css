@@ -47,6 +47,8 @@ header { display: flex; gap: 0.9em; align-items: baseline; padding: 0.3em 0.8em;
 #alerts { position: absolute; top: 0; left: 0; right: 0; z-index: 5; pointer-events: none; }
 #tx-bar { height: 0.6em; background: #e01010; }
 #checklist-warning { background: #6b3a00; color: #fff; padding: 0.3em 0.8em; font-weight: bold; }
+/* The alerts let clicks through to the spectrum; this one has a button. */
+#radio-silent { background: #a00000; color: #fff; padding: 0.3em 0.8em; font-weight: bold; pointer-events: auto; }
 #swr-warning { background: #b35900; color: #fff; padding: 0.3em 0.8em; font-weight: bold; }
 #tx-suspect { background: #d6b400; color: #1a1400; padding: 0.3em 0.8em; font-weight: bold; }
 #tx-warning { background: #a00000; color: #fff; padding: 0.3em 0.8em; font-weight: bold; }

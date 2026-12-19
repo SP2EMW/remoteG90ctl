@@ -42,7 +42,7 @@ from remoteg90ctl.server.alc import level_to_display
 from remoteg90ctl.server.audio_service import FRAME_TX_AUDIO, AudioService
 from remoteg90ctl.server.audio_service import HEADER as TX_HEADER
 from remoteg90ctl.server.callsign import looks_like_callsign
-from remoteg90ctl.server.cat import Cat, CatError
+from remoteg90ctl.server.cat import SILENT_MESSAGE, Cat, CatError
 from remoteg90ctl.server.clock import ClockWatch
 from remoteg90ctl.server.cluster import CLUSTER_REQUESTS, ClusterHub, check_target
 from remoteg90ctl.server.emcomm import (
@@ -102,6 +102,7 @@ from remoteg90ctl.server.protocol import (
     NOT_DATA_MODE,
     OUT_OF_BAND,
     POWER_TOO_HIGH,
+    RADIO_SILENT,
     REQUEST_PERMISSIONS,
     RF_GAIN_MISMATCH,
     RF_POWER_DISABLED,
@@ -371,6 +372,7 @@ class ServerCore:
     # True only while _end_tx clears the lease the guard still holds (tx_audio.stop).
     _ending_own_lease = False
     _config_change_until: float | None = None  # monotonic (D72)
+    _tuning = False  # an antenna tuning the guard has not ended yet (D74)
 
     def __init__(
         self,
@@ -399,11 +401,7 @@ class ServerCore:
             on_event=self._on_guard_event,
             on_connection=self._on_guard_connection,
         )
-        self.cat = Cat(
-            self.guard,
-            radio_address=config.radio.radio_address,
-            controller_address=config.radio.controller_address,
-        )
+        self.cat = self._make_cat()
         self.waterfall = self._attach_waterfall()
         # Last frequency and mode known from CAT (None until read).
         self.radio_hz: int | None = None
@@ -1093,7 +1091,27 @@ class ServerCore:
             return error(request.id, TX_BUSY, "a transmission is already active")
         if self.config_changing:
             return error(request.id, CONFIG_CHANGING, "the configuration is being replaced")
+        if self.cat.silent:
+            return error(request.id, RADIO_SILENT, SILENT_MESSAGE)
         return None
+
+    def _make_cat(self) -> Cat:
+        cat = Cat(
+            self.guard,
+            radio_address=self._config.radio.radio_address,
+            controller_address=self._config.radio.controller_address,
+        )
+        cat.may_fall_silent = self._may_fall_silent
+        cat.on_silent = self._on_radio_silent
+        return cat
+
+    def _may_fall_silent(self) -> bool:
+        """Not during a lease or a tuning: the guard ends a tuning on the power
+        meter readings this server asks for (D43, D74)."""
+        return self._tx is None and not self._tx_starting and not self._tuning
+
+    def _on_radio_silent(self, silent: bool) -> None:
+        self._broadcast(event("radio_silent", silent=silent))
 
     async def _handle_permitted(self, session: Session, request: Request) -> Message:
         if request.type == "server_restart":
@@ -1112,6 +1130,10 @@ class ServerCore:
             return self._emcomm_frequencies(session, request)
         if request.type == "js8_relay_set":
             return self._js8_relay_set(request)
+        if request.type == "radio_resume":
+            logger.info("radio_resume", extra=kv(source=session.context.source))
+            self.cat.resume()
+            return ok(request.id)
         try:
             return await self._dispatch(session, request)
         except GuardUnavailableError as exc:
@@ -1279,6 +1301,7 @@ class ServerCore:
             max_rf_power_w=self._config.safety.max_rf_power_w,
             js8=self._js8_keys(),
             hardware_checklist=self.hardware_checklist(),
+            radio_silent=self.cat.silent,
         )
 
     @property
@@ -2331,6 +2354,7 @@ class ServerCore:
             )
             if response.get("ok"):
                 self._tuned_at = time.monotonic()
+                self._tuning = True
         finally:
             self._tx_starting = False
         logger.warning(
@@ -2621,6 +2645,7 @@ class ServerCore:
             case "port_lost" | "line_fault" | "atu_tune_overrun" as name:
                 self._broadcast(event(name, message=message.get("message")))
             case "atu_tune_end":
+                self._tuning = False
                 # The page warns when the radio did not tune (owner, 2026-11-14).
                 self._broadcast(
                     event(
@@ -2676,6 +2701,7 @@ class ServerCore:
             if self._config.radio.mute_speaker:
                 self._mute_task = asyncio.get_running_loop().create_task(self._mute_speaker())
             return
+        self._tuning = False
         tx, self._tx = self._tx, None
         if tx is not None and not tx.session.closed:
             tx.session.send(event("tx_ended", lease=tx.token, reason="guard_disconnected"))

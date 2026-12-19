@@ -17,6 +17,11 @@ section 11:
 
 ### Safety
 
+- **A radio that does not answer is left alone** (decisions.md D74): after five
+  questions in a row without an answer the server sends it nothing more, since
+  CI-V traffic while the G90 boots is said to hang it, and refuses to transmit
+  or tune. When the radio has finished starting, click **radio is on** on the
+  page or run `remoteg90ctl radio-on`.
 - **The guard has a user of its own** (decisions.md D73, owner's decision
   after a review of the deployment): the server can no longer write the
   guard's lockout, duty history or TX log, nor signal the guard, and the guard

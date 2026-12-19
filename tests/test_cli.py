@@ -132,6 +132,13 @@ async def test_tx_unlock_and_port_open(system: System, capsys: pytest.CaptureFix
     assert "serial port open" in out
 
 
+async def test_radio_on(system: System, capsys: pytest.CaptureFixture[str]) -> None:
+    system.core.cat.silent = True
+    assert await run_cli(system, "radio-on") == 0
+    assert not system.core.cat.silent
+    assert "asked again" in capsys.readouterr().out
+
+
 async def test_hardware_tx_test_requires_dummy_load_flag(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
