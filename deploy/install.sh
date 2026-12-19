@@ -22,6 +22,7 @@
 set -euo pipefail
 
 APP_USER=remoteg90ctl
+GUARD_USER=remoteg90ctl-guard # the guard's own (decisions.md D73)
 PREFIX=/opt/remoteg90ctl
 VENV=$PREFIX/venv
 CONFIG_DIR=/etc/remoteg90ctl
@@ -159,13 +160,15 @@ place_code() {
         die "$PREFIX is not on the commit of $SRC ($COMMIT)"
 }
 
-say "Service user $APP_USER"
-if id "$APP_USER" >/dev/null 2>&1; then
-    echo "exists"
-else
-    useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$APP_USER"
-    echo "created"
-fi
+say "Service users $APP_USER and $GUARD_USER"
+for user in "$APP_USER" "$GUARD_USER"; do
+    if id "$user" >/dev/null 2>&1; then
+        echo "$user exists"
+    else
+        useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$user"
+        echo "$user created"
+    fi
+done
 if id -nG "$INVOKER" | tr ' ' '\n' | grep -qx "$APP_USER"; then
     echo "$INVOKER is already in group $APP_USER"
 else
@@ -244,6 +247,10 @@ else
     install -m 0640 -o root -g "$APP_USER" "$PREFIX/config/example.toml" "$CONFIG_DIR/config.toml"
     echo "installed config/example.toml (backend = \"simulator\")"
 fi
+# The guard's socket moved to a directory of its own (decisions.md D73): the
+# unit can write nowhere else. Only that key changes, and a roll-back undoes it.
+"$VENV/bin/python" -I -m remoteg90ctl.setup.guard_socket "$CONFIG_DIR/config.toml" ||
+    die "guard.socket_path in $CONFIG_DIR/config.toml could not be changed"
 # Refuse to continue with a configuration the programs would reject anyway.
 if ! "$VENV/bin/python" -I -c '
 import sys

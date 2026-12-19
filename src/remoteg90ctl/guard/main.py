@@ -8,13 +8,15 @@ blocks: sockets are non-blocking and a server that stops reading is
 disconnected, which ends any transmission.
 
 At most one client (the server) is connected; further connections are
-refused and logged (decisions.md D24.5).
+refused and logged (decisions.md D24.5). Connections of any other user than
+the server's are refused first (``--client-user``; decisions.md D73).
 """
 
 import argparse
 import contextlib
 import logging
 import os
+import pwd
 import selectors
 import signal
 import socket
@@ -52,8 +54,17 @@ _PEERCRED = struct.Struct("3i")
 
 
 class GuardServer:
-    def __init__(self, core: GuardCore, socket_path: Path, notifier: Notifier) -> None:
+    def __init__(
+        self,
+        core: GuardCore,
+        socket_path: Path,
+        notifier: Notifier,
+        client_uid: int | None = None,
+    ) -> None:
         self.core = core
+        # The only user whose connections are served; by default the guard's
+        # own, as when both run by hand. Installed, the server has another.
+        self.client_uid = os.geteuid() if client_uid is None else client_uid
         self.socket_path = socket_path
         self.notifier = notifier
         self._selector = selectors.DefaultSelector()
@@ -198,6 +209,12 @@ class GuardServer:
             return
         conn.setblocking(False)
         pid, uid, gid = _peer_credentials(conn)
+        if uid != self.client_uid:
+            # AGENTS.md rule 5: the server is the guard's only client. Checked
+            # by the kernel's word, not by the socket's mode alone.
+            logger.warning("client_refused_wrong_user", extra=kv(pid=pid, uid=uid, gid=gid))
+            conn.close()
+            return
         if self._client is not None:
             logger.warning("second_client_rejected", extra=kv(pid=pid, uid=uid, gid=gid))
             with contextlib.suppress(OSError):
@@ -332,7 +349,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="remoteg90ctl-guard", description="remoteG90ctl PTT guard (sole owner of the port)"
     )
     parser.add_argument("--config", type=Path, required=True, help="path to the TOML config")
+    parser.add_argument(
+        "--client-user",
+        help="the only user whose connections are served (default: the guard's own)",
+    )
     args = parser.parse_args(argv)
+    client_uid = None
+    if args.client_user is not None:
+        try:
+            client_uid = pwd.getpwnam(args.client_user).pw_uid
+        except KeyError:
+            sys.stderr.write(f"remoteg90ctl-guard: --client-user: no user {args.client_user!r}\n")
+            return 2
     try:
         config = load_config(args.config)
     except ConfigError as exc:
@@ -351,7 +379,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     setup_logging(config.logging.level)
 
     core = GuardCore(config, make_port_factory(config.radio))
-    server = GuardServer(core, config.guard.socket_path, Notifier())
+    server = GuardServer(core, config.guard.socket_path, Notifier(), client_uid)
     install_signal_handlers(server)
     try:
         server.serve_forever()

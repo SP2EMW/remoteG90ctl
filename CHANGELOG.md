@@ -17,6 +17,22 @@ section 11:
 
 ### Safety
 
+- **The guard has a user of its own** (decisions.md D73, owner's decision
+  after a review of the deployment): the server can no longer write the
+  guard's lockout, duty history or TX log, nor signal the guard, and the guard
+  serves connections of the server's user only. Until now any program of the
+  operator's account could connect to the guard while the server was down. The
+  installer moves an existing station over: it adds the user
+  `remoteg90ctl-guard`, changes `guard.socket_path` in `config.toml`, and
+  goes back by itself if the services do not come up. Reading the TX log now
+  needs `sudo`.
+- A `config.toml` is taken only from the server itself, no longer from any
+  program of the operator's account, and a file from the page may not change
+  `radio.ptt_line`, `radio.identity`, `server.listen` or
+  `server.allowed_hosts` either.
+- After repeated failures the guard's restarts come ever less often (2 s to
+  60 s, with systemd 254 or newer): every start keys the radio for an instant.
+- Both services may use only the system calls an ordinary service needs.
 - **The setup leaves no program running with transmitting on** (decisions.md
   D56, from a review of the deployment): after the test transmissions the
   services are stopped, however that part ends — done, left out, Ctrl+C or a

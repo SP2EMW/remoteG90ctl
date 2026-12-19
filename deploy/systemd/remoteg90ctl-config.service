@@ -13,7 +13,10 @@ Description=remoteG90ctl: apply an uploaded config.toml
 [Service]
 Type=oneshot
 ExecStart=/opt/remoteg90ctl/venv/bin/remoteg90ctl-config-apply
-TimeoutStartSec=120
+# Two restarts of both services (30 + 5 s each at most for the guard's start
+# and stop) and two looks of 25 s, with room to spare: cut off in the middle,
+# it would leave a new file that does not work (deployment review D2).
+TimeoutStartSec=300
 
 # Root, for /etc and systemctl; nothing else.
 NoNewPrivileges=yes

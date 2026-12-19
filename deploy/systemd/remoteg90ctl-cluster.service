@@ -51,6 +51,6 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 CapabilityBoundingSet=
 # /opt/remoteg90ctl is readable (the program); the rest of the station is not.
-InaccessiblePaths=-/etc/remoteg90ctl -/var/lib/remoteg90ctl -/var/lib/remoteg90ctl-server -/var/log/remoteg90ctl -/run/remoteg90ctl
+InaccessiblePaths=-/etc/remoteg90ctl -/var/lib/remoteg90ctl -/var/lib/remoteg90ctl-server -/var/log/remoteg90ctl -/run/remoteg90ctl -/run/remoteg90ctl-guard
 
 # Started by remoteg90ctl-cluster.socket; not enabled by itself.

@@ -15,6 +15,7 @@
 set -euo pipefail
 
 APP_USER=remoteg90ctl
+GUARD_USER=remoteg90ctl-guard # the guard's own (decisions.md D73)
 PREFIX=/opt/remoteg90ctl
 CONFIG_DIR=/etc/remoteg90ctl
 STATE_DIR=/var/lib/remoteg90ctl
@@ -23,6 +24,7 @@ SERVER_STATE_DIR=/var/lib/remoteg90ctl-server
 CLUSTER_STATE_DIR=/var/lib/remoteg90ctl-cluster
 LOG_DIR=/var/log/remoteg90ctl
 RUN_DIR=/run/remoteg90ctl
+GUARD_RUN_DIR=/run/remoteg90ctl-guard
 UNIT_DIR=/etc/systemd/system
 # Server first: it depends on the guard. Stopping the guard lowers DTR/RTS.
 UNITS=(remoteg90ctl-config.path remoteg90ctl-config.service
@@ -76,7 +78,7 @@ if [[ -L $CLI_LINK ]]; then
     rm -f "$CLI_LINK"
 fi
 rm -rf "$PREFIX"
-rm -rf "$RUN_DIR"
+rm -rf "$RUN_DIR" "$GUARD_RUN_DIR"
 echo "removed $UNIT_DIR/remoteg90ctl-*.service and .socket, $CLI_LINK, $PREFIX, $RUN_DIR"
 
 if ! $PURGE; then
@@ -91,10 +93,12 @@ fi
 say "Purging configuration, state, TX log, accounts, station log and user"
 rm -rf "$CONFIG_DIR" "$STATE_DIR" "$SERVER_STATE_DIR" "$LOG_DIR" "$CLUSTER_STATE_DIR" /var/lib/private/remoteg90ctl-cluster
 echo "removed $CONFIG_DIR, $STATE_DIR, $SERVER_STATE_DIR, $LOG_DIR, $CLUSTER_STATE_DIR"
-if id "$APP_USER" >/dev/null 2>&1; then
-    userdel "$APP_USER"
-    echo "removed user $APP_USER"
-fi
+for user in "$GUARD_USER" "$APP_USER"; do
+    if id "$user" >/dev/null 2>&1; then
+        userdel "$user"
+        echo "removed user $user"
+    fi
+done
 # userdel keeps the group while other users are members of it.
 if getent group "$APP_USER" >/dev/null; then
     groupdel "$APP_USER"

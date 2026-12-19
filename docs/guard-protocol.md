@@ -6,8 +6,13 @@ to the guard (AGENTS.md rule 5).
 
 ## Transport
 
-- Unix stream socket at `guard.socket_path`, mode `0660` (owner and group of the
-  service only).
+- Unix stream socket at `guard.socket_path`, mode `0660`, in a directory that
+  only the guard and the server can enter (decisions.md D73).
+- **Only the server's user is served** (`remoteg90ctl-guard --client-user NAME`,
+  set in the systemd unit; without it the guard's own user). The guard asks
+  the kernel who connects (`SO_PEERCRED`) and closes any other connection
+  without an answer, before anything else, with `client_refused_wrong_user`
+  in the log.
 - **At most one client.** A second connection receives one `busy` error and is
   closed; the first connection is unaffected.
 - JSON Lines: one UTF-8 JSON object per line, terminated by `\n`. A line longer

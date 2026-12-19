@@ -94,14 +94,16 @@ wielokrotnym uruchomieniu, nie nadpisuje istniejącej konfiguracji):
 sudo deploy/install.sh --start      # instalacja/aktualizacja z lokalnego repozytorium
 sudo deploy/services.sh --stop      # zatrzymanie usług i wyłączenie autostartu (--start, --status)
 sudo deploy/uninstall.sh            # cofnięcie; zostawia konfigurację, dziennik TX i stan blokady
-sudo deploy/uninstall.sh --purge    # cofnięcie razem z danymi (także kontami i dziennikiem łączności) i użytkownikiem remoteg90ctl
+sudo deploy/uninstall.sh --purge    # cofnięcie razem z danymi (także kontami i dziennikiem łączności) i oboma użytkownikami systemowymi
 ```
 
 ## 1. Użytkownik, katalogi, program
 
 ```sh
-# Użytkownik usług; członkowie grupy remoteg90ctl mogą używać CLI.
+# Użytkownik serwera; członkowie grupy remoteg90ctl mogą używać CLI.
 sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin remoteg90ctl
+# Osobny użytkownik strażnika (decisions.md D73); nikt inny nie należy do jego grupy.
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin remoteg90ctl-guard
 sudo usermod -aG remoteg90ctl "$USER"        # wyloguj się i zaloguj ponownie
 
 # Program w /opt/remoteg90ctl, środowisko w /opt/remoteg90ctl/venv
@@ -114,9 +116,10 @@ sudo install -d -m 0750 -o root -g remoteg90ctl /etc/remoteg90ctl
 sudo install -m 0640 -o root -g remoteg90ctl config/example.toml /etc/remoteg90ctl/config.toml
 ```
 
-Katalogi `/run/remoteg90ctl` (gniazda) i `/var/lib/remoteg90ctl` (trwała
-blokada TX, historia cyklu pracy i dziennik TX) tworzy systemd na podstawie
-pliku usługi strażnika. Konfiguracja z dziennikiem TX w
+Katalogi `/run/remoteg90ctl-guard` (gniazdo strażnika, tylko dla serwera) i
+`/var/lib/remoteg90ctl` (trwała blokada TX, historia cyklu pracy i dziennik TX;
+odczyt tylko przez `sudo`) tworzy systemd na podstawie pliku usługi strażnika,
+a `/run/remoteg90ctl` (gniazdo CLI) — serwera. Konfiguracja z dziennikiem TX w
 `/var/log/remoteg90ctl/tx.jsonl` (dawne ustawienie domyślne) dalej działa, ale
 `install.sh` odmawia, jeśli ten katalog jest w RAM (tmpfs) — przenieś wtedy
 plik i ścieżkę, jak w sekcji 8.2.

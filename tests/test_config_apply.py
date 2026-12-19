@@ -312,3 +312,56 @@ def test_a_file_that_differs_on_the_disk_replaces_nothing(
     with pytest.raises(OSError, match="differs"):
         config_apply.write_like(target, EXAMPLE.encode(), target.stat())
     assert target.read_text() == EXAMPLE
+
+
+# Who may stage a file, and what else it may not change (deployment review
+# 2026-12-19, W9, D3; decisions.md D73).
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "key"),
+    [
+        ('ptt_line = "rts"', 'ptt_line = "dtr"', "radio.ptt_line"),
+        ("127.0.0.1:8078", "127.0.0.1:9000", "server.listen"),
+        ('# allowed_hosts = ["host', 'allowed_hosts = ["host', "server.allowed_hosts"),
+    ],
+)
+def test_a_file_from_the_page_cannot_cut_the_station_off(old: str, new: str, key: str) -> None:
+    changed = EXAMPLE.replace(old, new)
+    assert changed != EXAMPLE
+    assert validate(changed) == []
+    assert any(p.startswith(key) for p in validate(changed, EXAMPLE))
+
+
+def test_a_file_the_server_did_not_stage_is_refused(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged, config = files
+    staged.write_text(CHANGED)
+    real = os.fstat
+
+    def anothers(fd: int) -> os.stat_result:
+        info = list(real(fd))
+        info[stat.ST_UID] += 1
+        return os.stat_result(info)
+
+    monkeypatch.setattr(config_apply.os, "fstat", anothers)
+    system = FakeSystem()
+    outcome = apply(staged, config, system)
+    assert outcome is not None
+    assert (outcome.status, system.restarts) == ("refused", 0)
+    assert "not put there by the server" in outcome.message
+    assert config.read_text() == EXAMPLE
+    assert not staged.exists()
+
+
+def test_a_directory_in_the_files_place_does_not_stay_there(files: tuple[Path, Path]) -> None:
+    """The path unit would start the helper over and over."""
+    staged, config = files
+    staged.mkdir()
+    (staged / "inside").write_text("x")
+    outcome = apply(staged, config, FakeSystem())
+    assert outcome is not None
+    assert outcome.status == "refused"
+    assert not staged.exists()
+    assert apply(staged, config, FakeSystem()) is None

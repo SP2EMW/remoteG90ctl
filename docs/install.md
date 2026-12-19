@@ -98,14 +98,16 @@ and 2; safe to run repeatedly, never overwrites an existing configuration):
 sudo deploy/install.sh --start      # install/update from the local repository
 sudo deploy/services.sh --stop      # stop the services and disable autostart (--start, --status)
 sudo deploy/uninstall.sh            # undo; keeps the configuration, the TX log and the lockout state
-sudo deploy/uninstall.sh --purge    # undo, together with the data (also the accounts and the station log) and the remoteg90ctl user
+sudo deploy/uninstall.sh --purge    # undo, together with the data (also the accounts and the station log) and the two system users
 ```
 
 ## 1. User, directories, program
 
 ```sh
-# The service user; members of the remoteg90ctl group may use the CLI.
+# The server's user; members of the remoteg90ctl group may use the CLI.
 sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin remoteg90ctl
+# The guard's own user (decisions.md D73); nobody else belongs to its group.
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin remoteg90ctl-guard
 sudo usermod -aG remoteg90ctl "$USER"        # log out and back in
 
 # The program in /opt/remoteg90ctl, its environment in /opt/remoteg90ctl/venv
@@ -118,9 +120,11 @@ sudo install -d -m 0750 -o root -g remoteg90ctl /etc/remoteg90ctl
 sudo install -m 0640 -o root -g remoteg90ctl config/example.toml /etc/remoteg90ctl/config.toml
 ```
 
-The directories `/run/remoteg90ctl` (sockets) and `/var/lib/remoteg90ctl`
-(the durable TX lockout, the duty-cycle history and the TX log) are created
-by systemd from the guard's unit file. A configuration with the TX log in
+The directories `/run/remoteg90ctl-guard` (the guard's socket, for the server
+only) and `/var/lib/remoteg90ctl` (the durable TX lockout, the duty-cycle
+history and the TX log; readable with `sudo` only) are created by systemd from
+the guard's unit file, `/run/remoteg90ctl` (the CLI's socket) from the
+server's. A configuration with the TX log in
 `/var/log/remoteg90ctl/tx.jsonl` (an older default) still
 works, but `install.sh` refuses if that directory is in RAM (tmpfs) — then
 move the file and the path as in section 8.2.

@@ -33,6 +33,7 @@ VENV=$PREFIX/venv
 CONFIG_DIR=/etc/remoteg90ctl
 CONFIG=$CONFIG_DIR/config.toml
 APP_USER=remoteg90ctl
+GUARD_USER=remoteg90ctl-guard # owns the guard's state (decisions.md D73)
 UNITS=(remoteg90ctl-server.service remoteg90ctl-guard.service)
 # The units' StateDirectory= and LogsDirectory=: nothing else is restored to.
 GUARD_STATE=/var/lib/remoteg90ctl
@@ -147,7 +148,9 @@ fi
 ARCHIVE=$1
 [[ -f $ARCHIVE ]] || die "$ARCHIVE not found"
 [[ -x $VENV/bin/python ]] || die "no installation in $PREFIX: run deploy/install.sh first"
-id "$APP_USER" >/dev/null 2>&1 || die "no user $APP_USER: run deploy/install.sh first"
+for user in "$APP_USER" "$GUARD_USER"; do
+    id "$user" >/dev/null 2>&1 || die "no user $user: run deploy/install.sh first"
+done
 for unit in "${UNITS[@]}"; do
     if ! $CHECK && systemctl is-active --quiet "$unit"; then
         die "$unit is running; stop it first: sudo systemctl stop ${UNITS[*]}"
@@ -202,16 +205,16 @@ if on_tmpfs "$(dirname "$TX_LOG")"; then
 fi
 
 # The known files only; never overwrite state that is already here.
-RESTORE=()  # "source target mode" triples
+RESTORE=()  # "source target mode owner" quadruples
 for name in "${GUARD_FILES[@]}"; do
     file=$(staged_file "$STAGE/guard/$name")
-    if [[ -n $file ]]; then RESTORE+=("$file" "$GUARD_DIR/$name" 0640); fi
+    if [[ -n $file ]]; then RESTORE+=("$file" "$GUARD_DIR/$name" 0640 "$GUARD_USER"); fi
 done
 for name in "${SERVER_FILES[@]}"; do
     file=$(staged_file "$STAGE/server/$name")
-    if [[ -n $file ]]; then RESTORE+=("$file" "$SERVER_DIR/$name" 0600); fi
+    if [[ -n $file ]]; then RESTORE+=("$file" "$SERVER_DIR/$name" 0600 "$APP_USER"); fi
 done
-for ((i = 1; i < ${#RESTORE[@]}; i += 3)); do
+for ((i = 1; i < ${#RESTORE[@]}; i += 4)); do
     [[ ! -e ${RESTORE[i]} ]] || die "${RESTORE[i]} exists; remove it first if it is to be replaced"
 done
 TX_SOURCE=$(staged_file "$STAGE/tx.jsonl")
@@ -230,17 +233,20 @@ if [[ -e $CONFIG ]]; then
     echo "kept the old configuration as $CONFIG.before-restore"
 fi
 install -m 0640 -o root -g "$APP_USER" "$STAGE/config.toml" "$CONFIG"
-install -d -m 0750 -o "$APP_USER" -g "$APP_USER" "$GUARD_DIR" "$SERVER_DIR" "$(dirname "$TX_LOG")"
-for ((i = 0; i < ${#RESTORE[@]}; i += 3)); do
-    install -m "${RESTORE[i + 2]}" -o "$APP_USER" -g "$APP_USER" "${RESTORE[i]}" "${RESTORE[i + 1]}"
+install -d -m 0750 -o "$APP_USER" -g "$APP_USER" "$SERVER_DIR"
+# With what may be there already, so that nothing in it stays another's.
+install -d -m 0700 -o "$GUARD_USER" -g "$GUARD_USER" "$GUARD_DIR" "$(dirname "$TX_LOG")"
+chown -R --no-dereference "$GUARD_USER:$GUARD_USER" "$GUARD_DIR" "$(dirname "$TX_LOG")"
+for ((i = 0; i < ${#RESTORE[@]}; i += 4)); do
+    install -m "${RESTORE[i + 2]}" -o "${RESTORE[i + 3]}" -g "${RESTORE[i + 3]}" "${RESTORE[i]}" "${RESTORE[i + 1]}"
 done
 if [[ -n $TX_SOURCE ]]; then
-    install -m 0640 -o "$APP_USER" -g "$APP_USER" "$TX_SOURCE" "$TX_LOG"
+    install -m 0640 -o "$GUARD_USER" -g "$GUARD_USER" "$TX_SOURCE" "$TX_LOG"
 fi
 
 echo "restored:"
 echo "  $CONFIG"
-for ((i = 1; i < ${#RESTORE[@]}; i += 3)); do echo "  ${RESTORE[i]}"; done
+for ((i = 1; i < ${#RESTORE[@]}; i += 4)); do echo "  ${RESTORE[i]}"; done
 if [[ -n $TX_SOURCE ]]; then
     echo "  $TX_LOG"
 else

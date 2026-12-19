@@ -113,8 +113,9 @@ duty_max_tx_s = 420
 
 # The guard: the only process that opens the radio's port.
 [guard]
-# Unix socket between the guard and the server, its only client.
-socket_path = "/run/remoteg90ctl/guard.sock"
+# Unix socket between the guard and the server, its only client; in a directory
+# only these two can enter (decisions.md D73).
+socket_path = "/run/remoteg90ctl-guard/guard.sock"
 # The TX log (AGENTS.md rule 7) lives with the guard's state, on persistent
 # storage: some systems keep /var/log in RAM (DietPi), and install.sh refuses a
 # TX log on tmpfs.
