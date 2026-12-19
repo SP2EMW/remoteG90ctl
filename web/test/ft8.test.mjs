@@ -485,3 +485,42 @@ test("the TX tone and level are kept within their limits, also from a file", () 
   assert.equal(txLevel(-99, -10), -40);
   assert.equal(txLevel(null, -10), 0); // Number(null) is 0, a valid level
 });
+
+test("the server's clock set back: the cycles begin anew at once", () => {
+  const collector = new CycleCollector("FT8", RATE);
+  const cycles = [];
+  collector.onCycle = (cycle) => cycles.push(cycle.startMs);
+  const frame = new Float32Array(FRAME).fill(1);
+  const half = 2 * 15 * 50;
+  for (let seq = 0; seq < half; seq++) pushWithClock(collector, seq, T0 / 1000, frame);
+  for (let seq = half; seq < 2 * half; seq++) pushWithClock(collector, seq, T0 / 1000 - 600, frame);
+  assert.deepEqual(cycles, [T0, T0 + 15000, T0 + 30000 - 600_000, T0 + 45000 - 600_000]);
+  // A correction of a second or two still skips only what was heard already.
+  cycles.length = 0;
+  for (let seq = 2 * half; seq < 3 * half; seq++) pushWithClock(collector, seq, T0 / 1000 - 602, frame);
+  assert.deepEqual(cycles, [T0 + 60_000 - 600_000]);
+});
+
+test("noise above what the radio passes does not fold onto the signals", async () => {
+  // ft8ts interpolates from 48 kHz without a filter (interface review 2026-12-19, D8).
+  const answers = [];
+  const before = globalThis.self;
+  globalThis.self = { postMessage: (m) => answers.push(m) };
+  await import("../../src/remoteg90ctl/server/static/ft8-worker.js");
+  const worker = globalThis.self;
+  globalThis.self = before;
+  let seed = 5;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const gauss = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+  for (const [mode, encode, snr, seconds] of [["FT8", encodeFT8, -17, 15], ["FT4", encodeFT4, -11, 7.5]]) {
+    const sigma = 0.05;
+    const level = Math.sqrt(2 * 10 ** (snr / 10) * ((sigma * sigma) / 24000) * 2500);
+    const samples = new Float32Array(seconds * RATE).map(() => sigma * gauss());
+    const wanted = ["CQ SP1ABC JO82", "CQ DL1XYZ JO62", "CQ OK1AA JN79"];
+    wanted.forEach((msg, i) => upsample(encode(msg, { baseFrequency: 600 + 800 * i })).forEach((v, k) => (samples[k + RATE / 2] += level * v)));
+    worker.onmessage({ data: { mode, startMs: T0, samples, sampleRate: RATE, depth: 3 } });
+    const answer = answers.pop();
+    assert.equal(answer.error, undefined);
+    assert.deepEqual(answer.decodes.map((d) => d.msg).sort(), [...wanted].sort(), mode);
+  }
+});

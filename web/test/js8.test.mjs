@@ -20,6 +20,7 @@ import {
   JS8_DIAL_HZ,
   to12k,
   tonesOf,
+  dropOldest,
 } from "../../src/remoteg90ctl/server/static/js8.js";
 
 // The generator's 87 rows (JS8.cpp "parity"), 87 columns each.
@@ -322,4 +323,12 @@ test("a heartbeat's tone: a free place in 500-1000 Hz, as JS8Call-improved", asy
   const full = new Map();
   for (let t = 490; t <= 1010; t += 20) full.set(t, now - 1000);
   assert.equal(findFreeTone(full, now, random), 500);
+});
+
+test("a long list lets the stations heard longest ago go", () => {
+  const heard = new Map([["A", 5], ["B", 1], ["C", 9], ["D", 2]]);
+  dropOldest(heard, 2, (at) => at);
+  assert.deepEqual([...heard.keys()], ["A", "C"]);
+  dropOldest(heard, 2, (at) => at);
+  assert.equal(heard.size, 2);
 });

@@ -196,3 +196,47 @@ test("text is cut into plain parts and callsigns", () => {
   assert.deepEqual(splitCalls("UR 599 TU "), ["UR 599 TU "]);
   assert.deepEqual(splitCalls("OK1ABC/P"), [{ call: "OK1ABC/P" }]);
 });
+
+// Interface review 2026-12-19, W2: keying spreads a strong signal, and each
+// peak beside it got a channel that then moved onto the same tone.
+test("one station has one channel, however strong", () => {
+  for (const level of [0.05, 0.15, 0.5]) {
+    seed = 7;
+    const skimmer = new CwSkimmer(RATE);
+    let most = 0;
+    let last = [];
+    skimmer.onUpdate = (channels) => {
+      last = channels;
+      most = Math.max(most, channels.filter((c) => c.text.trim() !== "" && Math.abs(c.toneHz - 800) < 400).length);
+    };
+    const signals = [
+      { text: "CQ CQ DE SP2EMW SP2EMW K", hz: 800, speed: 24, level },
+      { text: "CQ TEST DL1XYZ DL1XYZ K", hz: 1900, speed: 22, level: 0.05 },
+    ];
+    const samples = audio(signals, 0.1);
+    for (let i = 0; i < samples.length; i += 960) skimmer.push(samples.subarray(i, i + 960));
+    assert.equal(most, 1, `level ${level}`);
+    assert.deepEqual(last.filter((c) => c.call !== null).map((c) => c.call), ["SP2EMW", "DL1XYZ"], `level ${level}`);
+  }
+});
+
+test("a station next to a stronger one keeps its channel", () => {
+  seed = 17;
+  const skimmer = new CwSkimmer(RATE);
+  let last = [];
+  skimmer.onUpdate = (channels) => (last = channels);
+  const signals = [
+    { text: "CQ CQ DE SP2EMW SP2EMW K", hz: 800, speed: 24, level: 0.3 },
+    { text: "CQ TEST DL1XYZ DL1XYZ K", hz: 950, speed: 22, level: 0.1 },
+  ];
+  const samples = audio(signals, 0.05);
+  for (let i = 0; i < samples.length; i += 960) skimmer.push(samples.subarray(i, i + 960));
+  assert.deepEqual(last.filter((c) => c.call !== null).map((c) => c.call), ["SP2EMW", "DL1XYZ"]);
+});
+
+test("a channel's text does not grow without end", () => {
+  const channel = new CwChannel(700);
+  channel.text = "E".repeat(5000);
+  channel.push(new Float32Array(8000));
+  assert.equal(channel.text.length, 2000);
+});
