@@ -191,6 +191,22 @@ section 11:
 
 ### Fixed
 
+- **What the page shows** (from a review of the interface):
+  - after a refused change split and ATU go back to what the radio has;
+  - FT8/FT4 decodes of the band just left no longer appear under the new one,
+    where a click would have called the station on the wrong band;
+  - a refused deletion of a QSO says so, and the open log is read again after
+    the connection comes back;
+  - clicks on the CW and DX cluster lists are no longer lost while the list
+    is drawn anew;
+  - the FT8 and beacon scans count a band only once the radio has reported
+    its frequency, and stop if it does not within 15 s;
+  - `/R` (a rover) is no longer taken for European Russia;
+  - the band list and the memory of each band use the bands of the account's
+    ITU region (160, 80 and 40 m are wider in Regions 2 and 3); in Region 1,
+    and in where the page may transmit, nothing has changed;
+  - the error window gives UTC, the connection dot blinks at most three times
+    a second, and controls without a name have one for screen readers.
 - **Decoders in the browser** (from a review of the interface):
   - the CW window lists a strong station once; until now it could take up to
     seven of the eight places;

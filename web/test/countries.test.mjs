@@ -58,6 +58,9 @@ test("KG4 is Guantanamo Bay only with two letters after it", () => {
 
 test("portable and other parts after a slash", () => {
   assert.equal(countryOf("SP2EMW/P"), "Poland");
+  assert.equal(countryOf("SP2EMW/R"), "Poland"); // a rover, not Russia
+  assert.equal(countryOf("K1ABC/R"), countryOf("K1ABC"));
+  assert.equal(countryOf("R/SP2EMW"), countryOf("SP2EMW"));
   assert.equal(countryOf("DL/SP2EMW"), "Fed. Rep. of Germany");
   assert.equal(countryOf("SP2EMW/DL"), "Fed. Rep. of Germany");
   assert.equal(countryOf("F/SP2EMW/P"), "France");

@@ -9,7 +9,7 @@
 // redrawn) and SDR++ (zoom as a window of the band, max of merged bins), see
 // docs/third-party.md. No code is copied.
 
-import { BANDS, bandOf, modeForRetune, stillUnkept, type Unkept, voiceMode } from "./bandmode.js";
+import { BANDS, bandOf, inBandOfAnyRegion, modeForRetune, stillUnkept, type Unkept, useRegion, voiceMode } from "./bandmode.js";
 import { FRAME_AUDIO, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
 import {
   CYCLE_MS,
@@ -181,7 +181,8 @@ import {
 } from "./sstv-send.js";
 import { stampCallsign } from "./sstv-stamp.js";
 import { isOperatorActivity, PttKeys } from "./ptt-keys.js";
-import { RefusedChanges } from "./refused-changes.js";
+import { drawUnlessPressed } from "./pressed.js";
+import { READ_BACK, RefusedChanges } from "./refused-changes.js";
 
 const PROTOCOL_VERSION = 1;
 const FRAME_WATERFALL = 0x01;
@@ -1307,7 +1308,10 @@ class Connection {
       this.send("get_rf_gain");
       this.send("get_s_meter");
       void this.request("get_bandplan").then((answer) => {
-        if (answer.ok === true) this.view.setBandplan(answer as unknown as Bandplan);
+        if (answer.ok !== true) return;
+        const plan = answer as unknown as Bandplan;
+        useRegion(plan.region);
+        this.view.setBandplan(plan);
       });
       this.loadEmergency();
       this.resources.connected();
@@ -1401,7 +1405,7 @@ class Connection {
 
   // The controls show what was asked for: after a refusal, what the radio has.
   private readAgain(): void {
-    const reads = ["get_frequency", "get_mode", "get_power_meter", "get_front_end", "get_agc", "get_nb", "get_rf_gain"];
+    const reads = [...new Set(Object.values(READ_BACK))];
     this.refused.reading(reads.map((type) => this.send(type)));
   }
 
@@ -1996,6 +2000,9 @@ class Radio {
   // What the radio reported last, to put the controls back when a change is
   // not sent (the FT8 band scan goes on, owner's decision 2026-11-27).
   private reportedHz: number | null = null;
+  get reportedFrequencyHz(): number | null {
+    return this.reportedHz;
+  }
   private reported = { atu: null as boolean | null, nb: null as [boolean, number] | null, agc: "", frontEnd: "" };
 
   revertControls(): void {
@@ -2323,10 +2330,10 @@ const ALC_TITLE =
 // Pause after the last keystroke in the power field before it is sent.
 const SPEED_KEY = "remoteg90ctl.waterfallSpeed";
 // Connection dot: one blink per second for every KBPS_PER_HZ kbit/s received,
-// kept between a slow pulse and a flicker the eye can still follow.
+// kept between a slow pulse and three blinks a second, the most WCAG allows.
 const KBPS_PER_HZ = 100;
 const BLINK_MIN_HZ = 0.5;
-const BLINK_MAX_HZ = 6;
+const BLINK_MAX_HZ = 3;
 // Lines merged into one sent line per speed (server/waterfall.py SPEEDS).
 const SPEED_MERGE: Record<string, number> = { fast: 1, medium: 2, slow: 4, slower: 10, slowest: 20 };
 
@@ -2403,10 +2410,10 @@ function oldBandSettings(key: string): Record<string, unknown> {
 function loadBandMemory(): Record<string, number> {
   const old = oldBandSettings(BAND_MEMORY_KEY);
   const memory: Record<string, number> = {};
-  for (const [name, low, high] of BANDS) {
+  for (const [name] of BANDS) {
     const own = loadSetting(bandSetting(BAND_MEMORY_KEY, name));
     const hz = own !== null ? Number(own) : old[name];
-    if (typeof hz === "number" && Number.isInteger(hz) && hz >= low && hz <= high) memory[name] = hz;
+    if (typeof hz === "number" && Number.isInteger(hz) && inBandOfAnyRegion(name, hz)) memory[name] = hz;
   }
   return memory;
 }
@@ -3187,7 +3194,7 @@ const errorBox = {
   list: el<HTMLElement>("errors-list"),
   heading: el<HTMLElement>("errors-heading"),
   show(text: string, kind: "error" | "info" = "error"): void {
-    const now = new Date().toLocaleTimeString([], { hour12: false });
+    const now = `${new Date().toISOString().slice(11, 19)} UTC`; // as the rest of the page
     // The same message again (e.g. a lost port reported by every request):
     // one line with a count and the latest time, not a list of copies
     // (owner's report 2026-11-17: six identical lines).
@@ -4603,6 +4610,12 @@ class StationLog {
     connection.onEvent = (message) => {
       if (message.event === "log_changed" && !this.box.hidden) void this.refresh();
     };
+    // QSOs saved elsewhere while the connection was down.
+    const opened = connection.onOpen;
+    connection.onOpen = () => {
+      opened();
+      if (!this.box.hidden) void this.refresh();
+    };
   }
 
   private toggle(): void {
@@ -4741,7 +4754,10 @@ class StationLog {
     remove.addEventListener("click", (e) => {
       e.stopPropagation();
       if (window.confirm(`Delete the QSO with ${qso.call} on ${formatDate(qso.qso_date)}?`)) {
-        void this.connection.request("log_delete", { qso_id: qso.id }).then(() => this.refresh());
+        void this.connection.request("log_delete", { qso_id: qso.id }).then((answer) => {
+          this.error.textContent = answer.ok === true ? "" : `Not deleted: ${String(answer.message ?? answer.error)}`;
+          void this.refresh();
+        });
       }
     });
     const td = document.createElement("td");
@@ -6646,6 +6662,7 @@ class DigitalReceiver {
   }
 
   private tune(): void {
+    this.tunings++;
     this.tunedAt = performance.now();
     const dial = DIAL_HZ[this.stored.mode][this.stored.band];
     this.connection.send("set_mode", { mode: "U-D" });
@@ -6816,6 +6833,7 @@ class DigitalReceiver {
     this.busy = true;
     this.busySince = performance.now();
     this.dialOf.set(cycle.startMs, this.radio.frequencyHz);
+    this.decodingTuning = this.tunings;
     this.coverageOf.set(cycle.startMs, cycle.coverage);
     // Before one of our transmissions: a quicker depth, so that the answer
     // goes out in the very next cycle.
@@ -6838,6 +6856,9 @@ class DigitalReceiver {
     this.coverageOf.delete(answer.startMs);
     const lost = coverage < 0.995 ? `, ${(100 * (1 - coverage)).toFixed(0)}% of the audio missing` : "";
     if (this.collector === null) return; // stopped meanwhile
+    // Another band or mode since: in the list under it, a click would call the
+    // station on the wrong band.
+    if (this.decodingTuning !== this.tunings) return;
     if (answer.error !== undefined) {
       this.state.textContent = `${label}: decoder error`;
       errorBox.show(`FT8/FT4 decoder: ${answer.error}`);
@@ -6906,6 +6927,8 @@ class DigitalReceiver {
   // the operator touching the page (cannot be turned off).
 
   private tunedAt = -Infinity;
+  private tunings = 0; // each Start and change of band or mode
+  private decodingTuning = 0; // the one the cycle at the decoder is from
 
   private installTx(): void {
     // Also what was stored or imported (front-end review D7).
@@ -7853,9 +7876,11 @@ class RttyReceiver {
       const name = document.createElement("input");
       name.className = "rtty-macro-name";
       name.value = macro.name;
+      name.setAttribute("aria-label", `macro ${index + 1}: name`);
       const text = document.createElement("input");
       text.className = "rtty-macro-text";
       text.spellcheck = false;
+      text.setAttribute("aria-label", `macro ${index + 1}: text`);
       text.value = macro.text.replace(/\n/g, "\\n");
       const save = (): void => {
         this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: text.value.replace(/\\n/g, "\n") };
@@ -8139,10 +8164,12 @@ class CwWindow {
     });
     this.skimmer.onUpdate = (signals) => {
       this.last = signals;
-      this.render();
+      this.drawRows();
       this.showMarks();
     };
   }
+
+  private readonly drawRows = drawUnlessPressed(this.rows, window, () => this.render());
 
   // A DX cluster spot (D63): the window opens and reading starts.
   open(): Promise<void> {
@@ -9094,8 +9121,9 @@ class ClusterWindow {
     }
   }
 
+  private readonly drawRows = drawUnlessPressed(this.rows, window, () => this.render());
   private readonly drawSpots = atMostEvery(SPOTS_DRAWN_MS, () => {
-    this.render(); // nothing while the window is closed
+    this.drawRows(); // nothing while the window is closed
     this.showOnWaterfall();
     this.onSpots();
   });
@@ -9268,7 +9296,8 @@ const ESTIMATE_EVERY_MS = 60_000;
 const SCAN_RF_GAIN = 50; // % during the FT8 and beacon scans (owner's decision 2026-12-09)
 const SCAN_PERIODS_MAX = 4; // 15 s periods on a band: 1 to this many, the operator's choice (2026-12-07)
 const SCAN_PERIODS_KEY = "ft8scan.periods"; // kept on the account
-const SCAN_TUNE_WAIT_MS = 5000; // for the radio to report the calling frequency
+const SCAN_TUNE_WAIT_MS = 5000; // a reading of the old frequency may come this long after tuning
+const SCAN_CONFIRM_MS = 15_000; // for the radio to report the new frequency; else the scan ends
 const SCAN_AUDIO_DELAY_MS = 1000; // older audio may still be from the band before
 const SCAN_STORE_KEY = "remoteg90ctl.ft8BandScan"; // localStorage: this browser
 const SCAN_BANDS_KEY = "ft8scan.bands"; // the bands chosen, kept on the account
@@ -9502,9 +9531,14 @@ class Ft8BandScan {
     const since = performance.now();
     const wait = (): void => {
       if (!this.running || this.dial !== dial) return;
-      if (this.radio.frequencyHz === dial || performance.now() - since > SCAN_TUNE_WAIT_MS) {
+      // As the radio reported it, not as the page shows what it asked for.
+      if (this.radio.reportedFrequencyHz === dial) {
         this.countFrom = this.lastClock + SCAN_AUDIO_DELAY_MS;
         this.onChange();
+        return;
+      }
+      if (performance.now() - since > SCAN_CONFIRM_MS) {
+        this.stop(`the radio did not confirm ${(dial / 1e6).toFixed(4)} MHz in ${SCAN_CONFIRM_MS / 1000} s`);
         return;
       }
       window.setTimeout(wait, 200);
@@ -9833,9 +9867,14 @@ class BeaconScan {
     const since = performance.now();
     const wait = (): void => {
       if (!this.running || this.dial !== dial) return;
-      if (this.radio.frequencyHz === dial || performance.now() - since > SCAN_TUNE_WAIT_MS) {
+      // As the radio reported it, not as the page shows what it asked for.
+      if (this.radio.reportedFrequencyHz === dial) {
         this.countFrom = this.lastClock + SCAN_AUDIO_DELAY_MS;
         this.onChange();
+        return;
+      }
+      if (performance.now() - since > SCAN_CONFIRM_MS) {
+        this.stop(`the radio did not confirm ${(dial / 1e6).toFixed(4)} MHz in ${SCAN_CONFIRM_MS / 1000} s`);
         return;
       }
       window.setTimeout(wait, 200);
