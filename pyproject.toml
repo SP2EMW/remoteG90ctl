@@ -38,9 +38,21 @@ dev = [
     "types-pyserial>=3.5",
 ]
 
+# The installer builds the program as root: exact versions of what runs then,
+# not whatever is newest that day (deployment review 2026-12-19, W10). They are
+# not in uv.lock, so a dependency audit looks at these too.
 [build-system]
-requires = ["hatchling>=1.26"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
+
+[tool.uv]
+build-constraint-dependencies = [
+    "packaging==26.4",
+    "pathspec==1.1.1",
+    "pluggy==1.7.0",
+    "tomlkit==0.15.3",
+    "trove-classifiers==2026.9.21.13",
+]
 
 [tool.hatch.version]
 path = "src/remoteg90ctl/__init__.py"

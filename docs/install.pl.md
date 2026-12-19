@@ -56,7 +56,11 @@ umie przejąć pracy (starsze), jest odrzucane, zanim cokolwiek się zmieni.
 Konkretne wydanie: `REMOTEG90CTL_RELEASE=v0.10.1rc1` (także kandydat nowszy od
 ostatniego wydania bez sufiksu). Gałąź zamiast wydań:
 `REMOTEG90CTL_BRANCH=main` — kod rozwojowy, niesprawdzony na radiu; instalacja
-śledząca gałąź śledzi ją przy kolejnych uruchomieniach.
+śledząca gałąź śledzi ją przy kolejnych uruchomieniach. Zmienne wpisuje
+się **po** `sudo` (ustawione przed nim giną):
+```sh
+curl -fsSL https://raw.githubusercontent.com/SP2EMW/remoteG90ctl/main/install.sh | sudo REMOTEG90CTL_RELEASE=v0.13.0rc4 bash
+```
 
 **Log instalacji:** `~/remoteg90ctl-install.log` (Twoje konto, prawa 0600) —
 wszystko, co widać na ekranie, i pełne wyjście każdego długiego kroku; każde
@@ -805,6 +809,13 @@ dziennik TX jest w `/var/lib` i nie ginie. Gdy coś trzeba zbadać, zapisz
    Tailscale i biblioteki systemowe instalator tylko instaluje, nie aktualizuje:
    rób to sam (`sudo apt update && sudo apt upgrade`, na DietPi też
    `dietpi-update`), także przy włączonych automatycznych aktualizacjach.
+   **Do 0.13.0rc4** `sudo ~/remoteG90ctl/install.sh` tylko instalował kod,
+   który już miał: z tych wydań aktualizuj poleceniem z sekcji 0. Katalog
+   sklonowany samodzielnie jest zawsze instalowany taki, jaki jest.
+   Aktualizacja zostawia reguły udev kart dźwiękowych (`91-…`, `92-…`), które
+   kreator zapisał dla Twoich kart, przed restartem usług czeka na koniec
+   nadawania i ostrzega, gdy radio nie jest w SSB (restart kluczuje je na
+   chwilę, D23).
 3. Sekcje 1–6 obowiązują jak na każdym komputerze, ze sprawdzeniem nazw: port
    (`/dev/serial/by-id/`), karty (`arecord -l`, `/dev/snd/by-id/`), reguły udev.
    Nie podłączaj drugiego adaptera CH340 (nazwa portu radia nie jest unikalna,

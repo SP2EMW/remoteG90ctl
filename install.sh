@@ -5,7 +5,8 @@
 # program as systemd services (docs/install.md section 1).
 #
 #   curl -fsSL <address of this file> | sudo bash
-#   sudo ./install.sh                      # from a checkout, the same
+#   sudo ~/remoteG90ctl/install.sh         # later: the same (update)
+#   sudo ./install.sh                      # from a checkout of your own: that code
 #   sudo ./install.sh --restore FILE.tgz   # ... with the state from deploy/backup.sh
 #   sudo ./uninstall.sh                    # removes it all again (uninstall.sh)
 #
@@ -24,7 +25,7 @@
 # real G90; while there is none, the newest candidate (vX.Y.ZrcN). A checkout
 # that follows a branch keeps following it.
 #
-# Environment:
+# Environment (after sudo: ... | sudo REMOTEG90CTL_RELEASE=v0.13.0rc4 bash):
 #   REMOTEG90CTL_REPO     where to clone from (default below; a private copy
 #                         needs an SSH key or a token in the address)
 #   REMOTEG90CTL_RELEASE  a release to install instead of the newest (a tag)
@@ -58,7 +59,7 @@ while (($#)); do
             shift 2
             ;;
         -h | --help)
-            sed -n '4,34p' "${BASH_SOURCE[0]:-$0}" 2>/dev/null || true
+            sed -n '4,35p' "${BASH_SOURCE[0]:-$0}" 2>/dev/null || true
             exit 0
             ;;
         *)
@@ -194,6 +195,53 @@ fetch_code() {
     echo "$($fresh && echo cloned into || echo updated) $SRC ($(as_owner git -C "$SRC" rev-parse --short HEAD))"
 }
 
+# Run as a file: is there code to fetch first? Yes in the clone this installer
+# made: it is there to be updated, and "sudo ~/remoteG90ctl/install.sh" used to
+# install the same code again and call it up to date (deployment review
+# 2026-12-19, W3). No in a checkout of the user's own, whose code is installed
+# as it is, nor after the first stage has just fetched it (REMOTEG90CTL_FETCHED).
+must_fetch() {
+    [[ ${REMOTEG90CTL_FETCHED:-} != "$SRC" ]] || return 1
+    if grep -qsxF "clone $SRC" "$RECORD_DIR/changes"; then return 0; fi
+    [[ -z $RELEASE && -z $BRANCH ]] ||
+        die "$SRC is a checkout of your own: check the release or branch out there yourself, or use the curl command (docs/install.md), which fetches it"
+    return 1
+}
+
+# The udev rules: 90 (nothing else opens the radio's port) is the program's;
+# 91 and 92 name this computer's sound cards and are written by the setup for
+# the cards it found, so an update never replaces them (review W6).
+install_udev_rules() {
+    local into=$1 rule
+    install -m 0644 "$SRC/deploy/udev/90-remoteg90ctl-serial.rules" "$into/"
+    for rule in 91-remoteg90ctl-iq.rules 92-remoteg90ctl-audio.rules; do
+        [[ -e $into/$rule ]] || install -m 0644 "$SRC/deploy/udev/$rule" "$into/"
+    done
+}
+
+# Before the services restart (review D11): a transmission under way is let
+# finish (the guard ends any after 180 s), and the mode is looked at, since
+# opening the port keys the radio for an instant (D23): nothing in SSB, a short
+# carrier in CW, AM or FM.
+CLI=/usr/local/bin/remoteg90ctl
+before_restart() {
+    local waited=0 mode
+    while ((waited < ${TX_WAIT_S:-185})) &&
+        timeout 5 "$CLI" status 2>/dev/null | grep -q '^transmitting:   YES'; do
+        ((waited)) || echo "the radio is transmitting: waiting until it ends"
+        sleep 1
+        waited=$((waited + 1))
+    done
+    mode=$(timeout 5 "$CLI" mode 2>/dev/null | head -n 1) || mode=""
+    case "$mode" in
+        *USB* | *LSB* | *U-D* | *L-D*) ;;
+        *)
+            warn "restarting keys the radio for an instant; it is in ${mode:-an unknown mode}. In CW, AM or FM that sends a short carrier: switch it to USB or LSB now (Ctrl+C stops here)"
+            sleep "${MODE_WAIT_S:-10}"
+            ;;
+    esac
+}
+
 # Sourced (the tests): the functions only.
 (return 0 2>/dev/null) && return 0
 
@@ -260,10 +308,20 @@ say "Code"
 script=${BASH_SOURCE[0]:-}
 here=""
 [[ -n $script && -f $script ]] && here=$(dirname "$script")
+fetch=true
 if [[ -n $here && -f $here/pyproject.toml && -d $here/.git ]]; then
     SRC=$(cd "$here" && pwd)
-    echo "this checkout: $SRC"
-else
+    if [[ ${REMOTEG90CTL_FETCHED:-} != "$SRC" ]]; then echo "this checkout: $SRC"; fi
+    if must_fetch; then
+        fetch_code
+        export REMOTEG90CTL_FETCHED=$SRC
+        exec "$SRC/install.sh" "${ARGS[@]}"
+    fi
+    fetch=false
+    [[ ${REMOTEG90CTL_FETCHED:-} == "$SRC" ]] ||
+        echo "its code is installed as it is; nothing newer is fetched (the curl command in docs/install.md does)"
+fi
+if $fetch; then
     record owner "$OWNER"
     if ! command -v git >/dev/null; then
         for package in git ca-certificates; do
@@ -275,6 +333,7 @@ else
     SRC=$OWNER_HOME/remoteG90ctl
     fetch_code
     echo "handing over to its own installer"
+    export REMOTEG90CTL_FETCHED=$SRC
     exec "$SRC/install.sh" "${ARGS[@]}"
 fi
 
@@ -393,7 +452,7 @@ echo "tailscale: $(tailscale version 2>/dev/null | head -1)"
 # ---- The program ----
 
 say "Program"
-install -m 0644 "$SRC"/deploy/udev/9[0-2]-remoteg90ctl-*.rules /etc/udev/rules.d/
+install_udev_rules /etc/udev/rules.d
 udevadm control --reload
 udevadm trigger --subsystem-match=tty --subsystem-match=sound
 
@@ -423,6 +482,7 @@ fi
 
 if ! $FRESH; then
     say "Updated: restarting the services"
+    before_restart
     systemctl restart remoteg90ctl-guard.service remoteg90ctl-server.service
     sleep 3
     "$SRC/deploy/services.sh" --status
