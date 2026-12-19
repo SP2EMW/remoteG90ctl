@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bandOf, modeForRetune, stillUnkept, voiceMode } from "../../src/remoteg90ctl/server/static/bandmode.js";
+import { bandOf, inBandOfAnyRegion, modeForRetune, stillUnkept, useRegion, voiceMode } from "../../src/remoteg90ctl/server/static/bandmode.js";
 
 const base = {
   beforeHz: 7_100_000,
@@ -61,4 +61,18 @@ test("a digital spot's U-D is not the band's mode while the radio stays in it", 
   assert.equal(stillUnkept(unkept, 3_592_600, "L-D"), false); // the operator chose another mode
   assert.equal(stillUnkept(unkept, 7_040_000, "U-D"), false); // another band
   assert.equal(stillUnkept(null, 3_592_600, "U-D"), false);
+});
+
+test("the bands are those of the account's ITU region", (t) => {
+  t.after(() => useRegion(1));
+  const names = () => [1_805_000, 3_850_000, 3_950_000, 7_250_000, 14_200_000].map((hz) => bandOf(hz));
+  useRegion(null); // no locator: as Region 1, and no mode set on 7.2-7.3 MHz (rule 18)
+  assert.deepEqual(names(), [undefined, undefined, undefined, undefined, "20m"]);
+  useRegion(2);
+  assert.deepEqual(names(), ["160m", "80m", "80m", "40m", "20m"]);
+  assert.equal(modeForRetune({ ...base, beforeHz: 14_200_000, hz: 7_250_000, intended: "U-D" }), "L-D");
+  useRegion(3);
+  assert.deepEqual(names(), ["160m", "80m", undefined, undefined, "20m"]);
+  assert.equal(inBandOfAnyRegion("40m", 7_250_000), true);
+  assert.equal(inBandOfAnyRegion("40m", 7_350_000), false);
 });

@@ -14,9 +14,9 @@ CALLS.forEach((list, index) => list.split(" ").forEach((call) => void (call !== 
 const LONGEST = Math.max(...Array.from(BY_PREFIX.keys(), (p) => p.length));
 // Places told from a neighbour only by whole calls: "3D2/c" beside "3D2".
 const BESIDE = COUNTRIES.flatMap(([, , , , primary], index) => (primary.includes("/") ? [{ base: primary.split("/")[0], index }] : []));
-// Parts after "/" that say how, not where: /P, /M, /MM, /AM, /QRP, /A, /B
-// (beacon), /LH, and a call area digit (W1ABC/4).
-const NOT_A_PLACE = /^(P|M|MM|AM|QRP|QRPP|A|B|LH|\d)$/;
+// Parts after "/" that say how, not where: /P, /M, /MM, /AM, /R (rover, usual
+// in FT8; not R for Russia), /QRP, /A, /B (beacon), /LH, and a call area digit (W1ABC/4).
+const NOT_A_PLACE = /^(P|M|MM|AM|R|QRP|QRPP|A|B|LH|\d)$/;
 // What a call says about the place: the whole call without /P and the like,
 // and its part that carries the prefix: DL/SP2EMW -> DL, SP2EMW/P -> SP2EMW.
 export function placeParts(call) {

@@ -297,7 +297,7 @@
         <label title="The picture under the texts">picture <select id="sstv-send-source"><option value="logo">logo</option><option value="received">received (shown above)</option><option value="file">file…</option><option value="camera">camera…</option></select></label>
         <input id="sstv-send-file" type="file" accept="image/*" hidden>
         <input id="sstv-send-camera" type="file" accept="image/*" capture="environment" hidden>
-        <label title="Calling CQ: this text at the top, &quot;de&quot; and your callsign at the bottom"><input type="radio" name="sstv-send-kind" value="cq" checked> CQ <input id="sstv-send-cq" value="CQ SSTV" size="10" maxlength="20"></label>
+        <label title="Calling CQ: this text at the top, &quot;de&quot; and your callsign at the bottom"><input type="radio" name="sstv-send-kind" value="cq" checked> CQ <input id="sstv-send-cq" aria-label="Text of the CQ" value="CQ SSTV" size="10" maxlength="20"></label>
         <label title="Answering a station: its call and report at the top, &quot;de&quot;, your callsign and 73 at the bottom"><input type="radio" name="sstv-send-kind" value="reply"> reply <input id="sstv-send-reply" placeholder="SP1ABC 595" size="10" maxlength="20"></label>
         <label title="The level of the signal to the radio, before the server's limiter">level <input id="sstv-send-level" type="number" min="-40" max="0" step="1" value="-10"> dB</label>
       </div>
@@ -472,10 +472,10 @@
       <div id="tx-suspect" role="alert" hidden title="The S-meter fell from S1 or more to below its scale and stays there; the radio does that while transmitting. A removed antenna or the RF gain turned down look the same.">The radio may be transmitting (S-meter muted) — microphone PTT, TUNE or VOX?</div>
       <div id="tx-bar" hidden title="The radio is transmitting"></div>
     </div>
-    <canvas id="spectrum"></canvas>
-    <canvas id="scale"></canvas>
+    <canvas id="spectrum" role="img" aria-label="Spectrum of the received signals"></canvas>
+    <canvas id="scale" role="img" aria-label="Frequency scale with the bands"></canvas>
     <div id="fall-wrap">
-      <canvas id="waterfall"></canvas>
+      <canvas id="waterfall" role="img" aria-label="Waterfall of the received signals"></canvas>
       <div id="passband" hidden></div>
       <div id="tx-band" hidden></div>
       <div id="rtty-line-0" class="rtty-line" hidden></div>
@@ -538,7 +538,7 @@
         </select>
       </label>
       <label title="The radio's noise blanker: on / off, and its level 0-10 (its width is set only in the radio's menu); not while transmitting"><input type="checkbox" id="nb-on"> NB
-        <select id="nb-level">
+        <select id="nb-level" aria-label="Noise blanker level">
           <option value="" hidden>—</option>
           <option>0</option><option>1</option><option>2</option><option>3</option>
           <option>4</option><option>5</option><option>6</option><option>7</option>
@@ -669,7 +669,7 @@
       <button id="tx-preset-save-1" type="button" title="Save the current settings as Custom 1 (DX and Local stay as they are)">Save 1</button>
       <button id="tx-preset-save-2" type="button" title="Save the current settings as Custom 2 (DX and Local stay as they are)">Save 2</button>
       <span id="tx-eq" title="Graphic equaliser, ±12 dB per band; double-click a slider to reset it"></span>
-      <label title="Noise gate: mutes the microphone between words, below the threshold"><input type="checkbox" id="tx-gate"> gate <input type="number" class="num" id="tx-gate-db" enterkeyhint="done" min="-80" max="-20" step="1"> <span id="tx-gate-db-value"></span></label>
+      <label title="Noise gate: mutes the microphone between words, below the threshold"><input type="checkbox" id="tx-gate"> gate <input type="number" class="num" id="tx-gate-db" aria-label="Noise gate threshold, dB" enterkeyhint="done" min="-80" max="-20" step="1"> <span id="tx-gate-db-value"></span></label>
       <label title="Compressor: evens out the speech level (adds about 6 ms delay)"><input type="checkbox" id="tx-comp"> compressor</label>
       <label title="Compressor threshold">threshold <input type="number" class="num" id="tx-comp-db" enterkeyhint="done" min="-50" max="0" step="1"> <span id="tx-comp-db-value"></span></label>
       <label title="Compression ratio">ratio

@@ -6,10 +6,7 @@
 // (the band list, a typed frequency, a click or a drag on the waterfall, the
 // arrow keys). A band never used gets the mode usual on it: L-D below 10 MHz,
 // U-D above. Pure functions; the Radio class in app.ts wires them.
-// Amateur bands the G90 transmits on, IARU Region 1 edges in Hz (Poland's 60 m
-// allocation). Picking a band tunes to the last frequency used there in this
-// browser, or to the middle of the band (owner's request).
-export const BANDS = [
+const REGION_1 = [
     ["160m", 1810000, 2000000],
     ["80m", 3500000, 3800000],
     ["60m", 5351500, 5366500],
@@ -21,6 +18,26 @@ export const BANDS = [
     ["12m", 24890000, 24990000],
     ["10m", 28000000, 29700000],
 ];
+// Where the other regions' bands are wider (as BANDS in bandplan.py).
+const WIDER = {
+    2: [["160m", 1800000, 2000000], ["80m", 3500000, 4000000], ["40m", 7000000, 7300000]],
+    3: [["160m", 1800000, 2000000], ["80m", 3500000, 3900000]],
+};
+export function bandsOf(region) {
+    const wider = WIDER[region ?? 1] ?? [];
+    return REGION_1.map((band) => wider.find(([name]) => name === band[0]) ?? band);
+}
+// The bands of the account's ITU region; Region 1 until it is known. They only
+// name the band and remember its frequency and mode: where the page may
+// transmit the server decides (AGENTS.md rule 17).
+export let BANDS = bandsOf(1);
+export function useRegion(region) {
+    BANDS = bandsOf(region);
+}
+// A frequency remembered for a band: checked before the region is known.
+export function inBandOfAnyRegion(name, hz) {
+    return [1, 2, 3].some((region) => bandsOf(region).some(([band, low, high]) => band === name && hz >= low && hz <= high));
+}
 const LOWER_SIDEBAND_BELOW_HZ = 10000000;
 export function bandOf(hz) {
     return BANDS.find(([, low, high]) => hz >= low && hz <= high)?.[0];
