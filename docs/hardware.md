@@ -8,7 +8,7 @@ one G90 with firmware 1.81: [g90-measurements.md](g90-measurements.md).
 | **Xiegu G90** | the transceiver, firmware 1.81 | CI-V address 0x70, 19200 baud; VOX off (it would bypass the guard) |
 | **Xiegu DE-19** | the radio's interface: USB serial (CH340) for CI-V and PTT, and a USB sound card (C-Media) for the radio's audio | PTT is its **RTS** line; every opening of the port keys the radio for a moment — start the guard with the radio in SSB |
 | **USB sound card for I/Q** | StarTech ICUSBAUDIO2D (C-Media, "Speed Dragon"), stereo at 96 kHz | the G90's rear I/Q output → the waterfall, about ±40 kHz around the VFO |
-| **Computer** | tested on a **Fujitsu Futro S740** with **DietPi (Debian 13 "trixie")** | another small computer with Debian may work; not tested |
+| **Computer** | tested on a **Fujitsu Futro S740** with **DietPi (Debian 13 "trixie")** | also run on a laptop with Ubuntu; the other systems named in [install.md](install.md) and ARM are not tested |
 
 ## Connections
 
