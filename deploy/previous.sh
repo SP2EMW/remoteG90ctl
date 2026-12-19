@@ -7,11 +7,14 @@
 # its configuration or does not start.
 #
 # Before anything changes, save_previous copies what the update replaces to
-# $PREFIX/previous: the commit, the Python environment and the systemd units.
+# $PREFIX/previous: the commit, the Python environment, the systemd units and the
+# configuration, which an update may adapt (decisions.md D73: the guard's socket).
+# The owner of the guard's state follows the unit's User= by itself: systemd
+# gives a StateDirectory= to the user the service starts as.
 # roll_back puts it back without the internet. restart_checked restarts the
 # services, sees that they came up, and rolls back when they did not.
 #
-# The caller sets PREFIX, VENV, UNIT_DIR, ALL_UNITS (every unit it installs)
+# The caller sets PREFIX, VENV, UNIT_DIR, CONFIG_DIR, ALL_UNITS (every unit it installs)
 # and UNITS (the guard and the server). Every removal stops the script when one
 # of them is empty ("${NAME:?}"), rather than reach outside.
 
@@ -26,6 +29,7 @@ save_previous() {
     for unit in "${ALL_UNITS[@]}"; do
         if [[ -e $UNIT_DIR/$unit ]]; then cp -p "$UNIT_DIR/$unit" "$new/units/"; fi
     done
+    if [[ -e $CONFIG_DIR/config.toml ]]; then cp -p "$CONFIG_DIR/config.toml" "$new/config.toml"; fi
     # A copy, not a move: the running services still read their files.
     if ! cp -a --reflink=auto "$VENV" "$new/venv"; then
         rm -rf "${PREFIX:?}/previous.new"
@@ -54,6 +58,11 @@ roll_back() {
             rm -f "${UNIT_DIR:?}/${unit:?}"
         fi
     done
+    if [[ -e $PREVIOUS/config.toml ]] &&
+        ! cmp -s "$PREVIOUS/config.toml" "$CONFIG_DIR/config.toml"; then
+        cp -p "$PREVIOUS/config.toml" "$CONFIG_DIR/.config.toml.back" &&
+            mv "$CONFIG_DIR/.config.toml.back" "$CONFIG_DIR/config.toml" || return 1
+    fi
     systemctl daemon-reload
     rm -rf "${PREFIX:?}/previous"
     echo "back at the earlier version ($(git -C "$PREFIX" rev-parse --short HEAD))"

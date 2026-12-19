@@ -90,6 +90,14 @@ LOCKED: tuple[tuple[str, Callable[[Config], object]], ...] = (
     ("server.require_tailnet_identity", lambda c: c.server.require_tailnet_identity),
     ("radio.backend", lambda c: c.radio.backend),
     ("radio.port", lambda c: c.radio.port),
+    # What keys the radio and how it is recognised, and the addresses of the
+    # page: a mistake there keys on the wrong line, or cuts remote access off
+    # while the services run, which no roll-back sees (deployment review
+    # 2026-12-19, W9; owner's decision).
+    ("radio.ptt_line", lambda c: c.radio.ptt_line),
+    ("radio.identity", lambda c: c.radio.identity),
+    ("server.listen", lambda c: c.server.listen),
+    ("server.allowed_hosts", lambda c: c.server.allowed_hosts),
 )
 # Switches a file from the page may turn off but not on.
 ONLY_OFF: tuple[tuple[str, Callable[[Config], bool]], ...] = (
@@ -152,12 +160,17 @@ def read_staged(path: Path, now: float) -> bytes | None:
     except FileNotFoundError:
         return None
     except OSError as exc:  # a link (ELOOP) or anything else: refused, and removed
-        path.unlink(missing_ok=True)
+        _out_of_the_way(path)
         raise ValueError(f"the staged file cannot be read: {exc.strerror or exc}") from exc
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("the staged file is not a regular file")
+        # Only the server stages a file, after the administrator's login: the
+        # directory is its own (RuntimeDirectory=), so must the file be
+        # (deployment review 2026-12-19, W9; decisions.md D73).
+        if info.st_uid != path.parent.stat().st_uid:
+            raise ValueError("the staged file was not put there by the server")
         if now - info.st_mtime > MAX_AGE_S:
             raise ValueError(f"the staged file is older than {MAX_AGE_S:.0f} s; upload it again")
         if info.st_size > MAX_CONFIG_BYTES:
@@ -168,7 +181,16 @@ def read_staged(path: Path, now: float) -> bytes | None:
         return data
     finally:
         os.close(fd)
+        _out_of_the_way(path)
+
+
+def _out_of_the_way(path: Path) -> None:
+    """The name free again, whatever is there: the path unit starts the helper
+    for as long as it exists (deployment review 2026-12-19, D3)."""
+    try:
         path.unlink(missing_ok=True)
+    except OSError:  # a directory
+        path.rename(path.with_name(f".{path.name}.refused-{time.time_ns()}"))
 
 
 def write_all(fd: int, data: bytes) -> None:

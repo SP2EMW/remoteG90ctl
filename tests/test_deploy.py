@@ -29,6 +29,7 @@ from remoteg90ctl.server import (
     logbook,
     mixer,
 )
+from remoteg90ctl.setup.guard_socket import move_socket
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = sorted([ROOT / "install.sh", ROOT / "uninstall.sh", *(ROOT / "deploy").glob("*.sh")])
@@ -312,6 +313,9 @@ class Installed:
         self.units = tmp_path / "units"
         self.calls = tmp_path / "calls"
         self.units.mkdir()
+        self.etc = tmp_path / "etc"
+        self.etc.mkdir()
+        (self.etc / "config.toml").write_text("old")
         tools = tmp_path / "tools"
         tools.mkdir()
         # A service is up when the installed program is not marked as broken.
@@ -350,7 +354,8 @@ fi
     def run(self, command: str) -> subprocess.CompletedProcess[str]:
         program = (
             'set -euo pipefail; die() { echo "$*" >&2; exit 1; }\n'
-            f'PREFIX="{self.opt}" VENV="{self.opt}/venv" UNIT_DIR="{self.units}"\n'
+            f'PREFIX="{self.opt}" VENV="{self.opt}/venv"\n'
+            f'UNIT_DIR="{self.units}" CONFIG_DIR="{self.etc}"\n'
             "UNITS=(guard.service server.service)\n"
             "ALL_UNITS=(guard.service server.service new.path)\n"
             f'. "{ROOT / "deploy" / "previous.sh"}"\n{command}'
@@ -363,9 +368,11 @@ fi
             check=False,
         )
 
-    def state(self) -> tuple[str, str, dict[str, str]]:
+    def state(self) -> tuple[str, str, str, dict[str, str]]:
+        assert [p.name for p in self.etc.iterdir()] == ["config.toml"]
         return (
             _git(self.opt, "rev-parse", "HEAD"),
+            (self.etc / "config.toml").read_text(),
             (self.opt / "venv" / "version").read_text(),
             {p.name: p.read_text() for p in self.units.iterdir()},
         )
@@ -375,6 +382,7 @@ fi
         (self.opt / "install.sh").write_text(version)
         _git(self.opt, "commit", "-qam", version)
         self.environment(version, guard=guard)
+        (self.etc / "config.toml").write_text(version)  # e.g. the guard's socket (D73)
         for name in ("guard.service", "server.service", "new.path"):
             (self.units / name).write_text(version)
 
@@ -536,6 +544,68 @@ def test_every_recorded_change_is_undone_by_the_uninstaller() -> None:
     uninstaller = (ROOT / "uninstall.sh").read_text()
     for kind in kinds:
         assert f"recorded {kind}" in uninstaller, kind
+
+
+def _unit(name: str) -> dict[str, list[str]]:
+    """A unit's settings; a setting may be given more than once."""
+    found: dict[str, list[str]] = {}
+    for key, value in re.findall(
+        r"^(\w+)=(.*)$", (ROOT / "deploy" / "systemd" / name).read_text(), re.M
+    ):
+        found.setdefault(key, []).extend(value.split())
+    return found
+
+
+def test_the_server_and_the_operator_cannot_reach_into_the_guard() -> None:
+    """decisions.md D73 (deployment review 2026-12-19, K2, K3): users of their
+    own, the guard's state closed, its socket for the server only."""
+    guard, server = _unit("remoteg90ctl-guard.service"), _unit("remoteg90ctl-server.service")
+    assert (guard["User"], guard["Group"]) == (["remoteg90ctl-guard"],) * 2
+    assert (server["User"], server["Group"]) == (["remoteg90ctl"],) * 2
+    command = guard["ExecStart"]
+    assert command[command.index("--client-user") + 1] == server["User"][0]
+    assert guard["StateDirectoryMode"] == guard["LogsDirectoryMode"] == ["0700"]
+    # The server enters the socket's directory by its group; the operator's
+    # account is added to group remoteg90ctl alone.
+    assert guard["RuntimeDirectory"] == guard["Group"]
+    assert guard["RuntimeDirectoryMode"] == ["0750"]
+    assert guard["Group"][0] in server["SupplementaryGroups"]
+    installer = (ROOT / "deploy" / "install.sh").read_text()
+    assert re.findall(r"usermod .*", installer) == ['usermod -aG "$APP_USER" "$INVOKER"']
+    example = load_config(ROOT / "config" / "example.toml")
+    assert example.guard.socket_path.parent == Path("/run") / guard["RuntimeDirectory"][0]
+    # Nobody but the server puts files into its own directory (W9).
+    assert server["RuntimeDirectory"] == ["remoteg90ctl"]
+    assert server["RuntimeDirectoryMode"] == ["0750"]
+    assert "-/var/lib/remoteg90ctl" in server["InaccessiblePaths"]
+    for unit in (guard, server):
+        assert unit["SystemCallFilter"] == ["@system-service"]  # no ptrace
+        assert unit["CapabilityBoundingSet"] == []
+        assert unit["NoNewPrivileges"] == ["yes"]
+
+
+def test_the_config_helper_has_time_to_go_back() -> None:
+    """Cut off in the middle it would leave the new file (review D2)."""
+    from remoteg90ctl.config_apply import STEADY_S, WAIT_S  # noqa: PLC0415
+
+    guard, server = _unit("remoteg90ctl-guard.service"), _unit("remoteg90ctl-server.service")
+    restart = sum(int(u["TimeoutStopSec"][0]) for u in (guard, server))
+    restart += int(guard["TimeoutStartSec"][0])
+    needed = 2 * (restart + WAIT_S + STEADY_S)
+    assert int(_unit("remoteg90ctl-config.service")["TimeoutStartSec"][0]) > 1.5 * needed
+
+
+def test_an_old_configuration_gets_the_new_socket_and_nothing_else(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    example = (ROOT / "config" / "example.toml").read_text()
+    old = example.replace("/run/remoteg90ctl-guard/guard.sock", "/run/remoteg90ctl/guard.sock")
+    assert old != example
+    config.write_text(old)
+    config.chmod(0o640)
+    assert move_socket(config) == Path("/run/remoteg90ctl-guard/guard.sock")
+    assert config.read_text() == example
+    assert config.stat().st_mode & 0o777 == 0o640
+    assert move_socket(config) is None  # once
 
 
 def test_purge_removes_every_directory_of_the_services() -> None:

@@ -563,6 +563,43 @@ outside. No locator or no frequency reading means refusal.
   band, and a lease could key for a moment before the check after the grant
   ended it.
 
+## D73. The guard has a user of its own
+
+**Decision** (owner, 2026-12-19, after a review of the deployment: K2, K3,
+W9, D1–D4, D12): the guard and the server no longer share a user, so that the
+guard goes on limiting transmissions whatever happens to the server.
+
+- **Users.** The guard runs as `remoteg90ctl-guard`, the server as
+  `remoteg90ctl` as before. The server can no longer write the guard's state
+  (lockout, duty history, TX log; also not through `/proc/<pid>/root`), signal
+  the guard, or take its open port from it.
+- **The guard's socket** is in `/run/remoteg90ctl-guard`, which only these two
+  can enter, and the guard serves connections of the server's user only: it
+  asks the kernel who connects (`SO_PEERCRED`). The operator's account, a
+  member of group `remoteg90ctl` for the CLI, could connect to the guard
+  before, past the accounts, the permissions and the band check.
+- **What stays with the server.** It still asks for transmissions, and the
+  band check (rule 17) is the server's: the guard limits how long and how
+  much, not where.
+- **An uploaded config.toml** (D72): `/run/remoteg90ctl` is now the server's
+  alone to write, and the helper takes only a file the directory's owner put
+  there. Besides the keys of D72, a file from the page may not change
+  `radio.ptt_line`, `radio.identity`, `server.listen` and
+  `server.allowed_hosts`.
+- **System calls** of both services are limited to `@system-service`: no
+  `ptrace`, `pidfd_getfd`, `mount` and the like.
+- **After repeated failures** the guard restarts ever less often, from 2 s up
+  to 60 s, since every start keys the radio for an instant (D23); it never
+  stops trying, as nobody may be near a remote station. This needs systemd
+  254; an older one stays at 2 s.
+- **Existing installations:** the installer adds the user and changes
+  `guard.socket_path` in `config.toml`, nothing else; systemd gives the state
+  directories to the new user at the guard's start. An update that does not
+  come up goes back, the configuration and the owners included.
+- **Accepted:** the DX cluster process may reach services on this computer
+  (`localhost`), the page included, which asks it for a login like anyone.
+  Blocking it could break name resolution through a local resolver.
+
 ## D72. config.toml from and to the page
 
 **Decision** (owner, 2026-12-15): the administrator can download the

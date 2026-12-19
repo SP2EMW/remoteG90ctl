@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Guard serving loop: socket protocol, single client, watchdog, signals, failures."""
 
+import contextlib
 import json
 import os
 import signal
@@ -20,6 +21,7 @@ import guard_helpers
 from guard_helpers import CTRL, RADIO, TIMEOUT, Harness, make_config, wait_for
 from remoteg90ctl.civ import read_frequency_request
 from remoteg90ctl.guard.main import STOP_SIGNALS, GuardServer, install_signal_handlers
+from remoteg90ctl.guard.main import main as guard_main
 from remoteg90ctl.guard.notify import Notifier
 from remoteg90ctl.guard.protocol import MAX_LINE_BYTES
 from remoteg90ctl.guard.state import RUNNING_FILE
@@ -362,6 +364,35 @@ def test_invalid_config_refuses_to_start(tmp_path: Path) -> None:
     )
     assert result.returncode == 2
     assert "safety.hard_limit_s: 300 s exceeds the safety limit of 180 s" in result.stderr
+
+
+def test_another_user_is_refused_whether_or_not_the_server_is_there(harness: Harness) -> None:
+    """AGENTS.md rule 5 (decisions.md D73; deployment review 2026-12-19, K2):
+    the kernel says who connects, and only the server's user is served."""
+    path = harness.config.guard.socket_path
+    server = GuardServer(harness.core, path, Notifier({}), client_uid=os.geteuid() + 1)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    wait_for(lambda: server.ready)
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            conn.settimeout(5)
+            conn.connect(str(path))
+            request = {"v": 1, "id": 1, "type": "tx_request", "source": "not-the-server"}
+            with contextlib.suppress(BrokenPipeError):
+                conn.sendall(json.dumps(request).encode() + b"\n")
+            with contextlib.suppress(ConnectionResetError):
+                assert conn.recv(1000) == b""  # closed without a word
+        assert not harness.ptt_active
+        assert harness.tx_events("tx_start") == []
+    finally:
+        server.request_stop()
+        thread.join(5)
+
+
+def test_an_unknown_client_user_stops_the_start(capsys: pytest.CaptureFixture[str]) -> None:
+    assert guard_main(["--config", "/nonexistent", "--client-user", "no-such-user-here"]) == 2
+    assert "no user" in capsys.readouterr().err
 
 
 def test_refuses_to_start_if_another_guard_listens(guard: RunningGuard, harness: Harness) -> None:

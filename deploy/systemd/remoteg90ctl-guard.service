@@ -11,32 +11,44 @@ After=local-fs.target
 [Service]
 Type=notify
 NotifyAccess=main
-ExecStart=/opt/remoteg90ctl/venv/bin/remoteg90ctl-guard --config /etc/remoteg90ctl/config.toml
+# Serves connections of the server's user only (decisions.md D73).
+ExecStart=/opt/remoteg90ctl/venv/bin/remoteg90ctl-guard --config /etc/remoteg90ctl/config.toml --client-user remoteg90ctl
 
 # The watchdog ping comes only from the safety loop (AGENTS.md rule 12): if the
 # loop hangs, systemd kills the process and the kernel drops DTR/RTS (HUPCL).
 WatchdogSec=5
+# It never gives up, since nobody may be near a remote station; but every start
+# opens the port, which keys the radio for an instant (D23), so after repeated
+# failures the pauses grow from 2 s to 60 s (systemd 254 or newer; an older one
+# ignores the two settings and stays at 2 s).
 Restart=always
 RestartSec=2
+RestartSteps=6
+RestartMaxDelaySec=60
+TimeoutStartSec=30
 TimeoutStopSec=5
 KillSignal=SIGTERM
 
-User=remoteg90ctl
-Group=remoteg90ctl
-SupplementaryGroups=dialout
+# A user of its own (decisions.md D73): the server, which talks to browsers,
+# must not be able to write the guard's state, signal it or look into it.
+# Group remoteg90ctl only to read the configuration.
+User=remoteg90ctl-guard
+Group=remoteg90ctl-guard
+SupplementaryGroups=dialout remoteg90ctl
 UMask=0007
 
-# /run/remoteg90ctl is shared with remoteg90ctl-server.service.
-RuntimeDirectory=remoteg90ctl
-RuntimeDirectoryMode=0770
-RuntimeDirectoryPreserve=yes
+# The guard's socket. The server enters through group remoteg90ctl-guard; the
+# operator's account is not in that group.
+RuntimeDirectory=remoteg90ctl-guard
+RuntimeDirectoryMode=0750
 # Persistent lockout state (AGENTS.md rule 13) and, by default, the TX log
-# (rule 7): /var/lib/remoteg90ctl
+# (rule 7): /var/lib/remoteg90ctl. systemd gives an older installation's
+# directory, with what is in it, to this user at the first start.
 StateDirectory=remoteg90ctl
-StateDirectoryMode=0750
+StateDirectoryMode=0700
 # The TX log of older configurations: /var/log/remoteg90ctl
 LogsDirectory=remoteg90ctl
-LogsDirectoryMode=0750
+LogsDirectoryMode=0700
 
 # Hardening. The guard needs no network at all (AGENTS.md rule 11); Unix
 # sockets keep working inside a private network namespace.
@@ -57,6 +69,13 @@ RestrictRealtime=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 CapabilityBoundingSet=
+ProtectProc=invisible
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+# What a service needs; without ptrace, pidfd_getfd, mount, module loading...
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 # Only USB serial devices. The chip in the DE-19 is not known yet (AGENTS.md
 # section 8, item 8b): ttyUSB covers FTDI/CH340/CP210x, ttyACM covers CDC-ACM.
 # If access is denied the guard reports the port unavailable and TX stays blocked.

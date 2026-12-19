@@ -106,7 +106,7 @@ browser / CLI
 - **guard** — a small, critical process. Owns the port, forwards CI-V frames (checking only addresses and command/sub-command against the allowlist), manages the TX lease, writes the TX log. A systemd service with `WatchdogSec` (sd_notify implemented with the standard library; signal source: rule 12). Persistent lockout state in the service's state directory (rule 13). No safety path in the guard depends on an answer from the server.
 - **server** — CI-V logic (frame encoding/decoding, frequency, mode, meters), relaying the lease, audio, waterfall, WebSocket, accounts, the browser UI.
 - **cluster** (`remoteg90ctl-cluster`) — a small process that keeps one telnet connection to the DX cluster set by the administrator and passes the spots to the server over a Unix socket. The only process with network access beyond loopback; it does not connect to the guard, the radio or the station log.
-- **guard ↔ server**: a Unix socket with file permissions (service owner/group only), versioned JSON Lines protocol, CI-V frames as hex: [docs/guard-protocol.md](docs/guard-protocol.md). Server protocol: [docs/server-protocol.md](docs/server-protocol.md).
+- **guard ↔ server**: separate system users (D73); a Unix socket that only these two can reach, the guard serving only the server's user; versioned JSON Lines protocol, CI-V frames as hex: [docs/guard-protocol.md](docs/guard-protocol.md). Server protocol: [docs/server-protocol.md](docs/server-protocol.md).
 - **Simulator**: a serial port implementation that behaves like a G90 (CI-V replies) and records the DTR/RTS state; used by the tests and the `simulator` backend.
 
 ## 5. Technology

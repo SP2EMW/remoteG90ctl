@@ -19,9 +19,18 @@ TimeoutStopSec=5
 User=remoteg90ctl
 Group=remoteg90ctl
 # The I/Q card (ALSA) is opened by this service only (decisions.md D35).
-SupplementaryGroups=audio
+# Group remoteg90ctl-guard: the way to the guard's socket (decisions.md D73).
+SupplementaryGroups=audio remoteg90ctl-guard
 UMask=0007
-# Uses /run/remoteg90ctl created by the guard unit (RuntimeDirectoryPreserve=yes).
+
+# The CLI's socket, and a config.toml uploaded from the page (D72). Only the
+# server writes here; members of group remoteg90ctl (the operator) may enter
+# and connect, not put files there. Kept when the server stops: the helper's
+# result is there.
+RuntimeDirectory=remoteg90ctl
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+
 # I/Q recordings (`remoteg90ctl iq record`), readable by group remoteg90ctl.
 # Accounts and login sessions (decisions.md D48) in /var/lib/remoteg90ctl-server.
 StateDirectory=remoteg90ctl-server remoteg90ctl-server/recordings
@@ -53,7 +62,15 @@ LockPersonality=yes
 # cffi callbacks would need write+execute memory.
 MemoryDenyWriteExecute=yes
 CapabilityBoundingSet=
-ReadWritePaths=/run/remoteg90ctl
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+# As the guard's: no ptrace, pidfd_getfd, mount... No ProtectProc: the Resources
+# window reads the guard's and tailscaled's /proc/<pid>/stat.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# The guard's lockout, duty history and TX log are none of its business.
+InaccessiblePaths=-/var/lib/remoteg90ctl -/var/log/remoteg90ctl
 
 [Install]
 WantedBy=multi-user.target

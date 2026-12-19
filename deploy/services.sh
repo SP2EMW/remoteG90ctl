@@ -15,6 +15,7 @@ set -euo pipefail
 GUARD=remoteg90ctl-guard.service
 SERVER=remoteg90ctl-server.service
 CLUSTER=remoteg90ctl-cluster.socket
+CONFIG_PATH=remoteg90ctl-config.path
 
 usage() {
     sed -n '4,11p' "$0"
@@ -43,6 +44,8 @@ need_root() {
 case "$1" in
     --stop)
         need_root
+        # First: an uploaded config.toml would start the services again (D4).
+        systemctl disable --now --quiet "$CONFIG_PATH" || true
         systemctl disable --now --quiet "$SERVER" || true
         systemctl disable --now --quiet "$CLUSTER" remoteg90ctl-cluster.service || true
         systemctl disable --now --quiet "$GUARD" || true
@@ -59,6 +62,7 @@ case "$1" in
         systemctl enable --now --quiet "$GUARD"
         systemctl enable --now --quiet "$SERVER"
         systemctl enable --now --quiet "$CLUSTER"
+        systemctl enable --now --quiet "$CONFIG_PATH"
         sleep 2
         show_status
         systemctl --no-pager --lines=0 status "$GUARD" | grep -E '^\s+Status:' || true
