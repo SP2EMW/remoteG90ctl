@@ -8,9 +8,11 @@
 // (FrameNumbers); here a decoder that numbers as Chrome does is simulated.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { FrameNumbers } from "../../src/remoteg90ctl/server/static/audio.js";
+import { CwChannel } from "../../src/remoteg90ctl/server/static/cw.js";
+import { FrameNumbers, silenceBad } from "../../src/remoteg90ctl/server/static/audio.js";
 import {
   CLOCK_BYTES,
   CycleCollector,
@@ -92,4 +94,30 @@ test("the numbers are kept for at most a second of frames", () => {
   assert.equal(numbers.decoded(), 70 - FrameNumbers.MAX_PENDING);
   numbers.clear();
   assert.equal(numbers.decoded(), null);
+});
+
+test("a broken sample becomes silence and stops nothing after it", () => {
+  const samples = Float32Array.of(0.5, NaN, -1.2, Infinity, 0, -Infinity, 1e30, -0.25);
+  silenceBad(samples);
+  assert.deepEqual([...samples], [0.5, 0, Math.fround(-1.2), 0, 0, 0, 0, -0.25]);
+  // A CW channel keeps a running sum: one NaN silenced it for good.
+  const tone = () => Float32Array.from({ length: 8000 }, (_, i) => (i % 2000 < 1000 ? Math.sin((2 * Math.PI * 700 * i) / 8000) : 0));
+  const keyed = (first) => {
+    const channel = new CwChannel(700);
+    channel.push(first);
+    for (let i = 0; i < 5; i++) channel.push(tone());
+    return channel.lastMarkAt > 0;
+  };
+  assert.equal(keyed(Float32Array.of(NaN)), false);
+  const checked = Float32Array.of(NaN);
+  silenceBad(checked);
+  assert.equal(keyed(checked), true);
+});
+
+test("what the Opus decoder gives is checked before anything hears it", () => {
+  const source = readFileSync(new URL("../src/audio.ts", import.meta.url), "utf8");
+  const output = source.slice(source.indexOf("output: (data: AudioData) =>"));
+  const checked = output.indexOf("silenceBad(samples)");
+  assert.ok(checked > output.indexOf("data.copyTo(samples"));
+  assert.ok(checked < output.indexOf("this.tap(seq, samples)"));
 });

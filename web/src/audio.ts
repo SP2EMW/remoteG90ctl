@@ -71,6 +71,16 @@ export interface RxStats {
   latencyMs: number | null;
 }
 
+// Samples that are no sound (not a number, infinite or absurdly large) become
+// silence. The filters of RTTY, CW and the listening keep their last results:
+// one such sample would stay in them and silence them for good (interface
+// review 2026-12-19, N1). Only a fault in the browser's Opus decoder could
+// give one. Decoded sound may go a little over 1.
+const LOUDEST_SAMPLE = 100;
+export function silenceBad(samples: Float32Array): void {
+  for (let i = 0; i < samples.length; i++) if (!(Math.abs(samples[i]) < LOUDEST_SAMPLE)) samples[i] = 0;
+}
+
 export class RxAudio {
   private readonly numbers = new FrameNumbers();
   private context: AudioContext | null = null;
@@ -162,6 +172,7 @@ export class RxAudio {
       output: (data: AudioData) => {
         const samples = new Float32Array(data.numberOfFrames);
         data.copyTo(samples, { planeIndex: 0, format: "f32-planar" });
+        silenceBad(samples);
         const seq = this.numbers.decoded() ?? Math.round(data.timestamp / 20000);
         data.close();
         this.dated(seq);

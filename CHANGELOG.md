@@ -195,6 +195,9 @@ section 11:
 
 ### Fixed
 
+- A broken sample from the browser's audio decoder is played as silence. It
+  would have silenced RTTY and CW reading and the listening until they were
+  started again; it has never been seen to happen.
 - **Documentation** (from a review of it): the README said that the
   configuration caps the power. It caps what the program sets; the power set
   on the radio itself goes on the air. The README and the install guide say
