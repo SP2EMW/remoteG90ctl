@@ -121,6 +121,11 @@ section 11:
   than every 30 s. When the guard has released PTT, what the card still
   buffers is dropped. A grant from the guard without its limits is given
   back at once.
+- **No sound server takes the radio's sound card** (AGENTS.md section 3, from
+  a review of the deployment): the udev rules of the two cards now keep
+  PipeWire and PulseAudio off them for every account and on the login screen,
+  not only WirePlumber of one account. On a desktop run `sudo remoteg90ctl
+  setup` once more; the installer says so.
 - **PipeWire leaves the DE-19's sound card alone** (AGENTS.md section 3, from
   a review of the server): on a computer with a desktop, `remoteg90ctl setup`
   now writes a WirePlumber rule for the DE-19's card too, not only for the
@@ -170,6 +175,8 @@ section 11:
 
 ### Fixed
 
+- The setup checks that ModemManager really leaves the radio's port alone, not
+  only that the udev rule's file is there.
 - The uninstaller removes a package it once added only when nothing else
   needs it: before, programs installed since could go with it, without a
   question. It leaves your own `tailscale serve` entries and a checkout with

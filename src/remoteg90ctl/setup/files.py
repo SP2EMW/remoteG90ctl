@@ -14,12 +14,17 @@ IQ_CARD = "G90IQ"
 
 
 def card_rule(name: str, vendor: str, product: str, what: str) -> str:
-    """A udev rule giving a USB sound card a stable ALSA name (AGENTS.md rule 8)."""
+    """A udev rule giving a USB sound card a stable ALSA name (AGENTS.md rule 8).
+
+    And keeping PipeWire (ACP_IGNORE) and PulseAudio (PULSE_IGNORE) off it, for
+    every account and on the login screen: no sound of the system may reach the
+    radio's input (section 3; deployment review 2026-12-19, W7)."""
     return (
         "# SPDX-License-Identifier: GPL-3.0-or-later\n"
         f"# {what}: ALSA name {name} (written by `remoteg90ctl setup`).\n"
         f'SUBSYSTEM=="sound", KERNEL=="card*", ATTRS{{idVendor}}=="{vendor}", '
-        f'ATTRS{{idProduct}}=="{product}", ATTR{{id}}="{name}"\n'
+        f'ATTRS{{idProduct}}=="{product}", ATTR{{id}}="{name}", '
+        'ENV{ACP_IGNORE}="1", ENV{PULSE_IGNORE}="1"\n'
     )
 
 

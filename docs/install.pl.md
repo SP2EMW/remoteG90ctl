@@ -259,8 +259,11 @@ Podczas nadawania na poziomie DEBUG pojawia się kilka wpisów na sekundę
 
 ## 5. Lista kontrolna sprzętu — przed pierwszym podłączeniem
 
-Kreator `sudo remoteg90ctl setup` (sekcja 0) prowadzi przez tę listę sam;
-poniżej jest opis każdego punktu. Stan wiedzy o G90 i wyniki pomiarów:
+Kreator `sudo remoteg90ctl setup` (sekcja 0) prowadzi przez większość tej
+listy sam; poniżej jest opis każdego punktu. **Kreator nie obejmuje**, więc
+zrób to ręcznie: wersji firmware (punkt 1), wygaszania ekranu radia (punkt 2),
+pomiaru, która linia kluczuje radio (domyślna, RTS, jest właściwa dla DE-19),
+i zabicia strażnika podczas nadawania. Stan wiedzy o G90 i wyniki pomiarów:
 [g90-measurements.md](g90-measurements.md) — „poz.” w tekście to numery
 pozycji z tej tabeli. Wszystko poniżej rób **z radiem na sztucznym obciążeniu
 albo z małą mocą**. Wyniki pierwszego przejścia listy (02.11.2026: G90 z
@@ -454,7 +457,11 @@ sudo apt install libportaudio2
    Wypnij i wepnij kartę I/Q, potem sprawdź: `cat /proc/asound/cards` — przy
    karcie ma być `[G90IQ ]`.
 2. **PipeWire bez karty I/Q i karty DE-19.** Na komputerze z pulpitem
-   PipeWire zajmuje każdą kartę. Wyłącz w nim obie: serwer otwiera je sam, a
+   PipeWire (albo PulseAudio) zajmuje każdą kartę. Reguły udev `91` i `92`
+   wykluczają te dwie dla każdego konta i na ekranie logowania (`ACP_IGNORE`,
+   `PULSE_IGNORE`); reguły zapisane kreatorem do 0.13.0rc4 tego nie mają:
+   uruchom jeszcze raz `sudo remoteg90ctl setup`. Jako drugie zabezpieczenie
+   wyłącz obie w WirePlumberze: serwer otwiera je sam, a
    wyjście DE-19 to wejście audio radia, więc żaden dźwięk systemu ani innego
    programu nie może tam trafić (AGENTS.md sekcja 3). `remoteg90ctl setup`
    zapisuje obie reguły; ręcznie (WirePlumber 0.4 — pliki `.lua`, 0.5 — pliki

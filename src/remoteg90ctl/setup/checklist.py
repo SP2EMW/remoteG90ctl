@@ -142,11 +142,14 @@ class Checklist:
             t("The computer will not go to sleep"),
             t("The computer can go to sleep. Run the installer (install.sh) again."),
         )
-        rule = self.system.udev_rules / "90-remoteg90ctl-serial.rules"
+        # The rule's effect on this port, not that the file is there (review D10).
+        properties = self.tools.output(
+            ["udevadm", "info", "--query=property", f"--name={self.port}"]
+        )
         brltty = self.tools.output(["systemctl", "is-active", "brltty.service"]).strip()
         self._automatic(
             "serial port",
-            rule.exists() and brltty != "active",
+            "ID_MM_DEVICE_IGNORE=1" in properties.splitlines() and brltty != "active",
             t("No other program will take the radio's port"),
             t(
                 "Another program may take the radio's port and make it transmit."

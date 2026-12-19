@@ -51,7 +51,19 @@ def test_installer_never_starts_a_new_installation() -> None:
     assert 'install.sh" --start' not in text
     # Only an existing installation is restarted, after an update.
     update = text.index("if ! $FRESH")
-    assert "systemctl restart remoteg90ctl" not in text
+    # Nor by the part that installs the program, unless asked to with --start:
+    # only the cluster's socket and the watch for an uploaded configuration.
+    for script in (ROOT / "install.sh", ROOT / "deploy" / "install.sh"):
+        code = script.read_text().split("\ncat <<EOF")[0]  # not the advice at the end
+        starts = re.findall(
+            r"^ *(?:[\w|& ]*)systemctl (?:start|restart|enable --now)[^\n]*", code, re.M
+        )
+        for line in starts:
+            harmless = ("chrony", "cluster.socket", "config.path", '"${running[@]}"')
+            assert any(word in line for word in harmless), line
+    part = (ROOT / "deploy" / "install.sh").read_text()
+    assert part.count("restart_checked") == 2
+    assert part.index("if $START; then") < part.rindex("restart_checked")
     assert text.index('install.sh" --restart') > update
 
 
@@ -676,6 +688,62 @@ def test_the_server_and_the_operator_cannot_reach_into_the_guard() -> None:
         assert unit["NoNewPrivileges"] == ["yes"]
 
 
+def test_the_units_keep_what_the_rules_ask() -> None:
+    """Deployment review 2026-12-19, section 5: each of these could go without
+    a test noticing."""
+    guard, server = _unit("remoteg90ctl-guard.service"), _unit("remoteg90ctl-server.service")
+    # Rule 12: the watchdog, fed by the guard's own loop.
+    assert (guard["Type"], guard["NotifyAccess"]) == (["notify"], ["main"])
+    assert 0 < int(guard["WatchdogSec"][0]) <= 5
+    assert guard["Restart"] == ["always"]
+    # Rule 1: the serial port is the guard's only; rule 11: it has no network.
+    assert "dialout" in guard["SupplementaryGroups"]
+    assert guard["DeviceAllow"] == ["char-ttyUSB", "rw", "char-ttyACM", "rw"]
+    assert guard["RestrictAddressFamilies"] == ["AF_UNIX"]
+    assert "dialout" not in server["SupplementaryGroups"]
+    assert server["DeviceAllow"] == ["char-alsa", "rw"]
+    # Rule 15: the server reaches loopback only.
+    assert server["IPAddressDeny"] == ["any"]
+    assert server["IPAddressAllow"] == ["localhost"]
+    for unit in (guard, server):
+        assert unit["DevicePolicy"] == ["closed"]
+        assert unit["ProtectSystem"] == ["strict"]
+        assert unit["ProtectHome"] == ["yes"]
+
+
+def test_the_udev_rules_open_no_device_and_keep_the_systems_sound_off() -> None:
+    rules = {p.name: p.read_text() for p in (ROOT / "deploy" / "udev").iterdir()}
+    for name, text in rules.items():
+        assert not re.search(r"\b(MODE|OWNER|GROUP|RUN|TAG)\b *[+:]?=", text), name
+    for name in ("91-remoteg90ctl-iq.rules", "92-remoteg90ctl-audio.rules"):
+        assert 'ENV{ACP_IGNORE}="1", ENV{PULSE_IGNORE}="1"' in rules[name]
+
+
+@pytest.mark.parametrize(
+    ("path", "allowed"),
+    [
+        ("/var/lib/remoteg90ctl/tx.jsonl", True),
+        ("/var/log/remoteg90ctl/tx.jsonl", True),
+        ("/var/lib/remoteg90ctl/lockout.json", False),  # a file of the guard's state
+        ("/var/lib/remoteg90ctl/sub/tx.jsonl", False),
+        ("/etc/cron.d/tx", False),
+    ],
+)
+def test_a_restore_writes_the_tx_log_only_where_it_belongs(path: str, allowed: bool) -> None:
+    """The path comes from the archive's configuration, the writer is root."""
+    text = (ROOT / "deploy" / "restore.sh").read_text()
+    names = re.findall(r"^(?:GUARD_STATE|LOG_DIR|GUARD_FILES)=.*$", text, re.M)
+    assert len(names) == 3
+    function = text[text.index("tx_log_allowed() {") :]
+    function = function[: function.index("\n}\n") + 3]
+    assert re.search(r'^tx_log_allowed "\$TX_LOG" \|\| die', text, re.M)
+    result = subprocess.run(  # noqa: S603  (a part of our own script)
+        ["bash", "-c", "\n".join([*names, function, f'tx_log_allowed "{path}"'])],  # noqa: S607
+        check=False,
+    )
+    assert (result.returncode == 0) is allowed
+
+
 def test_the_config_helper_has_time_to_go_back() -> None:
     """Cut off in the middle it would leave the new file (review D2)."""
     from remoteg90ctl.config_apply import STEADY_S, WAIT_S  # noqa: PLC0415
@@ -1007,11 +1075,12 @@ def test_a_restore_says_what_it_leaves_in_the_archive(station: Station) -> None:
 
 
 @pytest.mark.parametrize("check", [True, False], ids=["check", "restore"])
-def test_a_restore_never_replaces_state(station: Station, check: bool) -> None:
-    """Above all a lockout set since the backup (rule 13)."""
-    archive = station.root / "b.tgz"
-    assert station.run("backup.sh", str(archive)).returncode == 0
-    (station.guard / "lockout.json").write_text('{"locked": true, "reason": "later"}')
+@pytest.mark.parametrize("kept", ["guard/lockout.json", "guard/tx.jsonl", "server/accounts.json"])
+def test_a_restore_never_replaces_state(station: Station, kept: str, check: bool) -> None:
+    """Above all a lockout set since the backup (rule 13). Each file alone: one
+    check must not hide that another is missing."""
+    archive = _backup_and_move(station)
+    (station.root / "lib" / kept).write_text('{"locked": true, "reason": "later"}')
     before = station.everything()
     refused = station.run("restore.sh", *(["--check"] if check else []), str(archive))
     assert refused.returncode != 0

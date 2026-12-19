@@ -72,9 +72,8 @@ class Rig:
             run=self._run,
             settle=lambda: None,
         )
-        rules = self.system.udev_rules
-        rules.mkdir(parents=True)
-        (rules / "90-remoteg90ctl-serial.rules").touch()
+        # What udev says of the radio's port: ModemManager leaves it alone.
+        self.port_properties = "DEVNAME=/dev/ttyUSB0\nID_MM_DEVICE_IGNORE=1\n"
         text = files.set_keys(
             EXAMPLE.read_text(), "radio", {"backend": '"hardware"', "port": f'"{PORT}"'}
         )
@@ -82,12 +81,17 @@ class Rig:
         self.system.config.parent.mkdir(parents=True)
         self.system.config.write_text(text)
         self.tools = Tools(
-            output=lambda argv: "masked\n" if "sleep.target" in argv else "inactive\n",
+            output=self._output,
             spawn=self._spawn,
             connect=self._connect,
             pause=lambda _s: None,
         )
         self.record = root / "state" / RECORD
+
+    def _output(self, argv: list[str]) -> str:
+        if argv[0] == "udevadm":
+            return self.port_properties if argv[-1] == f"--name={PORT}" else ""
+        return "masked\n" if "sleep.target" in argv else "inactive\n"
 
     def _run(self, argv: list[str]) -> int:
         self.commands.append(argv)
@@ -483,3 +487,11 @@ def test_the_record_is_never_written_through_a_link(tmp_path: Path) -> None:
     assert path.stat().st_mode & 0o777 == 0o644
     assert read_record(path) == Record("passed", PORT, "now")
     assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".new")] == []
+
+
+def test_a_udev_rule_without_effect_is_noticed(tmp_path: Path) -> None:
+    """The file alone proves nothing (deployment review 2026-12-19, D10)."""
+    rig = Rig(tmp_path)
+    rig.port_properties = "DEVNAME=/dev/ttyUSB0\n"
+    with pytest.raises(SetupStoppedError, match="radio's port"):
+        rig.run("")
