@@ -55,6 +55,15 @@ POLISH: dict[str, str] = {
     "Step {number} of {steps}": "Krok {number} z {steps}",
     "none of them": "żaden z nich",
     "\nStopped.": "\nPrzerwano.",
+    "If the program was stopped for the checks, start it again with:"
+    "\nsudo ~/remoteG90ctl/deploy/services.sh --start": (
+        "Jeśli program został zatrzymany na czas sprawdzania, uruchom go ponownie:"
+        "\nsudo ~/remoteG90ctl/deploy/services.sh --start"
+    ),
+    "the transmission log cannot be moved: {error}": (
+        "nie można przenieść dziennika nadawania: {error}"
+    ),
+    "{path} was not written: {error}": "nie zapisano {path}: {error}",
     # Start
     "remoteG90ctl — setup": "remoteG90ctl — konfiguracja",
     "I will find the radio and the sound cards, save the settings, check the radio with you"

@@ -9,6 +9,9 @@ is not checked again.
 """
 
 import json
+import signal
+import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -385,3 +388,98 @@ def test_the_end_shows_the_tailnet_address_and_the_local_one(tmp_path: Path) -> 
     assert f"https://{TAILNET_NAME}/" in text
     assert "http://127.0.0.1:8090" in text
     assert text.index(TAILNET_NAME) < text.index("127.0.0.1")
+
+
+# How the test transmissions may end (deployment review 2026-12-19, W2): the
+# guard keeps the configuration it started with, so it must not be left running
+# with the one that allowed transmitting.
+
+
+class Service(Rig):
+    """Also records whether transmitting was on in the file the guard read."""
+
+    transmitting = False
+
+    def _run(self, argv: list[str]) -> int:
+        result = super()._run(argv)
+        if argv[1] in ("start", "restart"):
+            self.transmitting = self.config().safety.allow_transmit
+        elif argv[1] == "stop" and "remoteg90ctl-guard.service" in argv:
+            self.transmitting = False
+        return result
+
+
+UP_TO_TEST = [*BEFORE_TX, "1"]
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        [*UP_TO_TEST],  # cut off at the first question
+        [*UP_TO_TEST, "y"],  # at the second
+        [*UP_TO_TEST, "y", "y"],  # in part F, after both tests
+        [*UP_TO_TEST, "", "SKIP"],  # the test refused, left out; then in part F
+    ],
+    ids=["first", "second", "browser", "left out"],
+)
+def test_an_interrupted_checklist_leaves_no_transmitting_program(
+    tmp_path: Path, replies: list[str]
+) -> None:
+    rig = Service(tmp_path)
+    if "SKIP" in replies:
+        rig.tx_results = [(2, "refused"), (2, "refused")]
+    answers = iter(replies)
+    seen: list[bool] = []
+
+    def ask(_question: str) -> str:
+        seen.append(rig.transmitting)
+        try:
+            return next(answers)
+        except StopIteration:
+            raise KeyboardInterrupt from None
+
+    with pytest.raises(KeyboardInterrupt):
+        Checklist(ask, lambda _s: None, rig.system, rig.tools, PORT).run(rig.config())
+    assert any(seen)  # it did transmit-enable the program on the way
+    assert rig.transmitting is False
+    assert rig.config().safety.allow_transmit is False
+
+
+@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGTERM])
+def test_a_lost_terminal_ends_the_setup_like_ctrl_c(number: signal.Signals) -> None:
+    """An SSH session that drops sends SIGHUP: the clean-up runs, and the
+    signals that follow do not break it off."""
+    script = (
+        "import os, signal, sys\n"
+        "from remoteg90ctl.setup import __main__ as m\n"
+        "os.geteuid = lambda: 0\n"
+        "m.choose_language = lambda: None\n"
+        "def run(*_a):\n"
+        "    try:\n"
+        f"        os.kill(os.getpid(), {int(number)})\n"
+        "        signal.pause()\n"
+        "    finally:\n"
+        "        for n in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT): os.kill(os.getpid(), n)\n"
+        "        print('cleaned up', flush=True)\n"
+        "m.run = run\n"
+        "sys.exit(m.main())\n"
+    )
+    done = subprocess.run(  # noqa: S603  (our own script)
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=20, check=False
+    )
+    assert (done.returncode, "cleaned up" in done.stdout) == (130, True), done.stderr
+
+
+def test_the_record_is_never_written_through_a_link(tmp_path: Path) -> None:
+    """The directory is the server's, the writer is root (deployment review K4)."""
+    secret = tmp_path / "secret"
+    secret.write_text("root's")
+    secret.chmod(0o600)
+    path = tmp_path / RECORD
+    path.symlink_to(secret)
+    write_record(path, Record("passed", PORT, "now"))
+    assert (secret.read_text(), secret.stat().st_mode & 0o777) == ("root's", 0o600)
+    assert not path.is_symlink()
+    assert path.stat().st_mode & 0o777 == 0o644
+    assert read_record(path) == Record("passed", PORT, "now")
+    assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".new")] == []

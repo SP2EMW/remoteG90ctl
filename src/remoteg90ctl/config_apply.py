@@ -38,6 +38,7 @@ from pathlib import Path
 
 from remoteg90ctl.config import UNIX_LISTEN_PREFIX, Config, ConfigError, parse_config
 from remoteg90ctl.logging_setup import kv, setup_logging
+from remoteg90ctl.replace_file import replace_file
 
 logger = logging.getLogger("remoteg90ctl.config_apply")
 
@@ -303,16 +304,8 @@ def apply(staged: Path, config: Path, system: System) -> Outcome | None:
 
 def write_result(path: Path, outcome: Outcome, now: float) -> None:
     """For the page: readable by the group of the directory (the server's)."""
-    tmp = path.with_name(f".{path.name}.new")
-    tmp.unlink(missing_ok=True)
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
-    try:
-        if os.geteuid() == 0:
-            os.fchown(fd, 0, path.parent.stat().st_gid)
-        os.write(fd, json.dumps(outcome.as_dict(now)).encode())
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+    owner = (0, path.parent.stat().st_gid) if os.geteuid() == 0 else None
+    replace_file(path, json.dumps(outcome.as_dict(now)).encode(), 0o640, owner=owner)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from remoteg90ctl.config import Config, ConfigError, load_config
+from remoteg90ctl.replace_file import move_file
 from remoteg90ctl.setup import files
 from remoteg90ctl.setup.detect import (
     SerialPort,
@@ -32,6 +33,22 @@ from remoteg90ctl.setup.i18n import t
 from remoteg90ctl.setup.ui import Ask, Say, choose, fail, note, ok, step, warn, yes
 
 __all__ = ["Ask", "Say", "SetupStoppedError", "System", "run", "set_config", "write_config"]
+
+
+def write_as(owner: str, target: Path, text: str) -> None:
+    """A file in the user's home, written by that user and not by root: it and
+    its directories are theirs, and a link there leads root nowhere
+    (deployment review 2026-12-19, D5, K4)."""
+    script = 'mkdir -p "$(dirname "$1")" && cat >"$1"'
+    done = subprocess.run(  # noqa: S603  (fixed script; the path is its argument)
+        ["runuser", "-u", owner, "--", "sh", "-c", script, "sh", str(target)],  # noqa: S607
+        input=text,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise OSError(done.stderr.strip() or f"runuser: exit code {done.returncode}")
 
 
 @dataclass
@@ -48,6 +65,7 @@ class System:
         default=lambda argv: subprocess.run(argv, check=False).returncode  # noqa: S603
     )
     settle: Callable[[], None] = field(default=lambda: time.sleep(2))
+    write_as: Callable[[str, Path, str], None] = write_as
 
     @property
     def config(self) -> Path:
@@ -294,9 +312,11 @@ def _pipewire(
         else:
             target = home / f".config/wireplumber/wireplumber.conf.d/51-remoteg90ctl-{stem}.conf"
             text = files.wireplumber_conf(usb.vendor, usb.product, what)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text)
-        shutil.chown(target, system.owner, system.owner)
+        try:
+            system.write_as(system.owner, target, text)
+        except OSError as exc:
+            warn(say, t("{path} was not written: {error}", path=target, error=exc))
+            continue
         ok(say, t(done))
         written = True
     if not written:
@@ -427,9 +447,17 @@ def _move_tx_log(ask: Ask, say: Say, system: System) -> None:
         return
     system.run(["systemctl", "stop", *reversed(SERVICES)])
     state.mkdir(parents=True, exist_ok=True)
-    if log.exists():
-        shutil.move(log, target)
-        _same_owner(state, target)
+    if os.path.lexists(log):
+        # Both directories are the service's: nothing in them is followed by
+        # name (deployment review 2026-12-19, K4).
+        info = state.stat()
+        owner = (info.st_uid, info.st_gid) if os.geteuid() == 0 else None
+        try:
+            move_file(log, target, 0o640, owner)
+        except OSError as exc:
+            raise SetupStoppedError(
+                t("the transmission log cannot be moved: {error}", error=exc)
+            ) from exc
     set_config(say, system, "guard", {"tx_log_path": files.toml_string(str(target))})
     ok(say, t("The transmission log moved"))
 

@@ -17,6 +17,14 @@ section 11:
 
 ### Safety
 
+- **The setup leaves no program running with transmitting on** (decisions.md
+  D56, from a review of the deployment): after the test transmissions the
+  services are stopped, however that part ends — done, left out, Ctrl+C or a
+  lost SSH session. Until now an interrupted setup wrote transmitting off into
+  the file while the guard went on with it switched on.
+- `remoteg90ctl setup`, which runs as root, no longer writes through links
+  that a service or a user may have put in its own directories: the
+  checklist's result, the moved TX log and the WirePlumber rules.
 - **A restored backup brings the TX log, and never transmitting switched on**
   (AGENTS.md rule 7, from a review of the deployment): `deploy/restore.sh`
   left the TX log in the archive although it said it had restored it. **If you
@@ -138,6 +146,8 @@ section 11:
 
 ### Fixed
 
+- The setup no longer stops with an error when the user has no group of the
+  same name, and leaves no directories of root's in `~/.config`.
 - Importing a large ADIF file no longer holds the server up for seconds (it
   runs apart): a transmission in another tab of the account went on being
   renewed, and audio and the waterfall kept going.
