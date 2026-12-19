@@ -30,7 +30,7 @@ import { alongPath, forwardText, parseRelay } from "./js8-relay.js";
 import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
-import { CREDIT, HeardBy } from "./heard-by.js";
+import { CREDIT, HeardBy, HeardByConsent } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing } from "./lease.js";
 import { describeImport, HEARD_BY_CONSENT_KEY, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
@@ -9652,13 +9652,11 @@ class PropagationWindow {
         this.mapTip = el("propagation-map-tip");
         this.scanMapTitle = this.map.title;
         this.mapTitle = this.scanMapTitle;
-        this.heardByWithFt8 = false; // switched on by FT8/FT4 Start, so its Stop switches it off
-        this.heardDialogFromFt8 = false; // the consent dialog was opened by FT8/FT4 Start
-        this.heardAsked = false; // FT8/FT4 Start asked for the consent in this page load
         this.heard = []; // as last shown
         this.heardDrawnAt = 0;
         this.home = locatorCentre(locator);
         this.heardBy = new HeardBy(mycall);
+        this.heardConsent = new HeardByConsent({ load: () => loadSetting(HEARD_BY_KEY), save: (value) => saveSetting(HEARD_BY_KEY, value) }, this.heardBy, { set: (on) => this.setHeardBy(on), ask: () => el("heard-dialog").showModal() });
         this.installHeardBy(mycall);
         this.map.width = MAP_WIDTH;
         this.map.height = MAP_HEIGHT;
@@ -9868,53 +9866,29 @@ class PropagationWindow {
         this.clock.textContent = `${new Date().toISOString().slice(11, 19)} UTC`;
     }
     // ---- Heard by (D70; owner's decision 2026-12-14)
-    /**
-     * FT8/FT4 decoding started or stopped: "Heard by" goes on and off with it
-     * (owner's decision 2026-12-15, D70). Only with the account's consent: the
-     * first Start asks for it, once a page load. A "Heard by" switched on by
-     * hand stays on after Stop.
-     */
+    // FT8/FT4 decoding started or stopped: "Heard by" goes on and off with it,
+    // with the account's consent (owner's decision 2026-12-15, D70).
     followFt8(on) {
-        if (!on) {
-            if (this.heardByWithFt8)
-                this.setHeardBy(false);
-            this.heardByWithFt8 = false;
-            this.heardDialogFromFt8 = false;
-            return;
-        }
-        if (this.heardBy.on)
-            return;
-        if (loadSetting(HEARD_BY_KEY) === "1") {
-            this.setHeardBy(true);
-            this.heardByWithFt8 = true;
-        }
-        else if (!this.heardAsked) {
-            this.heardAsked = true;
-            this.heardDialogFromFt8 = true;
-            el("heard-dialog").showModal();
-        }
+        this.heardConsent.followFt8(on);
     }
     installHeardBy(mycall) {
         const dialog = el("heard-dialog");
         el("heard-call").textContent = mycall;
         el("heard-credit").textContent = CREDIT;
-        el("heard-start").addEventListener("click", () => {
-            this.heardByWithFt8 = false; // by hand: Stop of FT8/FT4 leaves it as it is
-            this.heardDialogFromFt8 = false;
-            if (this.heardBy.on)
-                this.setHeardBy(false);
-            else if (loadSetting(HEARD_BY_KEY) === "1")
-                this.setHeardBy(true);
-            else
-                dialog.showModal(); // asked once for the account
-        });
+        const withdraw = el("heard-withdraw");
+        const showWithdraw = () => void (withdraw.hidden = !this.heardConsent.given);
+        showWithdraw();
+        el("heard-start").addEventListener("click", () => this.heardConsent.press());
         el("heard-cancel").addEventListener("click", () => dialog.close());
         el("heard-go").addEventListener("click", () => {
             dialog.close();
-            saveSetting(HEARD_BY_KEY, "1");
-            this.setHeardBy(true);
-            this.heardByWithFt8 = this.heardDialogFromFt8;
-            this.heardDialogFromFt8 = false;
+            this.heardConsent.agree();
+            showWithdraw();
+        });
+        withdraw.addEventListener("click", () => {
+            this.heardConsent.withdraw();
+            void sendSettings(); // at once: closing the page now must not bring it back
+            showWithdraw();
         });
         // Reports come in bursts: drawn at most every two seconds.
         let waiting;

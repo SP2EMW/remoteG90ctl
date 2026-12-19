@@ -213,3 +213,67 @@ export class HeardBy {
     this.retry = window.setTimeout(() => this.connect(), wait);
   }
 }
+
+// Whether "Heard by" may connect, and when it goes on and off (D70): nothing
+// connects without the account's consent, which can be withdrawn.
+export class HeardByConsent {
+  private asked = false; // FT8/FT4 Start asked for it in this page load
+  private withFt8 = false; // switched on by Start of FT8/FT4: its Stop switches it off
+  private askedByFt8 = false; // the open question came from that Start
+
+  constructor(
+    private readonly kept: { load: () => string | null; save: (value: string) => void },
+    private readonly heardBy: { readonly on: boolean },
+    private readonly page: { set: (on: boolean) => void; ask: () => void },
+  ) {}
+
+  get given(): boolean {
+    return this.kept.load() === "1";
+  }
+
+  // FT8/FT4 decoding started or stopped (owner's decision 2026-12-15). The
+  // first Start in a page load asks; "Heard by" switched on by hand stays on.
+  followFt8(on: boolean): void {
+    if (!on) {
+      if (this.withFt8) this.page.set(false);
+      this.withFt8 = false;
+      this.askedByFt8 = false;
+      return;
+    }
+    if (this.heardBy.on) return;
+    if (this.given) {
+      this.page.set(true);
+      this.withFt8 = true;
+    } else if (!this.asked) {
+      this.asked = true;
+      this.askedByFt8 = true;
+      this.page.ask();
+    }
+  }
+
+  // The "Heard by" button.
+  press(): void {
+    this.withFt8 = false; // by hand: Stop of FT8/FT4 leaves it as it is
+    this.askedByFt8 = false;
+    if (this.heardBy.on) this.page.set(false);
+    else if (this.given) this.page.set(true);
+    else this.page.ask();
+  }
+
+  // "Connect" in the question.
+  agree(): void {
+    this.kept.save("1");
+    this.page.set(true);
+    this.withFt8 = this.askedByFt8;
+    this.askedByFt8 = false;
+  }
+
+  // Off, and the next Start of FT8/FT4 asks again (owner's decision 2026-12-19).
+  withdraw(): void {
+    this.kept.save("0");
+    if (this.heardBy.on) this.page.set(false);
+    this.asked = false;
+    this.withFt8 = false;
+    this.askedByFt8 = false;
+  }
+}

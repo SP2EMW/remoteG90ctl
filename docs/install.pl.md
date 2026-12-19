@@ -161,8 +161,9 @@ systemctl status remoteg90ctl-guard remoteg90ctl-server
 - DX cluster ma trzecią usługę, `remoteg90ctl-cluster` (decisions.md D63):
   `install.sh` ją instaluje i włącza `remoteg90ctl-cluster.socket`, więc
   startuje, gdy serwer pierwszy raz się z nią połączy. Działa jako osobny
-  użytkownik, jako jedyny proces ma dostęp do internetu i nie ma dostępu do
-  radia, strażnika ani dziennika łączności. Klaster (adres, port, znak)
+  użytkownik, jako jedyna z usług programu ma dostęp do internetu i nie ma
+  dostępu do radia, strażnika ani dziennika łączności. Klaster widzi adres IP
+  stacji i znak; telnet nie jest szyfrowany. Klaster (adres, port, znak)
   ustawia administrator w oknie „DX cluster” na stronie. Ręcznie: skopiuj
   `remoteg90ctl-cluster.socket` i `remoteg90ctl-cluster.service` jak wyżej
   i `sudo systemctl enable --now remoteg90ctl-cluster.socket`.

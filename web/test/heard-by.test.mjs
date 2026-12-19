@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { clientId, CREDIT, FEED_URL, HEARD_KEPT_MS, HeardBy, HeardStations, parseReport, topics, waitBefore } from "../../src/remoteg90ctl/server/static/heard-by.js";
+import { clientId, CREDIT, FEED_URL, HEARD_KEPT_MS, HeardBy, HeardByConsent, HeardStations, parseReport, topics, waitBefore } from "../../src/remoteg90ctl/server/static/heard-by.js";
 import { connectPacket, DISCONNECT, MqttReader, PINGREQ, subscribePacket } from "../../src/remoteg90ctl/server/static/mqtt.js";
 
 const NOW = 1_797_200_000_000;
@@ -68,7 +68,7 @@ test("what is not a report about us is left out", () => {
     { sc: "SP2XYZ" }, { sc: 5 }, { rc: "<img src=x>" }, { rc: "" }, { rc: null }, { rl: "UNKNOWN" }, { rl: 7 }, { b: "2m" }, { b: null },
     { md: "WSPR" }, { rp: "4" }, { rp: 1e9 }, { rp: null },
   ]) assert.equal(report(change), null, JSON.stringify(change));
-  for (const payload of ["", "{", "null", "5", "[]", `{"sc":"SP1ABC","x":"${"y".repeat(2000)}"}`]) assert.equal(parseReport(payload, "SP1ABC", NOW), null, payload.slice(0, 20));
+  for (const payload of ["", "{", "null", "5", "[]", JSON.stringify({ ...SPOT, x: "y".repeat(2000) })]) assert.equal(parseReport(payload, "SP1ABC", NOW), null, payload.slice(0, 20));
 });
 
 test("the newest report of each receiver on a band, for 12 minutes", () => {
@@ -223,4 +223,100 @@ test("a refusal is said and not hammered", (t) => {
   }
   assert.equal(opened, 5);
   by.stop();
+});
+
+// What a page does with the consent: kept, switched on, asked.
+const consentPage = (kept = null) => {
+  const page = { kept, on: false, asked: 0 };
+  page.consent = new HeardByConsent(
+    { load: () => page.kept, save: (value) => (page.kept = value) },
+    { get on() { return page.on; } },
+    { set: (on) => (page.on = on), ask: () => page.asked++ },
+  );
+  return page;
+};
+
+test("without the consent nothing is connected, whatever is pressed or started", () => {
+  for (const kept of [null, "", "0", "true"]) {
+    const page = consentPage(kept);
+    page.consent.press();
+    assert.deepEqual([page.on, page.asked], [false, 1], kept);
+    page.consent.followFt8(true);
+    page.consent.followFt8(false);
+    page.consent.followFt8(true); // asked once a page load
+    assert.deepEqual([page.on, page.asked, page.consent.given], [false, 2, false], kept);
+  }
+});
+
+test("with the consent it follows FT8/FT4, unless switched on by hand", () => {
+  const page = consentPage("1");
+  page.consent.followFt8(true);
+  assert.equal(page.on, true);
+  page.consent.followFt8(false);
+  assert.equal(page.on, false);
+  page.consent.press();
+  page.consent.followFt8(true);
+  page.consent.followFt8(false);
+  assert.equal(page.on, true);
+  assert.equal(page.asked, 0);
+  // Agreed to when a Start asked: its Stop switches it off.
+  const asked = consentPage();
+  asked.consent.followFt8(true);
+  asked.consent.agree();
+  assert.deepEqual([asked.on, asked.kept], [true, "1"]);
+  asked.consent.followFt8(false);
+  assert.equal(asked.on, false);
+});
+
+test("a withdrawn consent disconnects, and the next Start asks again", () => {
+  const page = consentPage("1");
+  page.consent.followFt8(true);
+  page.consent.withdraw();
+  assert.deepEqual([page.on, page.consent.given, page.asked], [false, false, 0]);
+  page.consent.followFt8(false);
+  page.consent.followFt8(true);
+  assert.deepEqual([page.on, page.asked], [false, 1]);
+  page.consent.withdraw(); // also after a reload, with nothing connected
+  page.consent.press();
+  assert.deepEqual([page.on, page.asked], [false, 2]);
+});
+
+const mocked = (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const before = { window: globalThis.window, WebSocket: globalThis.WebSocket };
+  globalThis.window = { setTimeout, clearTimeout, setInterval, clearInterval };
+  globalThis.WebSocket = { OPEN: 1 };
+  t.after(() => Object.assign(globalThis, before));
+};
+
+test("switched off while waiting to connect again, it stays off", (t) => {
+  mocked(t);
+  const sockets = [];
+  const by = new HeardBy("SP1ABC", () => (sockets.push(new FakeSocket()), sockets.at(-1)));
+  by.start();
+  sockets[0].onclose();
+  by.stop();
+  t.mock.timers.tick(600_000);
+  assert.equal(sockets.length, 1);
+});
+
+test("switching off says goodbye, and a silent connection is dropped", (t) => {
+  mocked(t);
+  let time = 0;
+  t.mock.method(performance, "now", () => time);
+  const sockets = [];
+  const by = new HeardBy("SP1ABC", () => (sockets.push(new FakeSocket()), sockets.at(-1)));
+  by.start();
+  sockets[0].onopen();
+  for (let i = 0; i < 5; i++) {
+    time += 30_000;
+    t.mock.timers.tick(30_000);
+  }
+  assert.ok(sockets[0].closed);
+  assert.match(by.state, /no answer; again in/);
+  t.mock.timers.tick(10_000);
+  assert.equal(sockets.length, 2);
+  sockets[1].onopen();
+  by.stop();
+  assert.deepEqual([...sockets[1].sent.at(-1)], [...DISCONNECT]);
 });

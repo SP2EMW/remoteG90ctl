@@ -128,8 +128,10 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **DX cluster:** spoty w oknie i nad wodospadem, z filtrem pasma i emisji,
   z krajem przy każdym znaku; kliknięcie stroi radio i otwiera odpowiednie
   okno (FT8/FT4, RTTY, CW, SSTV). Klaster ustawia administrator na stronie.
-  Jedyne połączenie stacji z internetem trzyma osobny proces; czyta spoty i najwyżej
-  raz na godzinę pyta o dane słoneczne — niczego nie wysyła do sieci klastra.
+  Z usług remoteG90ctl z internetem łączy się tylko osobny proces, i tylko z tym
+  klastrem; czyta spoty i najwyżej raz na godzinę pyta o dane słoneczne — niczego
+  nie wysyła do sieci klastra. Klaster widzi adres IP stacji i znak, a telnet nie
+  jest szyfrowany.
 - **Okno Propagation:** SFI, A i K z raportów WWV i WCY klastra, mapa szarej
   linii z czasem UTC i tabela pasm: spoty od spotterów z Twojego kontynentu,
   to, co usłyszał ostatni przegląd pasm FT8, i zgrubna ocena. **Przegląd pasm
@@ -150,7 +152,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   celu ze strumieniem PSK Reportera (mqtt.pskreporter.info), tylko za Twoją zgodą
   i tylko przy włączonym przycisku (także po zamknięciu okna); usługa widzi Twój
   adres IP i znak. Włącza się ze Startem dekodowania FT8/FT4 i wyłącza z jego
-  Stopem.
+  Stopem. **withdraw consent** wycofuje zgodę.
 - **Dziennik łączności** dla każdego konta, z importem i eksportem ADIF. Do
   LoTW wysyłasz eksport programem TQSL z ARRL na swoim komputerze („export
   ADIF” w oknie Log, potem „Sign and upload” w TQSL albo

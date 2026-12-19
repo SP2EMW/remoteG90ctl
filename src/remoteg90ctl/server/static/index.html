@@ -343,6 +343,7 @@
     <div id="heard-controls">
       <button id="heard-start" type="button" aria-pressed="false" title="The stations that reported your FT8 and FT4 signals to PSK Reporter in the last 12 minutes, on the map in place of the scans and the spots. This browser connects to mqtt.pskreporter.info for it, only while this is on, also with this window closed; it goes on with Start of FT8/FT4 decoding and off with its Stop (unless switched on here); nothing is transmitted">Heard by</button>
       <span id="heard-state" role="status"></span>
+      <button id="heard-withdraw" type="button" hidden title="Ends the connection to PSK Reporter and forgets that this account agreed to it: nothing is connected, also with FT8/FT4 decoding, until you agree again">withdraw consent</button>
     </div>
     <table id="prop-bands" title="Band conditions: measured (DX cluster, FT8 scan, NCDXF beacons) and a grey estimate"></table>
     <div id="map-bands" hidden title="The band shown on the map: its stations and its beacons, and the field of the SNR the FT8 band scan heard; all: the stations and beacons of every band scanned, without the field"></div>
@@ -379,7 +380,7 @@
   <dialog id="heard-dialog" aria-label="Heard by">
     <h2>Heard by</h2>
     <p>This shows which stations reported your FT8 and FT4 signals to PSK Reporter. For it this browser connects to a service on the internet that is not a part of this program: <strong>mqtt.pskreporter.info</strong>, run by volunteers.</p>
-    <p>The service sees your IP address and your callsign (<span id="heard-call"></span>): it is asked for, and given as a contact, as its operators want. It is connected only while “Heard by” is on, also when this window is closed; it goes on with Start of FT8/FT4 decoding and off with its Stop. Nothing is kept, and nothing is transmitted.</p>
+    <p>The service sees your IP address and your callsign (<span id="heard-call"></span>): it is asked for, and given as a contact, as its operators want. It is connected only while “Heard by” is on, also when this window is closed; it goes on with Start of FT8/FT4 decoding and off with its Stop. Nothing is kept, and nothing is transmitted. You can take this back at any time with “withdraw consent”.</p>
     <div class="dialog-buttons">
       <button type="button" id="heard-cancel">Cancel</button>
       <button type="button" id="heard-go">Connect</button>

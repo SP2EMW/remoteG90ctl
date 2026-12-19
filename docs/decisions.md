@@ -727,6 +727,10 @@ list of them under the map. The scans and the spots come back when it is off.
   "Heard by" switched on with the button stays on after Stop. The consent is
   never carried in a settings file, exported or imported (front-end review
   2026-12-18, D6): another account's file cannot give it.
+- **The consent can be withdrawn** (owner, 2026-12-19): "withdraw consent"
+  beside the button, shown only while the account's consent is given, ends
+  the connection and forgets the consent. Nothing connects any more, also
+  with FT8/FT4 decoding; its next Start asks again.
 - **The feed's terms** (2026-12-14): free to use without asking, one connection
   a user for that user's callsign, a client id with the program's name and a
   contact (the callsign), longer and longer waits before connecting again, and
