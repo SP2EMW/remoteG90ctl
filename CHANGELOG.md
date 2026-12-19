@@ -188,6 +188,18 @@ section 11:
   not left held.
 - The FT8/FT4 TX tone and level are kept within their limits also when they
   come from stored or imported settings.
+- Importing a large ADIF file no longer holds the server up for seconds, so
+  that a transmission in another tab of the account goes on being renewed,
+  also when a QSO is saved meanwhile. It is written in parts: an import that
+  breaks off leaves the QSOs added so far, and the same file again skips them.
+- `radio.port` must name a device in `/dev/serial/by-id/` itself: `..` or a
+  subdirectory, which could lead to a numbered device, is refused.
+- **A restored backup brings back no login session** (from the final review):
+  one ended since the copy was made, by a new password or a logout, was valid
+  again. Everybody logs in again after a restore. The passwords are those of
+  the copy; the restore says so.
+- The refusal to start with the state in memory or under `/tmp` sees links
+  and `..` that lead there as well.
 
 ### Added
 
@@ -295,9 +307,6 @@ section 11:
   program with exact versions of the build tools.
 - The setup no longer stops with an error when the user has no group of the
   same name, and leaves no directories of root's in `~/.config`.
-- Importing a large ADIF file no longer holds the server up for seconds (it
-  runs apart): a transmission in another tab of the account went on being
-  renewed, and audio and the waterfall kept going.
 - Failed logins sent at once count as failures before the password is
   checked, so they can no longer all slip past the growing delay together.
 - An account's page settings together stay small enough to be imported
@@ -306,8 +315,6 @@ section 11:
   nearly full disk the file and its copy could be cut short before.
 - Text that is not valid Unicode in a password or an uploaded config.toml is
   refused (`invalid_value`) instead of failing with an error 500.
-- `radio.port` must name a device in `/dev/serial/by-id/` itself: `..` or a
-  subdirectory, which could lead to a numbered device, is refused.
 - Importing settings no longer carries the consent to connect to PSK
   Reporter for "Heard by" (decisions.md D70).
 - SSTV no longer stays "starting…" when the browser cannot draw the picture.

@@ -64,8 +64,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
 - **Built for weak links.** Opus audio, a waterfall you can slow down or
   switch off, nothing sent that nobody is looking at.
 - **Measured, not guessed.** The G90 implements only part of Icom's CI-V, and
-  the documentation is thin. Every command was checked on the radio before
-  the program was allowed to send it.
+  the documentation is thin. What the program sends was tried on the radio;
+  [docs/civ-g90.md](docs/civ-g90.md) says which commands were measured.
 - **Private network only.** The server never faces the internet directly;
   remote access goes through a VPN (Tailscale) and HTTPS. Never use
   `tailscale funnel`: the page refuses requests that come without a tailnet

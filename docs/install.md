@@ -636,8 +636,8 @@ sudo apt install libportaudio2
    meter ends its scale at about 3 W, so it serves only to detect
    transmissions. **An orange "High SWR" bar** appears when the radio's SWR
    meter sits at the end of its scale for two reads during a transmission —
-   an SWR of about 2 or more (the end of the scale may come as early as about
-   1.7). It stays until the next transmission with a lower SWR. The page does
+   an SWR of about 2 or more (the end of the scale, measured at 2.0 on one
+   radio). It stays until the next transmission with a lower SWR. The page does
    not show an SWR scale, because above about 1.5 it is unreliable; below
    that the reading is only approximate too (the scale is non-linear and was
    checked against the radio's display only, on one antenna).
@@ -934,6 +934,9 @@ said so: take `tx.jsonl` from the archive by hand if you moved with one.
 **Restore only your own backups:** an archive from someone else is
 like their script run as root (it also carries the radio configuration and
 the accounts).
+
+The login sessions are not restored: everybody logs in again, with the
+password of the day the copy was made.
 
 On the old computer:
 ```sh

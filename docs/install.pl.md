@@ -609,7 +609,7 @@ sudo apt install libportaudio2
    kończy skalę przy ok. 3 W, więc służy tylko do wykrywania nadawania.
    **Pomarańczowy pasek „High SWR”** (wysoki SWR) pojawia się, gdy miernik SWR radia
    stoi na końcu skali przez dwa odczyty w czasie nadawania — to SWR ok. 2 lub
-   więcej (koniec skali może wypaść już przy ok. 1,7). Zostaje do następnego
+   więcej (koniec skali, zmierzony przy 2,0 na jednym radiu). Zostaje do następnego
    nadawania z niższym SWR. Skali SWR strona nie pokazuje, bo powyżej ok. 1,5
    jest niewiarygodna; także niżej odczyt jest tylko przybliżony (skala
    nieliniowa, sprawdzona jedynie z wyświetlaczem radia, na jednej antenie).
@@ -891,6 +891,9 @@ Na końcu skrypt wymienia, co odtworzył, a co zostało w archiwum. Wydania do
 0.13.0rc4 nie odtwarzały dziennika TX, choć pisały, że tak: jeśli przenosiłeś
 stację takim wydaniem, wyjmij `tx.jsonl` z archiwum ręcznie. **Odtwarzaj tylko własne kopie:** archiwum z obcych rąk to jak
 cudzy skrypt uruchomiony jako root (zawiera też konfigurację radia i konta).
+
+Sesje logowania nie są odtwarzane: każdy loguje się od nowa, hasłem z dnia
+zrobienia kopii.
 
 Na starym komputerze:
 ```sh

@@ -34,6 +34,12 @@ MAX_IMPORT_BYTES = 5 * 1024 * 1024
 # thread), so its size is bounded; and one account cannot fill the disk
 # (security review 2026-11-14, Z3).
 MAX_IMPORT_RECORDS = 20_000
+# An import writes in short transactions with a pause between them: a QSO saved
+# meanwhile waits for the database in the server's event loop, which also
+# renews the lease (final review 2026-12-19, R2). SQLite looks again at least
+# every 25 ms at first, so it finds the pause.
+IMPORT_BATCH_S = 0.02
+IMPORT_PAUSE_S = 0.03
 MAX_QSOS_PER_ACCOUNT = 100_000
 MAX_LIST = 500
 
@@ -327,7 +333,9 @@ class Logbook:
 
     def import_adif(self, account: str, text: str | bytes) -> dict[str, int]:
         """Add the records of an ADIF file; QSOs already in the log (same call,
-        date, time to the minute, band and mode) are skipped."""
+        date, time to the minute, band and mode) are skipped. Written in parts:
+        an import that breaks off leaves the QSOs added so far, and importing
+        the file again skips them."""
         if len(text.encode() if isinstance(text, str) else text) > MAX_IMPORT_BYTES:
             raise LogbookError("invalid_value", "ADIF file larger than 5 MB")
         records = parse_adif(text)
@@ -345,8 +353,14 @@ class Logbook:
             )
         added = skipped = failed = 0
         self._db.execute("BEGIN")
+        began = time.monotonic()
         try:
             for record in records:
+                if time.monotonic() - began > IMPORT_BATCH_S:
+                    self._db.execute("COMMIT")
+                    time.sleep(IMPORT_PAUSE_S)
+                    self._db.execute("BEGIN")
+                    began = time.monotonic()
                 try:
                     fields = _from_adif(record)
                     qso = clean_qso(fields, self._clock())

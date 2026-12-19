@@ -73,3 +73,18 @@ def test_the_guard_refuses_to_start_with_its_state_in_memory(
 def test_the_server_refuses_to_start_with_its_state_in_memory(tmp_path: Path) -> None:
     with pytest.raises(StartupError, match=r"server\.state_dir"):
         check_state_dir(make_config(tmp_path))
+
+
+def test_a_link_or_dots_into_a_place_emptied_at_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Final review 2026-12-19, R8: only the path as written was compared."""
+    emptied, disk = tmp_path / "emptied", tmp_path / "disk"
+    emptied.mkdir()
+    disk.mkdir()
+    monkeypatch.setattr("remoteg90ctl.volatile.VOLATILE_DIRS", (emptied,))
+    (disk / "link").symlink_to(emptied)
+    for path in (disk / "link", disk / "link" / "new", disk / ".." / "emptied" / "x"):
+        assert volatile(path, MOUNTINFO) is not None, path
+    assert volatile(disk / "none" / ".." / ".." / "emptied", MOUNTINFO) is not None
+    assert volatile(disk / "state", MOUNTINFO) is None

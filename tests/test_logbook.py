@@ -282,6 +282,42 @@ async def test_an_import_does_not_hold_the_server_up(
     assert seen[0] != loop_thread
 
 
+def test_a_qso_saved_during_an_import_does_not_wait_for_its_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The save runs in the server's event loop: waiting for the whole import
+    ended a transmission (final review 2026-12-19, R2)."""
+    import threading  # noqa: PLC0415
+
+    log = Logbook(tmp_path)
+    began = threading.Event()
+    real = Logbook.add
+
+    def add(self: Logbook, account: str, fields: dict[str, Any]) -> dict[str, Any]:
+        result = real(self, account, fields)
+        began.set()
+        return result
+
+    monkeypatch.setattr(Logbook, "add", add)
+    count = 4000
+    text = "".join(
+        f"<CALL:6>DL1ABC<QSO_DATE:8>2024{1 + i // 1440 // 28:02}{1 + i // 1440 % 28:02}"
+        f"<TIME_ON:4>{i // 60 % 24:02}{i % 60:02}<BAND:3>20m<MODE:3>SSB<EOR>"
+        for i in range(count)
+    )
+    results: list[dict[str, int]] = []
+    thread = threading.Thread(target=lambda: results.append(log.import_adif_apart("SP1ABC", text)))
+    thread.start()
+    assert began.wait(10)
+    real(log, "SP1ABC", QSO)
+    _, so_far = log.qsos("SP1ABC")
+    assert so_far < count  # saved in the middle of the import
+    thread.join(60)
+    assert results == [{"added": count, "skipped": 0, "failed": 0}]
+    assert log.qsos("SP1ABC")[1] == count + 1
+    log.close()
+
+
 def test_the_export_holds_ascii_only(log: Logbook) -> None:
     """An .adi String holds ASCII 32-126: Polish and other letters lose their
     marks, field lengths count them (data review 2026-12-18, Z8)."""
