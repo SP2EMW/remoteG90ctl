@@ -61,6 +61,7 @@ from remoteg90ctl.server.emcomm import EmcommLog
 from remoteg90ctl.server.js8_mailbox import Mailbox
 from remoteg90ctl.server.logbook import MAX_IMPORT_BYTES, Logbook, LogbookError, Station
 from remoteg90ctl.server.logbuffer import LOG_BUFFER
+from remoteg90ctl.server.outbox import Outbox
 from remoteg90ctl.server.protocol import (
     ACCOUNT_PERMISSIONS,
     ADMIN_PERMISSIONS,
@@ -395,7 +396,7 @@ class WebTransport:
             permissions=ADMIN_PERMISSIONS if account.admin else ACCOUNT_PERMISSIONS,
             account=account.callsign,
         )
-        outgoing: asyncio.Queue[Message | None] = asyncio.Queue()
+        outgoing = Outbox()
         session = self._core.open_session(context, outgoing.put_nowait)
         client = _WebClient(
             self._core,
@@ -955,7 +956,7 @@ class _WebClient:
         core: ServerCore,
         ws: web.WebSocketResponse,
         session: Session,
-        outgoing: asyncio.Queue[Message | None],
+        outgoing: Outbox,
         server_traffic: Traffic,
         *,
         pages: Callable[[], list[dict[str, object]]] | None = None,
@@ -1117,7 +1118,11 @@ class _WebClient:
             case "system_unsubscribe":
                 self._stop_monitor()
                 return ok(request.id)
+            case "cluster_subscribe" | "cluster_unsubscribe":
+                self._outgoing.forget("cluster_")  # the answer brings them
+                return await self._core.handle(self._session, request)
             case "log_subscribe":
+                self._outgoing.forget("log_")
                 return self._log_subscribe(request)
             case "log_unsubscribe":
                 self._log_unsubscribe()

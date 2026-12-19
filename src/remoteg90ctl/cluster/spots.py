@@ -98,8 +98,16 @@ def _printable(text: str) -> str:
     return "".join(c if " " <= c <= "~" else " " for c in text.replace("\r", ""))
 
 
+def _single_spaces(line: str) -> str:
+    """``line`` with every run of spaces made one. The patterns below have
+    several places in a row that take spaces: on a long run each way of sharing
+    it out would be tried, half a second for one line made for that (network
+    review 2026-12-19, S3)."""
+    return " ".join(line.split())
+
+
 # The prompt for the callsign: "login:", "Please enter your call:", "callsign:".
-LOGIN_PROMPT = re.compile(r"(login|call(sign)?)\s*:?\s*$", re.IGNORECASE)
+LOGIN_PROMPT = re.compile(r"(login|call(sign)?)\s*(:\s*)?$", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +141,7 @@ MAX_KHZ = 300_000_000.0
 
 def parse_spot(line: str) -> Spot | None:
     """A spot from one cluster line, or None if the line is not a whole spot."""
-    match = _SPOT.fullmatch(line.strip())
+    match = _SPOT.fullmatch(_single_spaces(line))
     if match is None:
         return None
     dx = match["dx"].upper()
@@ -143,7 +151,7 @@ def parse_spot(line: str) -> Spot | None:
     freq = float(match["freq"])
     if not MIN_KHZ <= freq <= MAX_KHZ:
         return None
-    comment = " ".join(match["comment"].split())[:MAX_COMMENT_CHARS]
+    comment = match["comment"][:MAX_COMMENT_CHARS]
     locator = match["locator"].upper() if match["locator"] else None
     return Spot(spotter, freq, dx, comment, match["utc"], locator)
 
@@ -203,7 +211,7 @@ _MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT",
 
 def parse_solar_row(line: str) -> tuple[SolarReport, int] | None:
     """A row of the sh/wwv or sh/wcy table and its time (Unix ms), or None."""
-    match = _SOLAR_ROW.fullmatch(line.strip())
+    match = _SOLAR_ROW.fullmatch(_single_spaces(line))
     if match is None or match["month"].upper() not in _MONTHS:
         return None
     day, hour, year = int(match["day"]), int(match["hour"]), int(match["year"])
@@ -237,7 +245,7 @@ def parse_solar_row(line: str) -> tuple[SolarReport, int] | None:
 
 def parse_solar(line: str) -> SolarReport | None:
     """A WWV or WCY report from one cluster line, or None."""
-    match = _SOLAR.fullmatch(line.strip())
+    match = _SOLAR.fullmatch(_single_spaces(line))
     if match is None or int(match["hour"]) > 23:
         return None
     rest = match["rest"]

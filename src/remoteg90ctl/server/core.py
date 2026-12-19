@@ -534,6 +534,7 @@ class ServerCore:
             group.create_task(self._remember_radio())
             group.create_task(self.cluster.run())
             group.create_task(self.cluster.keep_spots())
+            group.create_task(self.cluster.keep_solar())
             if self.audio is not None:
                 group.create_task(self.audio.run())  # it runs its clock watch
             else:
@@ -624,6 +625,7 @@ class ServerCore:
             await self._end_tx(tx, notify_reason="server_shutdown")
         await self.guard.close()
         self.cluster.save_spots()
+        self.cluster.save_solar()
 
     # Accounts (D48): the CLI may list them, reset a password and delete one.
 

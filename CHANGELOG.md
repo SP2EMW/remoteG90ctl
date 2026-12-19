@@ -17,6 +17,13 @@ section 11:
 
 ### Safety
 
+- **A flood from the DX cluster no longer holds back a transmission's
+  messages** (from a review of the network services): answers and the events
+  of a lease go to the page before spots and System log lines, which have a
+  limit while they wait. On a slow link the answer to PTT could come seconds
+  late, and the lease ended without a renewal. Solar reports are written to
+  disk at most once a minute, not each one at once, which could stop the
+  server for almost a second.
 - **A radio that does not answer is left alone** (decisions.md D74): after five
   questions in a row without an answer the server sends it nothing more, since
   CI-V traffic while the G90 boots is said to hang it, and refuses to transmit
@@ -180,6 +187,11 @@ section 11:
 
 ### Fixed
 
+- **A DX cluster that sends far too much** (from a review of the network
+  services): it is read at most 100 lines a second on average, one line made
+  for it no longer keeps the cluster process busy for half a second, its
+  service has a limit of processor time and memory, and the page draws new
+  spots at most once a second and keeps the newest 2000, as the server does.
 - **A dropped SSH session no longer breaks off an update**: the restart, the
   check that the services run and the way back to the earlier version run in a
   session of their own (the result: `~/remoteg90ctl-install.log`), and an update

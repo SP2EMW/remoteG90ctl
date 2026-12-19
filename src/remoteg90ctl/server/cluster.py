@@ -43,6 +43,10 @@ SPOTS_SAVE_S = 300.0
 # one comes (owner's decision 2026-11-27).
 SOLAR_KEEP_S = 6 * 3600.0
 SOLAR_REPORTS_KEPT = 24
+# Written at most this often, when something changed, and when the server
+# stops: a cluster that floods reports must not hold the server's loop, which
+# also renews the lease, with disk writes (network review 2026-12-19, S1).
+SOLAR_SAVE_S = 60.0
 RECONNECT_DELAY_S = 2.0
 MAX_LINE_BYTES = 4096
 SPOT_KEEP_S = 3600.0  # spots older than this are forgotten
@@ -205,6 +209,7 @@ class ClusterHub:
         # The reports of the last SOLAR_KEEP_S, oldest first: the newest is
         # shown, the one before gives the trend (owner's request 2026-11-28).
         self._solar_reports: list[Message] = self._load_solar()
+        self._solar_changed = False
         # Subscribers: a callable sending one message to the page.
         self._subscribers: dict[object, Callable[[Message], None]] = {}
         self.target: Target | None = self._load()
@@ -283,7 +288,11 @@ class ClusterHub:
         ]
         return sorted(reports, key=lambda r: r["report_ms"])[-SOLAR_REPORTS_KEPT:]
 
-    def _keep_solar(self, solar: Message) -> None:
+    def _keep_solar(self, solar: Message) -> bool:
+        """Keep a report; False when the same one is kept already."""
+        same = {**solar, "received_ms": None}
+        if any({**r, "received_ms": None} == same for r in self._solar_reports):
+            return False
         # One report per kind and time; an answer to sh/wwv repeats older ones.
         reports = [
             r
@@ -292,13 +301,30 @@ class ClusterHub:
         ]
         reports.append(solar)
         self._solar_reports = sorted(reports, key=lambda r: r["report_ms"])[-SOLAR_REPORTS_KEPT:]
+        self._solar_changed = True
+        return True
+
+    def save_solar(self) -> None:
+        """Write the reports kept (when changed); a failure is only logged."""
+        if not self._solar_changed:
+            return
         tmp = self._solar_path.with_name(SOLAR_FILE + ".tmp")
         try:
             self._solar_path.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_text(json.dumps(self._solar_reports), encoding="utf-8")
             tmp.replace(self._solar_path)
+            self._solar_changed = False
         except OSError as exc:  # shown anyway; only a restart forgets it
             logger.warning("cluster_solar_not_saved", extra=kv(error=exc))
+
+    async def keep_solar(self) -> None:
+        """Save the reports every SOLAR_SAVE_S until cancelled, and once more then."""
+        try:
+            while True:
+                await asyncio.sleep(SOLAR_SAVE_S)
+                self.save_solar()
+        finally:
+            self.save_solar()
 
     def query_solar(self) -> None:
         """Ask the cluster process to query the solar figures now; it decides
@@ -452,8 +478,7 @@ class ClusterHub:
             self._publish(event("cluster_spot", spot=spot))
         elif kind == "solar":
             solar = valid_solar(message)
-            if solar is not None:
-                self._keep_solar(solar)
+            if solar is not None and self._keep_solar(solar):
                 self._publish(event("cluster_solar", solar=self.solar, history=self.solar_history))
         elif kind == "status":
             state, text = message.get("state"), message.get("message")

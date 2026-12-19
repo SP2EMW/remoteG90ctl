@@ -17,7 +17,8 @@ import struct
 from pathlib import Path
 
 from remoteg90ctl.logging_setup import kv
-from remoteg90ctl.server.core import ClientContext, Message, ServerCore, Session
+from remoteg90ctl.server.core import ClientContext, ServerCore, Session
+from remoteg90ctl.server.outbox import Outbox
 from remoteg90ctl.server.protocol import (
     INTERNAL_ERROR,
     MAX_LINE_BYTES,
@@ -74,7 +75,7 @@ class UnixSocketTransport:
             self._clients.add(task)
         uid, pid = _peer(writer)
         context = ClientContext("cli", secrets.token_hex(4), uid=uid, pid=pid)
-        outgoing: asyncio.Queue[Message | None] = asyncio.Queue()
+        outgoing = Outbox()
         session = self._core.open_session(context, outgoing.put_nowait)
         sender = asyncio.create_task(self._send_loop(writer, outgoing))
         try:
@@ -95,7 +96,7 @@ class UnixSocketTransport:
     async def _receive_loop(
         self,
         reader: asyncio.StreamReader,
-        outgoing: asyncio.Queue[Message | None],
+        outgoing: Outbox,
         session: Session,
     ) -> None:
         while not session.closed:
@@ -122,9 +123,7 @@ class UnixSocketTransport:
             outgoing.put_nowait(answer)
 
     @staticmethod
-    async def _send_loop(
-        writer: asyncio.StreamWriter, outgoing: asyncio.Queue[Message | None]
-    ) -> None:
+    async def _send_loop(writer: asyncio.StreamWriter, outgoing: Outbox) -> None:
         while (message := await outgoing.get()) is not None:
             writer.write(encode(message))
             try:

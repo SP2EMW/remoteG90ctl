@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { modeHints, recentSpots, spotBand, spotMode, tuneFor, windowModeFor } from "../../src/remoteg90ctl/server/static/cluster.js";
+import { atMostEvery, modeHints, recentSpots, spotBand, spotMode, tuneFor, windowModeFor } from "../../src/remoteg90ctl/server/static/cluster.js";
 
 const DIALS = { FT8: [7_074_000, 14_074_000], FT4: [7_047_500, 14_080_000] };
 // A piece of the IARU Region 1 plan (as the server sends it).
@@ -119,4 +119,26 @@ test("the waterfall gets the newest spot of each station and band, of the last m
     ],
   );
   assert.equal(recentSpots(spots, now, 450_000).length, 2); // the 20 m A1A spot at 500 s is too old
+});
+
+test("a burst of spots is drawn once, and the last one is never lost", () => {
+  let time = 0;
+  let drawn = 0;
+  const timers = [];
+  const draw = atMostEvery(1000, () => drawn++, () => time, (run, ms) => timers.push({ run, at: time + ms }));
+  for (let i = 0; i < 50; i++) draw();
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].at, 0); // the first at once
+  timers.shift().run();
+  assert.equal(drawn, 1);
+  time = 300;
+  draw();
+  draw();
+  assert.deepEqual(timers.map((t) => t.at), [1000]);
+  time = 1000;
+  timers.shift().run();
+  assert.equal(drawn, 2);
+  time = 5000;
+  draw();
+  assert.deepEqual(timers.map((t) => t.at), [5000]);
 });

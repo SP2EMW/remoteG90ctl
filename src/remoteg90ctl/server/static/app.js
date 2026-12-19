@@ -14,7 +14,7 @@ import { CYCLE_MS, CycleCollector, cycleIndex, cycleDepth, cycleLabel, cycleNumb
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, columnTemplate, dragColumns, parseColumns } from "./columns.js";
 import { DEFAULT_MACROS, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
-import { SPOT_BANDS, SPOT_MODES, recentSpots, spotBand, spotMode, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
+import { atMostEvery, SPOT_BANDS, SPOT_MODES, recentSpots, SPOTS_KEPT, spotBand, spotMode, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
 import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
 import { countryOf, otherPlaces } from "./countries.js";
@@ -8601,6 +8601,7 @@ const CLUSTER_KEY = "cluster";
 const SPOTS_KEPT_MS = 60 * 60 * 1000; // as the server keeps them
 const SPOTS_ON_WATERFALL_MS = 15 * 60 * 1000;
 const CLUSTER_ROWS = 300;
+const SPOTS_DRAWN_MS = 1000; // new spots are drawn at most this often
 const SPOTS_REDRAW_MS = 30000; // old spots leave the waterfall
 class ClusterWindow {
     get allSpots() {
@@ -8634,6 +8635,11 @@ class ClusterWindow {
         this.scanRunning = () => false;
         this.onSpots = () => { };
         this.dials = { FT8: Object.values(DIAL_HZ.FT8), FT4: Object.values(DIAL_HZ.FT4) };
+        this.drawSpots = atMostEvery(SPOTS_DRAWN_MS, () => {
+            this.render(); // nothing while the window is closed
+            this.showOnWaterfall();
+            this.onSpots();
+        });
         try {
             const saved = JSON.parse(loadSetting(CLUSTER_KEY) ?? "null");
             if (saved !== null) {
@@ -8756,12 +8762,9 @@ class ClusterWindow {
         if (message.event === "cluster_spot" && typeof message.spot === "object" && message.spot !== null) {
             this.spots.push(message.spot);
             const oldest = Date.now() - SPOTS_KEPT_MS;
-            while (this.spots.length > 0 && this.spots[0].received_ms < oldest)
+            while (this.spots.length > SPOTS_KEPT || (this.spots.length > 0 && this.spots[0].received_ms < oldest))
                 this.spots.shift();
-            if (!this.box.hidden)
-                this.render();
-            this.showOnWaterfall();
-            this.onSpots();
+            this.drawSpots();
         }
         else if (message.event === "cluster_status") {
             this.showStatus(message);

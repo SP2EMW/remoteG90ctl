@@ -67,12 +67,14 @@ import {
   sendable,
 } from "./rtty.js";
 import {
+  atMostEvery,
   SPOT_BANDS,
   SPOT_MODES,
   type Spot,
   type SpotModeGuess,
   type ModeHints,
   recentSpots,
+  SPOTS_KEPT,
   spotBand,
   spotMode,
   modeHints,
@@ -8896,6 +8898,7 @@ const CLUSTER_KEY = "cluster";
 const SPOTS_KEPT_MS = 60 * 60 * 1000; // as the server keeps them
 const SPOTS_ON_WATERFALL_MS = 15 * 60 * 1000;
 const CLUSTER_ROWS = 300;
+const SPOTS_DRAWN_MS = 1000; // new spots are drawn at most this often
 const SPOTS_REDRAW_MS = 30_000; // old spots leave the waterfall
 
 interface ClusterStored {
@@ -9061,10 +9064,8 @@ class ClusterWindow {
     if (message.event === "cluster_spot" && typeof message.spot === "object" && message.spot !== null) {
       this.spots.push(message.spot as Spot);
       const oldest = Date.now() - SPOTS_KEPT_MS;
-      while (this.spots.length > 0 && this.spots[0].received_ms < oldest) this.spots.shift();
-      if (!this.box.hidden) this.render();
-      this.showOnWaterfall();
-      this.onSpots();
+      while (this.spots.length > SPOTS_KEPT || (this.spots.length > 0 && this.spots[0].received_ms < oldest)) this.spots.shift();
+      this.drawSpots();
     } else if (message.event === "cluster_status") {
       this.showStatus(message);
       this.onSolar();
@@ -9074,6 +9075,12 @@ class ClusterWindow {
       this.onSolar();
     }
   }
+
+  private readonly drawSpots = atMostEvery(SPOTS_DRAWN_MS, () => {
+    this.render(); // nothing while the window is closed
+    this.showOnWaterfall();
+    this.onSpots();
+  });
 
   private showStatus(status: unknown): void {
     const s = status as { state?: unknown; message?: unknown } | null;

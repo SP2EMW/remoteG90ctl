@@ -130,6 +130,23 @@ export function tuneFor(spot, mode, dials, rttyMarkHz) {
             return { hz: hz - DIGI_AUDIO_HZ, mode: "U-D" };
     }
 }
+export const SPOTS_KEPT = 2000; // as the server keeps them
+// Runs `draw` at most once in `everyMs`, the last call never lost: a burst of
+// spots is drawn once, not once a spot.
+export function atMostEvery(everyMs, draw, now = () => performance.now(), later = (run, ms) => window.setTimeout(run, ms)) {
+    let last = -Infinity;
+    let waiting = false;
+    return () => {
+        if (waiting)
+            return;
+        waiting = true;
+        later(() => {
+            waiting = false;
+            last = now();
+            draw();
+        }, Math.max(0, last + everyMs - now()));
+    };
+}
 // The spots for the waterfall: those of the last `ageMs`, newest first, one
 // per station and band.
 export function recentSpots(spots, nowMs, ageMs) {
