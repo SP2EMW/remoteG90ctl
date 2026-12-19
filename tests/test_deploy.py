@@ -50,7 +50,8 @@ def test_installer_never_starts_a_new_installation() -> None:
     assert 'install.sh" --start' not in text
     # Only an existing installation is restarted, after an update.
     update = text.index("if ! $FRESH")
-    assert text.index("systemctl restart remoteg90ctl") > update
+    assert "systemctl restart remoteg90ctl" not in text
+    assert text.index('install.sh" --restart') > update
 
 
 PROTOCOL = "# installer-protocol: 1"
@@ -298,6 +299,169 @@ def test_the_program_is_the_checkouts_commit_wherever_it_came_from(
     assert back.returncode == 0, back.stderr
     assert _git(opt, "describe", "--tags", "--exact-match") == "v0.5.0rc1"
     assert (opt / "venv").is_dir()
+
+
+class Installed:
+    """/opt, the units and a systemctl in ``tmp_path``, for deploy/install.sh's
+    way back (deploy/previous.sh; deployment review 2026-12-19, W5)."""
+
+    def __init__(self, tmp_path: Path, upstream: Path) -> None:
+        self.root = tmp_path
+        self.upstream = upstream
+        self.opt = tmp_path / "opt"
+        self.units = tmp_path / "units"
+        self.calls = tmp_path / "calls"
+        self.units.mkdir()
+        tools = tmp_path / "tools"
+        tools.mkdir()
+        # A service is up when the installed program is not marked as broken.
+        (tools / "systemctl").write_text(
+            f"""#!/bin/bash
+echo "$*" >>"{self.calls}"
+[[ $1 == show ]] || exit 0
+if grep -q broken "{self.opt}/venv/version"; then
+    echo "NRestarts=$(wc -l <"{self.calls}")"; echo ActiveState=active
+else
+    echo NRestarts=0; echo ActiveState=active
+fi
+"""
+        )
+        (tools / "journalctl").write_text("#!/bin/bash\n")
+        (tools / "sudo").write_text('#!/bin/bash\nshift 4\nexec "$@"\n')
+        for tool in tools.iterdir():
+            tool.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            **dict.fromkeys(("UP_WAIT_S", "UP_STEADY_S", "UP_RETRY_S"), "0"),
+        }
+
+    def environment(self, version: str, *, guard: bool = True) -> None:
+        """As "uv sync" leaves it: the environment of one version."""
+        bin_dir = self.opt / "venv" / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        (self.opt / "venv" / "version").write_text(version)
+        answer = "serial port:    open" if guard else "guard:          NOT CONNECTED"
+        for name in ("python", "remoteg90ctl"):
+            (bin_dir / name).write_text(f"#!/bin/bash\necho '{answer}'\n")
+            (bin_dir / name).chmod(0o755)
+
+    def run(self, command: str) -> subprocess.CompletedProcess[str]:
+        program = (
+            'set -euo pipefail; die() { echo "$*" >&2; exit 1; }\n'
+            f'PREFIX="{self.opt}" VENV="{self.opt}/venv" UNIT_DIR="{self.units}"\n'
+            "UNITS=(guard.service server.service)\n"
+            "ALL_UNITS=(guard.service server.service new.path)\n"
+            f'. "{ROOT / "deploy" / "previous.sh"}"\n{command}'
+        )
+        return subprocess.run(  # noqa: S603  (our own script on test files)
+            ["bash", "-c", program],  # noqa: S607
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def state(self) -> tuple[str, str, dict[str, str]]:
+        return (
+            _git(self.opt, "rev-parse", "HEAD"),
+            (self.opt / "venv" / "version").read_text(),
+            {p.name: p.read_text() for p in self.units.iterdir()},
+        )
+
+    def update(self, version: str, *, guard: bool = True) -> None:
+        """What deploy/install.sh changes between save_previous and the restart."""
+        (self.opt / "install.sh").write_text(version)
+        _git(self.opt, "commit", "-qam", version)
+        self.environment(version, guard=guard)
+        for name in ("guard.service", "server.service", "new.path"):
+            (self.units / name).write_text(version)
+
+
+@pytest.fixture
+def installed(tmp_path: Path, upstream: Path) -> Installed:
+    made = Installed(tmp_path, upstream)
+    _git(tmp_path, "clone", "-q", str(upstream), str(made.opt))
+    made.environment("old")
+    for name in ("guard.service", "server.service"):
+        (made.units / name).write_text("old")
+    return made
+
+
+def test_an_update_that_comes_up_stays(installed: Installed) -> None:
+    assert installed.run("save_previous").returncode == 0
+    installed.update("new")
+    before = installed.state()
+    result = installed.run("restart_checked")
+    assert result.returncode == 0, result.stderr
+    assert installed.state() == before
+    assert not (installed.opt / "previous").exists()  # a small disk
+
+
+@pytest.mark.parametrize(("version", "guard"), [("broken", True), ("no guard", False)])
+def test_an_update_that_does_not_come_up_goes_back(
+    installed: Installed, version: str, guard: bool
+) -> None:
+    """Restarting by itself, or running without its guard."""
+    before = installed.state()
+    assert installed.run("save_previous").returncode == 0
+    installed.update(version, guard=guard)
+    result = installed.run("restart_checked")
+    assert result.returncode != 0
+    assert "the earlier version is running again" in result.stderr
+    assert installed.state() == before
+    calls = installed.calls.read_text()
+    assert calls.count("restart guard.service server.service") == 2
+    assert "disable --now --quiet new.path" in calls  # the earlier version had none
+
+
+def test_a_new_installation_that_does_not_start_says_so(installed: Installed) -> None:
+    installed.environment("broken")
+    result = installed.run("restart_checked")
+    assert result.returncode != 0
+    assert "did not come up" in result.stderr
+
+
+def test_a_copy_that_does_not_fit_changes_nothing(installed: Installed) -> None:
+    before = installed.state()
+    result = installed.run("cp() { [[ $1 != -a ]]; }; save_previous")
+    assert result.returncode != 0
+    assert "nothing was changed" in result.stderr
+    assert installed.state() == before
+    assert not list(installed.opt.glob("previous*"))
+
+
+@pytest.mark.parametrize("saved", ["", "1"])
+def test_an_installation_that_fails_puts_the_earlier_version_back(
+    installed: Installed, saved: str
+) -> None:
+    """The part of deploy/install.sh from the copy on, with a new version that
+    refuses the configuration; also its second run in one installation."""
+    text = (ROOT / "deploy" / "install.sh").read_text()
+    part = text[text.index("if [[ -z ${REMOTEG90CTL_PREVIOUS_SAVED:-} ]]") :]
+    part = part[: part.index("place_code\n")]
+    before = installed.state()
+    if saved:
+        assert installed.run("save_previous").returncode == 0
+        installed.update("new")
+    result = installed.run(
+        f"REMOTEG90CTL_PREVIOUS_SAVED={saved}\n{part}\n"
+        f'echo new >"{installed.opt}/venv/version"; echo new >"{installed.units}/guard.service"\n'
+        'die "configuration is invalid"'
+    )
+    assert result.returncode == 1
+    assert "putting the earlier version back" in result.stderr
+    assert installed.state() == before
+
+
+def test_removals_never_reach_outside_with_an_empty_name() -> None:
+    """As root, in a script that removes directories named by variables."""
+    text = (ROOT / "deploy" / "previous.sh").read_text()
+    targets = re.findall(r"^\s*rm -r?f (.+)$", text, re.M)
+    assert len(targets) >= 6
+    for target in targets:
+        assert re.match(r'"\$\{\w+:\?\}', target), target
 
 
 def test_root_runs_no_git_in_the_users_checkout() -> None:

@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The way back when an update does not work (deployment review 2026-12-19, W5):
+# functions for deploy/install.sh, which sources this file. A station by a
+# remote radio must not be left without a program because a new version refuses
+# its configuration or does not start.
+#
+# Before anything changes, save_previous copies what the update replaces to
+# $PREFIX/previous: the commit, the Python environment and the systemd units.
+# roll_back puts it back without the internet. restart_checked restarts the
+# services, sees that they came up, and rolls back when they did not.
+#
+# The caller sets PREFIX, VENV, UNIT_DIR, ALL_UNITS (every unit it installs)
+# and UNITS (the guard and the server). Every removal stops the script when one
+# of them is empty ("${NAME:?}"), rather than reach outside.
+
+PREVIOUS=${PREFIX:?}/previous
+
+save_previous() {
+    [[ -d $PREFIX/.git && -x $VENV/bin/python ]] || return 0 # a first installation
+    local new=${PREFIX:?}/previous.new unit
+    rm -rf "${PREFIX:?}/previous.new"
+    install -d -m 0700 "$new" "$new/units"
+    git -C "$PREFIX" rev-parse HEAD >"$new/commit"
+    for unit in "${ALL_UNITS[@]}"; do
+        if [[ -e $UNIT_DIR/$unit ]]; then cp -p "$UNIT_DIR/$unit" "$new/units/"; fi
+    done
+    # A copy, not a move: the running services still read their files.
+    if ! cp -a --reflink=auto "$VENV" "$new/venv"; then
+        rm -rf "${PREFIX:?}/previous.new"
+        die "no room for a copy of the program in $PREFIX; nothing was changed"
+    fi
+    rm -rf "${PREFIX:?}/previous"
+    mv "$new" "$PREVIOUS" # whole or not at all
+}
+
+# Whether there is something to go back to.
+has_previous() { [[ -s $PREVIOUS/commit && -x $PREVIOUS/venv/bin/python ]]; }
+
+roll_back() {
+    local unit commit
+    has_previous || return 1
+    commit=$(<"$PREVIOUS/commit")
+    git -C "$PREFIX" -c advice.detachedHead=false checkout --quiet --force --detach "$commit" ||
+        return 1
+    rm -rf "${VENV:?}"
+    mv "$PREVIOUS/venv" "$VENV" || return 1
+    for unit in "${ALL_UNITS[@]}"; do
+        if [[ -e $PREVIOUS/units/$unit ]]; then
+            cp -p "$PREVIOUS/units/$unit" "$UNIT_DIR/$unit" || return 1
+        elif [[ -e $UNIT_DIR/$unit ]]; then # the earlier version had none
+            systemctl disable --now --quiet "$unit" 2>/dev/null || true
+            rm -f "${UNIT_DIR:?}/${unit:?}"
+        fi
+    done
+    systemctl daemon-reload
+    rm -rf "${PREFIX:?}/previous"
+    echo "back at the earlier version ($(git -C "$PREFIX" rev-parse --short HEAD))"
+}
+
+unit_states() {
+    local unit
+    for unit in "${UNITS[@]}"; do
+        systemctl show -p ActiveState -p NRestarts "$unit" | sort | tr '\n' ' '
+        echo
+    done
+}
+
+# Active, still active a little later without a restart of their own in
+# between (a service failing at start looks active for a moment), and the
+# server has its guard.
+came_up() {
+    local first _
+    sleep "${UP_WAIT_S:-20}"
+    first=$(unit_states)
+    sleep "${UP_STEADY_S:-5}"
+    [[ $first == "$(unit_states)" ]] || return 1
+    [[ $(grep -c 'ActiveState=active ' <<<"$first") == "${#UNITS[@]}" ]] || return 1
+    for _ in 1 2 3 4 5; do
+        if timeout 5 "$VENV/bin/remoteg90ctl" status 2>/dev/null | grep -q '^serial port:'; then
+            return 0
+        fi
+        sleep "${UP_RETRY_S:-2}"
+    done
+    return 1
+}
+
+restart_checked() {
+    local unit
+    echo "restarting the services and watching them for ${UP_WAIT_S:-20} s"
+    systemctl restart "${UNITS[@]}" || true
+    if came_up; then
+        rm -rf "${PREFIX:?}/previous"
+        echo "the services are running"
+        return 0
+    fi
+    for unit in "${UNITS[@]}"; do journalctl --no-pager -n 10 -u "$unit" >&2 || true; done
+    if ! has_previous; then
+        die "the services did not come up: journalctl -u remoteg90ctl-guard -u remoteg90ctl-server -n 50"
+    fi
+    echo "the new version did not come up: putting the earlier one back" >&2
+    roll_back || die "the earlier version could not be put back; what is left of it is in $PREVIOUS"
+    systemctl restart "${UNITS[@]}" || true
+    if came_up; then
+        die "the update did not work; the earlier version is running again"
+    fi
+    die "the update did not work, and the services do not run with the earlier version either: journalctl -u remoteg90ctl-guard -u remoteg90ctl-server -n 50"
+}

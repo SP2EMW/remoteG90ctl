@@ -137,6 +137,14 @@ section 11:
   release reads the new file as unreadable, which means no transmitting for
   10 minutes once.
 
+### Added
+
+- **An update that does not work goes back by itself** (from a review of the
+  deployment): when the new version refuses the configuration, or the guard
+  and the server do not run with it, the installer puts the earlier version
+  back from a copy on the disk and starts it, so that a remote station is not
+  left without a program.
+
 ### Changed
 
 - The ADIF export holds ASCII only, as the ADIF specification asks of an

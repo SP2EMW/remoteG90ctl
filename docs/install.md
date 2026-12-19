@@ -857,6 +857,13 @@ into, save `journalctl` right away. Log level: `INFO`; `DEBUG` only briefly.
    for yours, waits for a transmission to end before it restarts the services,
    and warns when the radio is not in SSB (the restart keys it for an
    instant, D23).
+   **An update that does not work goes back by itself:** if the new version
+   refuses your configuration, or the services are not running with it about
+   half a minute after the restart, the earlier version (program, libraries,
+   systemd units) is put back from a copy on the disk, without the internet,
+   and the services start with it; the installer says so and ends with an
+   error. The copy (about the size of the program) is removed after a good
+   start.
 3. Sections 1–6 apply as on any computer, checking the names: the port
    (`/dev/serial/by-id/`), the cards (`arecord -l`, `/dev/snd/by-id/`), the
    udev rules. Do not connect a second CH340 adapter (the radio port's name is
