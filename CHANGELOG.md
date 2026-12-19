@@ -17,6 +17,21 @@ section 11:
 
 ### Safety
 
+- **A hidden page transmits no JS8** (decisions.md D68, owner's decision):
+  another browser tab or a locked phone stops a JS8 message under way and
+  clears HB and AUTO, as FT8/FT4, RTTY and SSTV already stopped. Until now
+  heartbeats and automatic replies could go on for up to 6 minutes.
+- **The end of a transmission no longer holds the server up** (from the final
+  review): the server waits for the sound card beside its other work, not
+  instead of it. A card that did not answer stopped everything, the receive
+  audio included, for a second. PTT is released as before, after the tail of
+  the last word and at the latest after about a second.
+- **Server protocol version 2** (docs/server-protocol.md): a page that was open
+  before this update has to be **reloaded**; it says so instead of failing on
+  the first PTT.
+- A `config.toml` from the page may not change `cluster.socket_path`
+  (decisions.md D72), and no two sockets may have the same path: the DX
+  cluster's link could have taken the server's place at the guard.
 - **A flood from the DX cluster no longer holds back a transmission's
   messages** (from a review of the network services): answers and the events
   of a lease go to the page before spots and System log lines, which have a

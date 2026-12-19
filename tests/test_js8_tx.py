@@ -241,40 +241,48 @@ async def test_automations_only_with_their_keys(web: Any) -> None:  # noqa: F811
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
     lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
+
+    async def transmit(**fields: Any) -> dict[str, Any]:
+        # The page renews all the time; a slow computer took the lease's 2 s here.
+        assert (await ask(ws, "tx_renew", lease=lease))["ok"]
+        return await ask(ws, "js8_transmit", lease=lease, **fields)
+
+    async def sent() -> None:
+        while True:
+            await ws.send_json({"v": 2, "id": 8000, "type": "tx_renew", "lease": lease})
+            while (message := await ws.receive_json(timeout=10)).get("id") != 8000:
+                if message.get("event") == "js8_sent":
+                    return
+
     hb = {**NORMAL, "frame": HB, "tone_hz": 800, "auto": "heartbeat"}
     ack = {**NORMAL, "frame": ACK, "tone_hz": 800, "auto": "hb_ack"}
     # Off by default: refused, nothing played.
-    assert (await ask(ws, "js8_transmit", lease=lease, **hb))["error"] == "forbidden"
-    assert (await ask(ws, "js8_transmit", lease=lease, **ack))["error"] == "forbidden"
+    assert (await transmit(**hb))["error"] == "forbidden"
+    assert (await transmit(**ack))["error"] == "forbidden"
     system.core._config = replace(system.core._config, js8=Js8Config(heartbeat=True))
-    assert (await ask(ws, "js8_transmit", lease=lease, **ack))["error"] == "forbidden"
+    assert (await transmit(**ack))["error"] == "forbidden"
     bad = {**NORMAL, "frame": HB, "tone_hz": 800, "auto": "beacon"}
-    assert (await ask(ws, "js8_transmit", lease=lease, **bad))["error"] == "invalid_value"
+    assert (await transmit(**bad))["error"] == "invalid_value"
     # Marked as a heartbeat, the frame must be one (not a CQ, not a message).
     for frame in (CQ, SNR_Q):
         wrong = {**hb, "frame": frame}
-        assert (await ask(ws, "js8_transmit", lease=lease, **wrong))["error"] == "invalid_value"
+        assert (await transmit(**wrong))["error"] == "invalid_value"
     assert sink.frames == []
-    answer = await ask(ws, "js8_transmit", lease=lease, **hb)
+    answer = await transmit(**hb)
     assert answer["ok"], answer
-    while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
-        pass
+    await sent()
     # The next automatic heartbeat no sooner than 30 minutes after.
     soon = {**hb, "start_ms": CYCLE + 29 * 60 * 1000 + 45000}
     system.core.ft8_wall_clock.now = soon["start_ms"] / 1000 - 1
-    assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
-    assert (await ask(ws, "js8_transmit", lease=lease, **soon))["error"] == "too_soon"
+    assert (await transmit(**soon))["error"] == "too_soon"
     # A heartbeat on the operator's click is not an automation.
     manual = {k: v for k, v in soon.items() if k != "auto"}
-    assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
-    assert (await ask(ws, "js8_transmit", lease=lease, **manual))["ok"]
-    while (await ws.receive_json(timeout=10)).get("event") != "js8_sent":
-        pass
+    assert (await transmit(**manual))["ok"]
+    await sent()
     # It starts the 30 minutes again (owner's decision 2026-12-11).
     later = {**hb, "start_ms": CYCLE + 31 * 60 * 1000}
     system.core.ft8_wall_clock.now = later["start_ms"] / 1000 - 1
-    assert (await ask(ws, "tx_renew", lease=lease))["ok"]  # as the page does
-    assert (await ask(ws, "js8_transmit", lease=lease, **later))["error"] == "too_soon"
+    assert (await transmit(**later))["error"] == "too_soon"
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()
 

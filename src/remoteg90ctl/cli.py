@@ -19,7 +19,7 @@ from typing import Any
 from remoteg90ctl import __version__
 
 DEFAULT_SOCKET = Path("/run/remoteg90ctl/server.sock")
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 TIMEOUT_S = 5.0
 # Error code from docs/server-protocol.md.
 UNKNOWN_LEASE = "unknown_lease"

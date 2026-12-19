@@ -755,6 +755,24 @@ def test_the_uninstaller_keeps_a_checkout_with_work_in_it(tmp_path: Path, upstre
     assert own_work()
 
 
+def test_the_uninstaller_removes_the_code_only_without_own_work() -> None:
+    text = (ROOT / "uninstall.sh").read_text()
+    removal = text[text.index('say "Code"') :]
+    kept, removed = removal.split("    else\n", 1)
+    assert 'if has_own_work "$clone"; then' in kept
+    assert "rm -rf" not in kept
+    assert 'rm -rf "${clone:?}"' in removed
+    assert text.count("{clone:?}") == 1
+
+
+def test_stopping_the_services_first_stops_the_uploads() -> None:
+    """An uploaded config.toml would start them again (deployment review D4)."""
+    text = (ROOT / "deploy" / "services.sh").read_text()
+    stop = text[text.index("    --stop)") : text.index("    --start)")]
+    units = re.findall(r'systemctl disable --now --quiet "\$(\w+)"', stop)
+    assert units == ["CONFIG_PATH", "SERVER", "CLUSTER", "GUARD"]
+
+
 def test_the_uninstaller_goes_on_without_the_account(tmp_path: Path) -> None:
     result = _uninstaller(tmp_path, 'home=$(home_of no-such-user-here); echo "[$home]"')
     assert (result.returncode, result.stdout.strip()) == (0, "[]")
@@ -815,6 +833,14 @@ def test_the_units_keep_what_the_rules_ask() -> None:
     assert (guard["Type"], guard["NotifyAccess"]) == (["notify"], ["main"])
     assert 0 < int(guard["WatchdogSec"][0]) <= 5
     assert guard["Restart"] == ["always"]
+    # Every start keys the radio for an instant: ever less often (D1).
+    assert int(guard["RestartSteps"][0]) >= 1
+    assert guard["RestartMaxDelaySec"]
+    # What a cluster that floods it may take from the station's computer.
+    cluster = _unit("remoteg90ctl-cluster.service")
+    assert cluster["CPUQuota"]
+    assert cluster["MemoryMax"]
+    assert cluster["TasksMax"]
     # Rule 1: the serial port is the guard's only; rule 11: it has no network.
     assert "dialout" in guard["SupplementaryGroups"]
     assert guard["DeviceAllow"] == ["char-ttyUSB", "rw", "char-ttyACM", "rw"]

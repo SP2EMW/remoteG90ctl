@@ -247,6 +247,12 @@ ON = EXAMPLE.replace("allow_transmit = false", "allow_transmit = true")
             "require_tailnet_identity = false",
             "server.require_tailnet_identity",
         ),
+        # The guard serves one connection (final review 2026-12-19, R5).
+        (
+            "[logging]",
+            '[cluster]\nsocket_path = "/run/other.sock"\n\n[logging]',
+            "cluster.socket_path",
+        ),
         ("allow_transmit = false", "allow_transmit = true", "safety.allow_transmit"),
         ("allow_atu_tune = false", "allow_atu_tune = true", "safety.allow_atu_tune"),
     ],
@@ -365,3 +371,10 @@ def test_a_directory_in_the_files_place_does_not_stay_there(files: tuple[Path, P
     assert outcome.status == "refused"
     assert not staged.exists()
     assert apply(staged, config, FakeSystem()) is None
+
+
+def test_no_two_sockets_are_the_same() -> None:
+    for socket in ("/run/remoteg90ctl-guard/guard.sock", "/run/remoteg90ctl/server.sock"):
+        assert f'socket_path = "{socket}"' in EXAMPLE
+        changed = EXAMPLE.replace("[logging]", f'[cluster]\nsocket_path = "{socket}"\n\n[logging]')
+        assert any(p.startswith("cluster.socket_path") for p in validate(changed)), socket

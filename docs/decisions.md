@@ -631,7 +631,8 @@ server's `config.toml` from the Resources window and upload a new one.
 - **Some keys only by hand** (owner's decision 2026-12-18, data review Z1,
   Z3): a file from the page may not change `guard.socket_path`,
   `guard.tx_log_path`, `guard.state_dir`, `server.socket_path`,
-  `server.state_dir`, `server.require_tailnet_identity`, `radio.backend` or
+  `cluster.socket_path` (since 2026-12-19: pointed at the guard's socket it
+  would take the server's place there), `server.state_dir`, `server.require_tailnet_identity`, `radio.backend` or
   `radio.port`, and may turn `safety.allow_transmit` and
   `safety.allow_atu_tune` off but not on; the server and the helper both
   compare it with the file in place. Moving the state into memory or an empty
@@ -927,9 +928,12 @@ the configuration's `[js8]` section (`heartbeat`, `hb_ack`, `auto_reply`,
 possible); the page shows their state, and a key set to `false` cannot be
 overridden from the page. Heartbeats and heartbeat acknowledgements also
 need the HB checkbox in the JS8 window (one for both) ticked and JS8
-reception on (Start); the window may be hidden. Stop of JS8 reception
-(also by another decoding window) clears the checkbox, and it is off after
-every page load (owner's decisions 2026-12-10). The HB and AUTO checkboxes
+reception on (Start); the JS8 window may be closed, but not the page hidden.
+Stop of JS8 reception (also by another decoding window) clears the checkbox,
+and it is off after every page load (owner's decisions 2026-12-10). A hidden
+page (another browser tab, a locked phone) clears both checkboxes and stops a
+message under way, as FT8/FT4, RTTY and SSTV do: nobody is at it (owner,
+2026-12-19). The HB and AUTO checkboxes
 are kept by the page: the server checks the `[js8]` keys, the kind of each
 frame and the 30 minutes between automatic heartbeats, not the checkboxes
 (server review 2026-12-18, S8). Automatic replies answer

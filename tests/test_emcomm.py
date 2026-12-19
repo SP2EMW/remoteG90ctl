@@ -595,7 +595,7 @@ async def test_the_requests(web: Any) -> None:  # noqa: F811
     # The longest message fits into one request.
     longest = {**FULL, "text": "ż" * 1000, "address": "ż" * 200, "signature": "ż" * 200}
     event = {**HEARD, "note": "ż" * 200}
-    request = {"v": 1, "id": 9001, "type": "emcomm_add", "direction": "received"}
+    request = {"v": 2, "id": 9001, "type": "emcomm_add", "direction": "received"}
     # As the browser writes it: JSON.stringify leaves letters as they are.
     await ws.send_str(
         json.dumps({**request, "content": longest, "event": event}, ensure_ascii=False)
@@ -617,7 +617,7 @@ async def test_the_pages_hear_of_a_change_and_a_stranger_gets_nothing(web: Any) 
     _, client, _, _ = web
     ws = await client.ws_connect("/ws", headers=OURS)
     await ws.send_json(
-        {"v": 1, "id": 9000, "type": "emcomm_add", "direction": "sent", "content": FULL}
+        {"v": 2, "id": 9000, "type": "emcomm_add", "direction": "sent", "content": FULL}
     )
     events = []
     while (data := await ws.receive_json(timeout=5)).get("id") != 9000:

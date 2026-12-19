@@ -109,7 +109,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   then work only while JS8 reception is on and an operator is at the page:
   heartbeats and their acknowledgements (HB checkbox, below 1000 Hz) and
   automatic replies to queries for your station or its groups (AUTO
-  checkbox); both checkboxes are cleared by Stop and on every page load.
+  checkbox); both checkboxes are cleared by Stop, when the page is hidden
+  and on every page load.
 - **EmComm** (emergency nets): a view with the station's log of
   messages received and sent, messages in the IARU form (international and
   Polish templates) with the words counted, and a message shown in large type,

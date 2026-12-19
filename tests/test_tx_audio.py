@@ -5,12 +5,13 @@ AGENTS.md section 3: no sound reaches the radio outside an active lease. The
 sink is a fake; no test opens a sound card (rule 9).
 """
 
+import asyncio
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import numpy.typing as npt
@@ -193,25 +194,28 @@ async def test_only_the_servers_own_release_plays_the_tail(
     system, client, _ = web
     assert system.core.tx_audio is not None
     calls: list[bool] = []
-    original = system.core.tx_audio.stop
+    original = system.core.tx_audio.end
 
     def record(*, play_tail: bool = False) -> None:
         calls.append(play_tail)
         original(play_tail=play_tail)
 
-    system.core.tx_audio.stop = record  # type: ignore[method-assign]
+    system.core.tx_audio.end = record  # type: ignore[method-assign]
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
     lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
+    calls.clear()  # opening the card ends whatever played before
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
-    assert calls[-1] is True  # the server released: the guard still held PTT
+    assert calls[0] is True  # the server released: the guard still held PTT
     lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
+    calls.clear()  # opening the card ends whatever played before
     tx = system.core._tx
     assert tx is not None
     await system.core._end_tx(tx, notify_reason="client_silent")
-    assert calls[-1] is False  # a reason: may race the guard's expiry, no tail
+    assert calls == [False] * len(calls)  # a reason: may race the guard's expiry, no tail
     await ws.receive(timeout=5)  # the tx_ended event
     assert (await ask(ws, "tx_request", purpose="voice"))["ok"]
+    calls.clear()
     # The guard ends it on its own (as on expiry, the hard limit or a lost port).
     tx = system.core._tx
     assert tx is not None
@@ -252,7 +256,7 @@ def test_a_card_that_does_not_answer_gets_nothing_after_the_lease() -> None:
     began = time.monotonic()
     tx.stop()
     assert time.monotonic() - began < JOIN_S + 0.5
-    assert not sink.is_open  # closed by stop itself, the thread being stuck
+    wait_for(lambda: not sink.is_open)  # closed for the thread, which is stuck
     sink.release.set()  # the card answers again, after the lease
     time.sleep(0.3)
     assert sink.frames == []  # nothing queued was played after the lease ended
@@ -382,3 +386,126 @@ def test_a_lease_the_guard_ended_drops_the_cards_buffer(tail: bool, closed_by: s
     audio.start(owner)
     audio.stop(play_tail=tail)
     assert sink.closed_by == closed_by
+
+
+async def _longest_gap(until: asyncio.Event) -> float:
+    loop = asyncio.get_running_loop()
+    longest, last = 0.0, loop.time()
+    while not until.is_set():
+        await asyncio.sleep(0.01)
+        longest, last = max(longest, loop.time() - last), loop.time()
+    return longest
+
+
+async def test_a_card_that_does_not_answer_does_not_hold_the_server_up(
+    web: tuple[System, TestClient[Any, Any], FakeSink],
+) -> None:
+    """Final review 2026-12-19, R7: the end of a lease waited for the card in
+    the event loop, a second in which nothing else was renewed or heard."""
+    system, client, _ = web
+    assert system.core.tx_audio is not None
+    sink = StuckSink()
+    system.core.tx_audio._sink_factory = lambda _c: sink
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
+    for seq in range(6):
+        await ws.send_bytes(tx_frame(seq))
+    assert (await ask(ws, "tx_renew", lease=lease))["ok"]
+    done = asyncio.Event()
+    gap = asyncio.create_task(_longest_gap(done))
+    began = time.monotonic()
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    assert time.monotonic() - began < 2.0  # no later than before
+    assert not system.ptt_active
+    done.set()
+    assert await gap < 0.5
+    assert sink.frames == []
+    sink.release.set()
+    await ws.close()
+
+
+async def test_ptt_stays_until_the_tail_is_played_and_what_follows_waits(
+    web: tuple[System, TestClient[Any, Any], FakeSink],
+) -> None:
+    system, client, _ = web
+    assert system.core.tx_audio is not None
+
+    class Slow(FakeSink):
+        ptt: ClassVar[list[bool]] = []
+
+        def write(self, pcm: npt.NDArray[np.int16]) -> None:
+            time.sleep(0.05)
+            self.ptt.append(system.ptt_active)
+            super().write(pcm)
+
+    sink = Slow()
+    system.core.tx_audio._sink_factory = lambda _c: sink
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
+    for seq in range(8):
+        await ws.send_bytes(tx_frame(seq))
+    assert (await ask(ws, "get_mode"))["ok"]  # the frames have arrived
+    release = asyncio.create_task(
+        system.core._end_tx(system.core._tx, notify_reason=None)  # type: ignore[arg-type]
+    )
+    await asyncio.sleep(0)
+    # Sent while the tail plays: neither refused as busy nor lost.
+    assert (await ask(ws, "tx_renew", lease=lease))["error"] == "unknown_lease"
+    assert (await ask(ws, "set_frequency", hz=7_100_000))["ok"]
+    await release
+    assert len(sink.frames) >= 4  # the tail was played
+    assert all(sink.ptt)  # all of it with PTT held
+    assert not system.ptt_active
+    assert (await ask(ws, "tx_request", purpose="voice"))["ok"]
+    await ws.close()
+
+
+async def test_the_guard_ending_the_lease_cuts_the_tail(
+    web: tuple[System, TestClient[Any, Any], FakeSink],
+) -> None:
+    system, client, _ = web
+    assert system.core.tx_audio is not None
+    sink = SlowSink()
+    system.core.tx_audio._sink_factory = lambda _c: sink
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    assert (await ask(ws, "tx_request", purpose="voice"))["ok"]
+    for seq in range(10):
+        await ws.send_bytes(tx_frame(seq))
+    assert (await ask(ws, "get_mode"))["ok"]
+    tx = system.core._tx
+    assert tx is not None
+    release = asyncio.create_task(system.core._end_tx(tx, notify_reason=None))
+    await asyncio.sleep(0)
+    system.core._on_guard_event(
+        {"event": "tx_ended", "lease": tx.guard_lease, "reason": "hard_limit"}
+    )
+    played = len(sink.frames)
+    await release
+    assert len(sink.frames) <= played + 1  # at most the frame being written
+    await ws.close()
+
+
+async def test_a_cancelled_release_still_tells_the_guard(
+    web: tuple[System, TestClient[Any, Any], FakeSink],
+) -> None:
+    system, client, _ = web
+    assert system.core.tx_audio is not None
+    system.core.tx_audio._sink_factory = lambda _c: StuckSink()
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    assert (await ask(ws, "tx_request", purpose="voice"))["ok"]
+    for seq in range(6):
+        await ws.send_bytes(tx_frame(seq))
+    assert (await ask(ws, "get_mode"))["ok"]
+    tx = system.core._tx
+    assert tx is not None
+    release = asyncio.create_task(system.core._end_tx(tx, notify_reason=None))
+    await asyncio.sleep(0.05)
+    release.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await release
+    await async_wait_for(lambda: not system.ptt_active)
+    await ws.close()

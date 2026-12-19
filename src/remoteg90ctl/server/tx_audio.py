@@ -9,6 +9,7 @@ dropped. Every frame passes a limiter here, on the server, whatever the
 browser did (D39): the peak never exceeds ``audio.tx_peak_dbfs``.
 """
 
+import asyncio
 import contextlib
 import logging
 import queue
@@ -43,7 +44,9 @@ TRIM_SLACK = 3
 QUEUE_FRAMES = 10  # room above the largest margin
 RELEASE = 0.05  # limiter gain recovery per frame (attack is immediate)
 POLL_S = 0.02  # how often the playing thread looks for the stop event
-JOIN_S = 1.0  # at most this long the event loop waits for a card that does not answer
+JOIN_S = 1.0  # at most this long the end of a lease waits for a card that does not answer
+CLOSED_SLACK_S = 0.2
+CLOSED_POLL_S = 0.005
 
 
 class PlaybackSink(Protocol):
@@ -157,6 +160,12 @@ class Limiter:
         return out
 
 
+def _drain(frames: FrameQueue) -> None:
+    with contextlib.suppress(queue.Empty):
+        while True:
+            frames.get_nowait()
+
+
 class TxAudio:
     """Plays browser audio to the radio while, and only while, a lease is active."""
 
@@ -174,6 +183,8 @@ class TxAudio:
         self._queue: FrameQueue = queue.Queue(QUEUE_FRAMES + self._margin_max)
         self._stop_event = threading.Event()
         self._discard = threading.Event()
+        self._closed = threading.Event()  # this lease's card is closed, or given up
+        self._closed.set()
         self._thread: threading.Thread | None = None
         self._decoder: OpusDecoder | None = None
         self._limiter = Limiter(config.tx_peak_dbfs)
@@ -209,6 +220,7 @@ class TxAudio:
         self._server_audio = False
         self._stop_event = threading.Event()
         self._discard = threading.Event()
+        self._closed = threading.Event()
         self._thread = threading.Thread(
             target=self._play,
             args=(sink, self._queue, self._stop_event, self._discard),
@@ -217,50 +229,75 @@ class TxAudio:
         self._thread.start()
         logger.info("tx_audio_started")
 
-    def stop(self, *, play_tail: bool = False) -> None:
-        """The lease ended (any reason): close the card; nothing more reaches the radio.
+    def end(self, *, play_tail: bool = False) -> None:
+        """The lease ended (any reason): nothing more reaches the radio. Returns
+        at once; the playing thread closes the card (``wait_closed``).
 
         ``play_tail``: play what is queued (the tail of the last word) first —
         only when the server ends the lease itself and the guard still holds
         PTT until it is told. When the guard has already released PTT (expiry,
         hard limit, lost port, lost guard), the queue is thrown away: no sound
         to the radio outside a lease (AGENTS.md section 3; note #189, 18.11).
+        Called again without it, a tail still playing is cut off.
         """
         owner, self._owner = self._owner, None
-        sink, self._sink = self._sink, None
-        if self._thread is not None:
-            if not play_tail:
-                # The card's own buffer too: the guard has released PTT, so
-                # those few tens of ms must not reach the radio (S11).
-                self._discard.set()
-                with contextlib.suppress(queue.Empty):
-                    while True:
-                        self._queue.get_nowait()
-            # An event, not a marker in the queue: a full queue (a card that is
-            # slow) has no room for a marker, which made this wait a whole second
-            # and leave the thread behind (code review 2026-11-10, point 4). The
-            # thread plays what is still queued, then closes the card itself.
-            self._stop_event.set()
-            self._thread.join(JOIN_S)
-            if self._thread.is_alive() and sink is not None:
-                # The card does not answer: what is still queued must not reach
-                # the radio after the lease (AGENTS.md section 3), so it is thrown
-                # away and the card closed from here, as before the event.
-                logger.error("tx_audio_stuck", extra=kv(queued=self._queue.qsize()))
-                with contextlib.suppress(queue.Empty):
-                    while True:
-                        self._queue.get_nowait()
-                with contextlib.suppress(Exception):
-                    sink.close()
-            self._thread = None
+        if self._thread is None:
+            return
+        if not play_tail:
+            # The card's own buffer too: the guard has released PTT, so
+            # those few tens of ms must not reach the radio (S11).
+            self._discard.set()
+            _drain(self._queue)
+        # An event, not a marker in the queue: a full queue (a card that is
+        # slow) has no room for a marker (code review 2026-11-10, point 4). The
+        # thread plays what is still queued, then closes the card itself.
+        self._stop_event.set()
         if self._decoder is not None:
             self._decoder.close()
             self._decoder = None
         if owner is not None:
-            logger.info(
-                "tx_audio_stopped",
-                extra=kv(played=self.played, dropped=self.dropped, margin_ms=self.margin_ms),
-            )
+            # Waiting for the card is not the event loop's work: it renews the
+            # leases and carries the receive audio (final review 2026-12-19, R7).
+            threading.Thread(
+                target=self._see_closed,
+                args=(self._thread, self._sink, self._queue, self._closed),
+                daemon=True,
+            ).start()
+
+    def _see_closed(
+        self,
+        thread: threading.Thread,
+        sink: PlaybackSink | None,
+        frames: FrameQueue,
+        closed: threading.Event,
+    ) -> None:
+        thread.join(JOIN_S)
+        stuck = thread.is_alive()
+        if stuck:
+            # The card does not answer: what is still queued must not reach
+            # the radio after the lease (AGENTS.md section 3).
+            logger.error("tx_audio_stuck", extra=kv(queued=frames.qsize()))
+            _drain(frames)
+        logger.info(
+            "tx_audio_stopped",
+            extra=kv(played=self.played, dropped=self.dropped, margin_ms=self.margin_ms),
+        )
+        closed.set()  # before closing a stuck card, which may never return
+        if stuck and sink is not None:
+            with contextlib.suppress(Exception):
+                getattr(sink, "abort", sink.close)()
+
+    async def wait_closed(self) -> None:
+        """After ``end``: until the tail is played and the card closed, or the
+        card has not answered for JOIN_S. The event loop goes on meanwhile."""
+        deadline = time.monotonic() + JOIN_S + CLOSED_SLACK_S
+        while not self._closed.is_set() and time.monotonic() < deadline:
+            await asyncio.sleep(CLOSED_POLL_S)
+
+    def stop(self, *, play_tail: bool = False) -> None:
+        """``end``, and wait here (not for the event loop)."""
+        self.end(play_tail=play_tail)
+        self._closed.wait(JOIN_S + CLOSED_SLACK_S)
 
     def feed(self, owner: object, codec: int, payload: bytes) -> bool:
         """A frame from a browser; played only if ``owner`` holds the active lease."""

@@ -27,6 +27,7 @@ from remoteg90ctl.server.emcomm import EmcommLog
 from remoteg90ctl.server.js8_mailbox import Mailbox
 from remoteg90ctl.server.logbook import Logbook
 from remoteg90ctl.server.main import StartupError, check_startup
+from remoteg90ctl.server.outbox import Outbox
 from remoteg90ctl.server.protocol import ACCOUNT_PERMISSIONS, REQUEST_PERMISSIONS, Permission
 from remoteg90ctl.server.waterfall import (
     MAX_DB,
@@ -103,7 +104,7 @@ async def ask(ws: Any, kind: str, **fields: object) -> dict[str, Any]:
     """Send a request and return its response, skipping events and binary frames."""
     ask.ids = getattr(ask, "ids", 0) + 1  # type: ignore[attr-defined]
     request_id = ask.ids  # type: ignore[attr-defined]
-    await ws.send_json({"v": 1, "id": request_id, "type": kind, **fields})
+    await ws.send_json({"v": 2, "id": request_id, "type": kind, **fields})
     while True:
         message = await ws.receive(timeout=5)
         if message.type is WSMsgType.TEXT:
@@ -223,11 +224,11 @@ async def test_transmitting_is_announced_for_the_whole_lease(
                 data: dict[str, Any] = message.json()
                 return data
 
-    await ws.send_json({"v": 1, "id": 990, "type": "tx_request", "purpose": "voice"})
+    await ws.send_json({"v": 2, "id": 990, "type": "tx_request", "purpose": "voice"})
     started = await announced()
     assert (started["active"], started["leased"]) == (True, True)
     lease = system.core._tx.token if system.core._tx is not None else ""
-    await ws.send_json({"v": 1, "id": 991, "type": "tx_release", "lease": lease})
+    await ws.send_json({"v": 2, "id": 991, "type": "tx_release", "lease": lease})
     ended = await announced()
     assert (ended["active"], ended["leased"]) == (False, False)
     await ws.close()
@@ -685,9 +686,9 @@ async def test_renewals_do_not_wait_behind_a_slow_request(
         return await handle(session, request)
 
     system.core.handle = slow  # type: ignore[method-assign]
-    await ws.send_json({"v": 1, "id": 900, "type": "get_frequency"})
+    await ws.send_json({"v": 2, "id": 900, "type": "get_frequency"})
     for n in range(7):
-        await ws.send_json({"v": 1, "id": 901 + n, "type": "tx_renew", "lease": lease})
+        await ws.send_json({"v": 2, "id": 901 + n, "type": "tx_renew", "lease": lease})
         await asyncio.sleep(0.5)
     answers: dict[int, dict[str, Any]] = {}
     while len(answers) < 8:
@@ -781,7 +782,7 @@ async def test_page_the_server_cannot_send_to_is_logged(
 
     monkeypatch.setattr(web_module, "SEND_TIMEOUT_S", 0.1)
     monkeypatch.setattr(web_module.web.WebSocketResponse, "send_str", stuck)
-    await ws.send_json({"v": 1, "id": 1, "type": "status"})
+    await ws.send_json({"v": 2, "id": 1, "type": "status"})
     await async_wait_for(lambda: bool(page_closes(caplog)))
     [closed] = page_closes(caplog)
     assert closed["reason"] == "send_timeout"
@@ -874,7 +875,7 @@ async def test_a_page_that_asks_without_end_is_closed(
 
     monkeypatch.setattr(system.core.cat, "get_frequency", waits)
     for number in range(MAX_WAITING_REQUESTS + 2):
-        await ws.send_json({"v": 1, "id": 5000 + number, "type": "get_frequency"})
+        await ws.send_json({"v": 2, "id": 5000 + number, "type": "get_frequency"})
     while (message := await ws.receive(timeout=5)).type in (WSMsgType.TEXT, WSMsgType.BINARY):
         pass
     assert message.type in (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED)
@@ -883,3 +884,19 @@ async def test_a_page_that_asks_without_end_is_closed(
     again = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(again, "get_frequency"))["ok"]
     await again.close()
+
+
+async def test_a_page_and_the_cli_wait_in_an_outbox(
+    web: tuple[System, TestClient[Any, Any]],
+) -> None:
+    """Answers before spots (network review 2026-12-19, S2), not a plain queue."""
+    system, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "get_mode"))["ok"]
+    cli = await system.client()
+    assert (await cli.request("get_mode"))["ok"]
+    sends = [session.send for session in system.core._sessions]
+    assert len(sends) == 2
+    assert all(isinstance(getattr(send, "__self__", None), Outbox) for send in sends)
+    await cli.close()
+    await ws.close()

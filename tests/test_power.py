@@ -115,7 +115,7 @@ async def test_meter_is_read_without_a_browser_and_sees_our_lease(tmp_path: Path
         client = await system.client()
         lease = (await client.request("tx_request"))["lease"]
         seen = await client.next_event("radio_transmitting", timeout=3.0)
-        assert seen == {"v": 1, "event": "radio_transmitting", "active": True, "leased": True}
+        assert seen == {"v": 2, "event": "radio_transmitting", "active": True, "leased": True}
         assert system.core.warnings_without_lease == 0
         # The lease is announced at once; the meter sees the output a moment later.
         await async_wait_for(lambda: system.core.rf_active, timeout=3.0)

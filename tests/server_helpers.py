@@ -44,7 +44,7 @@ class AsyncClient:
 
     async def request(self, kind: str, **fields: Any) -> dict[str, Any]:
         self._ids += 1
-        line = json.dumps({"v": 1, "id": self._ids, "type": kind, **fields}).encode() + b"\n"
+        line = json.dumps({"v": 2, "id": self._ids, "type": kind, **fields}).encode() + b"\n"
         await self.send_raw(line)
         while True:
             message = await self.receive()

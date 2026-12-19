@@ -429,9 +429,11 @@ def test_the_setup_keeps_pipewire_off_both_cards(
     radio = SoundCard(1, "G90AUDIO", UsbDevice(tmp_path, "0d8c", "0012", "C-Media"), 1)
     iq = SoundCard(2, "G90IQ", UsbDevice(tmp_path, "0d8c", "8810", "Speed Dragon"), 2)
     said: list[str] = []
+    written: list[Path] = []
 
     def write(owner: str, target: Path, text: str) -> None:
         assert owner == "operator"  # by the user, not by root (review D5, K4)
+        written.append(target)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text)
 
@@ -440,3 +442,4 @@ def test_the_setup_keeps_pipewire_off_both_cards(
     rules = tmp_path / ".config/wireplumber" / folder
     assert "0x0012" in (rules / f"51-remoteg90ctl-radio.{suffix}").read_text()
     assert "0x8810" in (rules / f"51-remoteg90ctl-iq.{suffix}").read_text()
+    assert sorted(written) == sorted(rules.iterdir())  # nothing past write()

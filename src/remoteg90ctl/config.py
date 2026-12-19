@@ -373,8 +373,12 @@ def parse_config(data: Mapping[str, Any], source: str | None = None) -> Config:
     cluster = _parse_cluster(_Section("cluster", data.get("cluster", {}), problems))
     js8 = _parse_js8(_Section("js8", data.get("js8", {}), problems))
 
-    if guard is not None and server is not None and guard.socket_path == server.socket_path:
-        problems.append("server.socket_path: must differ from guard.socket_path")
+    if guard is not None and server is not None:
+        if guard.socket_path == server.socket_path:
+            problems.append("server.socket_path: must differ from guard.socket_path")
+        # The guard serves one connection at a time: the cluster's would take the server's.
+        if cluster.socket_path in (guard.socket_path, server.socket_path):
+            problems.append("cluster.socket_path: must differ from the guard's and the server's")
     # Each parser returns None only after recording a problem; the fallback
     # message guards against a parser that forgets to.
     if problems or radio is None or safety is None or guard is None or server is None:
