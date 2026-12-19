@@ -10,8 +10,10 @@ can take over) runs here on a local repository.
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -364,7 +366,9 @@ fi
             (bin_dir / name).write_text(f"#!/bin/bash\necho '{answer}'\n")
             (bin_dir / name).chmod(0o755)
 
-    def run(self, command: str) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, command: str, *, start_new_session: bool = False
+    ) -> subprocess.CompletedProcess[str]:
         program = (
             'set -euo pipefail; die() { echo "$*" >&2; exit 1; }\n'
             f'PREFIX="{self.opt}" VENV="{self.opt}/venv"\n'
@@ -375,6 +379,7 @@ fi
         )
         return subprocess.run(  # noqa: S603  (our own script on test files)
             ["bash", "-c", program],  # noqa: S607
+            start_new_session=start_new_session,
             env=self.env,
             capture_output=True,
             text=True,
@@ -476,7 +481,7 @@ def test_an_installation_that_fails_puts_the_earlier_version_back(
     assert installed.state() == before
 
 
-GONE = "exec > >(exit 0) 2>&1; read -rt 0.3 < <(tail -f /dev/null) || true\n"
+GONE = "exec > >(exit 0) 2>&1; sleep 0.3\n"
 
 
 def test_an_installation_whose_terminal_is_gone_goes_back(installed: Installed) -> None:
@@ -495,26 +500,89 @@ def test_an_installation_whose_terminal_is_gone_goes_back(installed: Installed) 
     assert installed.state() == before
 
 
-@pytest.mark.parametrize("signal", ["HUP", "TERM", "INT", "PIPE"])
-def test_the_way_back_is_not_broken_off(installed: Installed, signal: str) -> None:
+@pytest.mark.parametrize("name", ["HUP", "TERM", "INT", "PIPE"])
+def test_the_way_back_is_not_broken_off(installed: Installed, name: str) -> None:
     before = installed.state()
     assert installed.run("save_previous").returncode == 0
     installed.update("new")
     # The signal comes in the middle: the environment is away, the units are not back.
-    installed.run(f'mv() {{ command mv "$@"; kill -{signal} $$; }}\n{GONE}roll_back')
+    installed.run(f'mv() {{ command mv "$@"; kill -{name} $$; }}\n{GONE}roll_back')
     assert installed.state() == before
 
 
-def test_the_restart_runs_apart_from_the_terminal(installed: Installed) -> None:
-    tools = installed.root / "tools"
-    (tools / "systemd-run").write_text(f'#!/bin/bash\necho "$@" >>"{installed.calls}"\nexit 3\n')
-    (tools / "systemd-run").chmod(0o755)
-    result = installed.run("INVOKER=operator SRC=/checkout; restart_apart")
+def _checkout(installed: Installed, body: str) -> Path:
+    """A checkout whose deploy/install.sh does ``body``."""
+    script = installed.root / "checkout" / "deploy" / "install.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text(f"#!/bin/bash\n{body}")
+    script.chmod(0o755)
+    return script.parent.parent
+
+
+@pytest.mark.parametrize("log", ["", "install.log"])
+def test_the_restart_runs_apart_from_the_terminal(installed: Installed, log: str) -> None:
+    src = _checkout(
+        installed,
+        'echo "$1 $SUDO_USER $REMOTEG90CTL_APART"\n'
+        '[[ $(ps -o sid= -p $$) -eq $$ ]] && echo "own session"\nexit 3\n',
+    )
+    name = f"{installed.root}/{log}" if log else ""
+    if log:
+        Path(name).write_text("before\n")
+    result = installed.run(f'REMOTEG90CTL_LOG="{name}" INVOKER=operator SRC="{src}"; restart_apart')
     assert result.returncode == 3  # what happened there is what the installer says
-    call = installed.calls.read_text()
-    assert "--wait" in call
-    assert call.rstrip().endswith("REMOTEG90CTL_APART=1 /checkout/deploy/install.sh --restart")
-    assert "SUDO_USER=operator" in call
+    assert "--restart operator 1\nown session\n" in result.stdout
+    assert "before" not in result.stdout
+    kept = Path(name) if log else installed.opt / "update.log"
+    assert kept.read_text().endswith("--restart operator 1\nown session\n")
+
+
+def test_the_restart_goes_on_when_the_installer_is_gone(installed: Installed) -> None:
+    """A dropped SSH session: SIGHUP to everything on that terminal."""
+    done = installed.root / "done"
+    src = _checkout(installed, f'sleep 1\necho "the result"; echo x >"{done}"\n')
+    result = installed.run(
+        f'INVOKER=operator SRC="{src}"; (sleep 0.5; kill -HUP 0) &\nrestart_apart',
+        start_new_session=True,
+    )
+    assert result.returncode == -signal.SIGHUP
+    deadline = time.monotonic() + 10
+    while not done.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert done.exists()
+    assert "the result" in (installed.opt / "update.log").read_text()
+
+
+def test_the_installer_needs_no_dbus() -> None:
+    """DietPi has none (seen on the S740, 2026-12-19)."""
+    needs = re.compile(
+        r"systemd-run|\b(busctl|dbus-send|gdbus|timedatectl|hostnamectl|localectl|loginctl"
+        r"|machinectl)\b|systemctl .*--(user|machine|wait)\b"
+    )
+    scripts = [*ROOT.glob("*.sh"), *(ROOT / "deploy").glob("*.sh")]
+    assert len(scripts) >= 6
+    for script in scripts:
+        for line in script.read_text().splitlines():
+            assert line.lstrip().startswith("#") or not needs.search(line), f"{script}: {line}"
+
+
+@pytest.mark.parametrize(
+    ("target", "manager", "desktop"),
+    [
+        ("graphical.target", True, True),
+        ("graphical.target", False, False),  # Debian's default, also on DietPi
+        ("multi-user.target", True, False),
+    ],
+)
+def test_a_desktop_has_a_display_manager(
+    tmp_path: Path, target: str, manager: bool, desktop: bool
+) -> None:
+    if manager:
+        (tmp_path / "display-manager.service").write_text("")
+    result = _installer(
+        f'systemctl() {{ echo {target}; }}; has_desktop "{tmp_path}" && echo desktop || echo none'
+    )
+    assert result.stdout.strip().endswith("desktop" if desktop else "none")
 
 
 def test_the_server_does_not_need_the_guards_first_start() -> None:

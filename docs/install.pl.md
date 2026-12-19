@@ -837,8 +837,8 @@ dziennik TX jest w `/var/lib` i nie ginie. Gdy coś trzeba zbadać, zapisz
    konfigurację albo usługi nie działają z nią około pół minuty po restarcie,
    poprzednia wersja (program, biblioteki, jednostki systemd) wraca z kopii na
    dysku, bez internetu, i usługi startują z nią; instalator mówi o tym i
-   kończy się błędem. Dzieje się to także po zerwaniu sesji SSH; wynik:
-   `sudo journalctl -t remoteg90ctl-update`. Kopia (wielkości programu) jest
+   kończy się błędem. Dzieje się to także po zerwaniu sesji SSH; wynik jest
+   w `~/remoteg90ctl-install.log`. Kopia (wielkości programu) jest
    usuwana po udanym starcie.
 3. Sekcje 1–6 obowiązują jak na każdym komputerze, ze sprawdzeniem nazw: port
    (`/dev/serial/by-id/`), karty (`arecord -l`, `/dev/snd/by-id/`), reguły udev.
@@ -859,11 +859,7 @@ dziennik TX jest w `/var/lib` i nie ginie. Gdy coś trzeba zbadać, zapisz
    (`deploy/restore.sh` robi to sam, gdy stara ścieżka jest w RAM.)
 6. **Czy serwer widzi chrony** w swoich ograniczeniach (usługa ma dostęp
    tylko do localhost): w logu serwera `clock_synchronized synchronized=True`,
-   w okienku „resources” zegar bez ostrzeżenia. Ręcznie:
-   ```sh
-   sudo systemd-run --pipe --wait -p User=remoteg90ctl -p IPAddressDeny=any -p IPAddressAllow=localhost chronyc -c -n tracking
-   ```
-   Ma wypisać jeden wiersz z `Normal` na końcu.
+   w okienku „resources” zegar bez ostrzeżenia.
 
 ### 8.4. Przeniesienie stanu z innego komputera
 
