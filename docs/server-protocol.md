@@ -33,7 +33,7 @@ Messages have the same envelope as the guard protocol:
 
 | Type | Fields | Response fields |
 |---|---|---|
-| `status` | — | `version` (server program version), `backend`, `guard_connected`, `guard` (guard status including its `version`, or `null`), `tx_active`, `tx_yours`, `iq` (I/Q input, below, or `null` without an `[iq]` section), `max_rf_power_w` (highest power `set_rf_power` accepts, or `null` when setting the power is off), `js8` (the `[js8]` automation keys: `heartbeat`, `hb_ack`, `auto_reply`, `mailbox` booleans, `relay` in force — `off`, `ask` or `auto`, the administrator's choice never above the key — and `relay_key`, the configuration's `ask` or `auto`; decisions.md D68), `hardware_checklist` (`null` with the simulator; else `result`: `passed`, `skipped` or `missing` for the configured port, `skipped`: the items left out, `time`; written by `remoteg90ctl setup`, decisions.md D56) |
+| `status` | — | `version` (server program version), `backend`, `guard_connected`, `guard` (guard status including its `version`, or `null`), `tx_active`, `tx_yours`, `iq` (I/Q input, below, or `null` without an `[iq]` section), `max_rf_power_w` (highest power `set_rf_power` accepts, or `null` when setting the power is off), `js8` (the `[js8]` automation keys: `heartbeat`, `hb_ack`, `auto_reply`, `mailbox` booleans, `relay` in force — `off`, `ask` or `auto`, the administrator's choice never above the key — and `relay_key`, the configuration's `ask` or `auto`; decisions.md D68), `hardware_checklist` (`null` with the simulator; else `result`: `passed`, `skipped` or `missing` for the configured port, `skipped`: the items left out, `time`; written by `remoteg90ctl setup`, decisions.md D56), `radio_silent` (boolean, the event below) |
 | `get_frequency` | — | `hz` |
 | `set_frequency` | `hz` (positive integer) | — |
 | `get_mode` | — | `mode`, with `U-D`/`L-D` for the data modes (read with `26 00`) |
@@ -73,6 +73,7 @@ Messages have the same envelope as the guard protocol:
 | `set_tx_output` | `db` | the level the card then has (`db`, `min_db`, `max_db`), kept on the server and set again whenever the card opens; allowed while transmitting (it drives the radio after the limiter: tuned watching the ALC); a `tx_output` event (`db`) goes to every page |
 | `server_restart` | — | `restart_in_s`; then the server ends every session (a transmission would end as `server_shutdown`) and exits with status 75, and systemd starts it again (`Restart=on-failure`). Refused with `tx_busy` while a lease is active or the radio transmits. The page's "restart server" button in the resources window |
 | `port_open` | — | `port` |
+| `radio_resume` | — | — ; the radio is on: ask it again after `radio_silent` (D74) |
 | `iq_record` | `seconds` (0 < s ≤ 30) | `path`, `sample_rate`, `sample_bits`; records raw I/Q to a WAV file on the server (measurement tool, `AGENTS.md` section 8) |
 
 Mode codes and the set of modes the G90 accepts are UNVERIFIED (AGENTS.md
@@ -142,6 +143,7 @@ its value or a newer one.
 | `sstv_sent` | `lease`, `seconds` | the owner, about once a second while an SSTV picture goes out |
 | `sstv_done` | `lease` | the owner, when the whole SSTV picture went out |
 | `port_lost` | `message` | all clients |
+| `radio_silent` | `silent`: `true` when the radio left five questions in a row unanswered and is not asked any more (D74), `false` after `radio_resume` | all clients |
 | `line_fault` | `message` | all clients |
 | `atu_tune_end` | `reason`, `duration_s`, `emitted` | all clients; an antenna tuning ended for the guard. The page warns in red when `emitted` is false with `reason` `meter_zero`: the radio did not tune (owner's decision 2026-11-14) |
 | `atu_tune_overrun` | `message` | all clients; transmit locked until `tx_unlock` |
@@ -171,7 +173,7 @@ Server codes: `bad_request`, `unsupported_version`, `unknown_type`,
 `out_of_band` (a browser's signal would leave the bands of its account's ITU
 region, or the region is unknown, D54),
 `invalid_value`, `guard_unavailable`, `dummy_load_required`, `unknown_lease`,
-`tx_busy`, `clock_not_synchronized`, `too_late`, `too_soon` (SSTV, D66; an automatic JS8 heartbeat, D68), `rf_power_disabled`, `rf_power_mismatch`, `atu_mismatch`, `front_end_mismatch`, `nb_mismatch`, `rf_gain_mismatch`, `vfo_mismatch`, `radio_timeout`, `radio_rejected` (radio answered NG),
+`tx_busy`, `clock_not_synchronized`, `too_late`, `too_soon` (SSTV, D66; an automatic JS8 heartbeat, D68), `rf_power_disabled`, `rf_power_mismatch`, `atu_mismatch`, `front_end_mismatch`, `nb_mismatch`, `rf_gain_mismatch`, `vfo_mismatch`, `radio_timeout`, `radio_silent` (not asked until `radio_resume`; also refuses `tx_request` and `atu_tune`, D74), `radio_rejected` (radio answered NG),
 `radio_bad_reply`, `forbidden` (the client lacks the permission the request
 needs; also a page's `tx_request`, `tx_renew` or `atu_tune` once its login
 session has ended, after which the server closes the page), `internal_error`
@@ -192,7 +194,7 @@ in `server/protocol.py`); a request without it is answered with `forbidden`:
 | Permission | Requests |
 |---|---|
 | `receive` | `status`, `get_frequency`, `get_mode`, `get_power_meter`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete`, `emcomm_frequencies` |
-| `control` | `set_frequency`, `set_mode`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split` |
+| `control` | `set_frequency`, `set_mode`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split`, `radio_resume` |
 | `accounts` | `account_list`, `account_password`, `account_delete`, `account_locator` (CLI only, D48) |
 | `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete`, `emcomm_stations`, `emcomm_station_in`, `emcomm_station_heard`, `emcomm_station_out`, `emcomm_station_remove`, `emcomm_hand_over` (the station's EmComm log, D69) |
 | `tune` | `atu_tune` (an antenna tuning transmits a short carrier, decisions.md D43) |

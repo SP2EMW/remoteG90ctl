@@ -374,6 +374,12 @@ def cmd_tx_unlock(conn: ServerConnection, _args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_radio_on(conn: ServerConnection, _args: argparse.Namespace) -> int:
+    _checked(conn.request("radio_resume"))
+    _out("the radio is asked again")
+    return EXIT_OK
+
+
 def cmd_port_open(conn: ServerConnection, _args: argparse.Namespace) -> int:
     _checked(conn.request("port_open"))
     _out("serial port open, lines confirmed inactive")
@@ -657,6 +663,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("port-open", help="reopen the serial port after it was lost").set_defaults(
         func=cmd_port_open
     )
+    sub.add_parser(
+        "radio-on", help="ask the radio again after it did not answer (once it has started)"
+    ).set_defaults(func=cmd_radio_on)
     iq = sub.add_parser("iq", help="I/Q input: status, recordings and their analysis")
     iq_sub = iq.add_subparsers(dest="iq_command", required=True)
     iq_sub.add_parser("status", help="state of the I/Q input").set_defaults(func=cmd_iq_status)

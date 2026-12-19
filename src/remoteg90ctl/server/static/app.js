@@ -1160,6 +1160,9 @@ class Connection {
             this.onText(message);
             if (this.systemLog.handle(message))
                 return;
+            // The radio answers again: the page shows what it has now (D74).
+            if (message.event === "radio_silent" && message.silent === false)
+                this.readAgain();
             if (message.event === "system_stats")
                 this.resources.show(message);
             else
@@ -1911,6 +1914,10 @@ class Radio {
             this.showTransmitting(message.active === true, message.leased === true);
             return;
         }
+        if (message.event === "radio_silent") {
+            this.showSilent(message.silent === true);
+            return;
+        }
         if (message.event === "radio_tx_suspected") {
             this.txSuspect.hidden = message.active !== true;
             return;
@@ -1989,6 +1996,11 @@ class Radio {
             this.showIq(message.iq ?? null); // the status answer
         if ("hardware_checklist" in message)
             this.showChecklist(message.hardware_checklist);
+        if (typeof message.radio_silent === "boolean")
+            this.showSilent(message.radio_silent);
+        // Said by the bar with its button, not by a message for every question.
+        if (message.error === "radio_silent")
+            return;
         // waterfall_subscribe without an I/Q input: the status answer tells it.
         if (message.error === "iq_unavailable")
             return;
@@ -2000,6 +2012,10 @@ class Radio {
             // A refused change is also read back (Connection.readAgain).
             this.showError(String(message.message ?? message.error ?? "error"));
         }
+    }
+    // The radio does not answer and is not asked until the operator's click (D74).
+    showSilent(silent) {
+        el("radio-silent").hidden = !silent;
     }
     // The hardware checklist (sudo remoteg90ctl setup) not done or skipped for
     // this radio: a warning that stays up (owner's decision 2026-11-11).
@@ -6967,6 +6983,7 @@ async function main() {
     const connection = new Connection(view, radio, resources, systemLog);
     systemLog.send = (type) => connection.send(type);
     radio.send = (type, fields) => connection.send(type, fields);
+    el("radio-on").addEventListener("click", () => connection.send("radio_resume"));
     resources.send = (type) => connection.send(type);
     resources.request = (type) => connection.request(type);
     new AboutWindow().request = (type) => connection.request(type);

@@ -35,6 +35,8 @@ UNKNOWN_LEASE = "unknown_lease"
 TX_BUSY = "tx_busy"
 # A config.toml uploaded from the page is being applied (D72): no new transmission.
 CONFIG_CHANGING = "config_changing"
+# The radio does not answer and is not asked until the operator says it is on (D74).
+RADIO_SILENT = "radio_silent"
 FORBIDDEN = "forbidden"
 INTERNAL_ERROR = "internal_error"
 IQ_UNAVAILABLE = "iq_unavailable"
@@ -104,6 +106,7 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "get_tx_output": frozenset(),
     "set_tx_output": frozenset({"db"}),
     "port_open": frozenset(),
+    "radio_resume": frozenset(),
     "iq_record": frozenset({"seconds"}),
     # WebSocket only (docs/server-protocol.md): binary waterfall lines.
     "waterfall_subscribe": frozenset({"bins", "speed"}),
@@ -294,6 +297,7 @@ REQUEST_PERMISSIONS: dict[str, Permission] = {
     "get_tx_output": Permission.RECEIVE,
     "set_tx_output": Permission.TRANSMIT,
     "set_mode": Permission.CONTROL,
+    "radio_resume": Permission.CONTROL,
     "tx_request": Permission.TRANSMIT,
     "tx_renew": Permission.TRANSMIT,
     "tx_release": Permission.TRANSMIT,

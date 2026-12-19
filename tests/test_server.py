@@ -170,6 +170,44 @@ async def test_radio_timeout(client: AsyncClient, system: System) -> None:
     assert response["error"] == "radio_timeout"
 
 
+async def test_a_silent_radio_blocks_transmitting_until_it_is_on(
+    client: AsyncClient, system: System
+) -> None:
+    """D74: not asked any more, no transmission and no tuning; then as before."""
+    assert (await client.request("status"))["radio_silent"] is False
+    system.harness.port.set_unresponsive(True)
+    assert (await client.next_event("radio_silent", timeout=20))["silent"] is True
+    assert (await client.request("status"))["radio_silent"] is True
+    written = len(system.harness.port.written)
+    assert (await client.request("get_frequency"))["error"] == "radio_silent"
+    for kind, fields in (("tx_request", {"dummy_load_confirmed": True}), ("atu_tune", {})):
+        assert (await client.request(kind, **fields))["error"] == "radio_silent"
+    await asyncio.sleep(1.5)  # the server's own questions stop too
+    assert len(system.harness.port.written) == written
+    assert not system.ptt_active
+
+    system.harness.port.set_unresponsive(False)
+    assert (await client.request("radio_resume"))["ok"]
+    assert (await client.next_event("radio_silent"))["silent"] is False
+    assert (await client.request("get_frequency"))["ok"]
+    granted = await client.request("tx_request", dummy_load_confirmed=True)
+    assert granted["ok"]
+    assert (await client.request("tx_release", lease=granted["lease"]))["ok"]
+
+
+async def test_questions_go_on_during_a_lease_and_a_tuning(system: System) -> None:
+    """The guard ends a tuning on the meter readings the server asks for (D43)."""
+    core = system.core
+    assert core._may_fall_silent()
+    core._tuning = True
+    assert not core._may_fall_silent()
+    core._on_guard_event({"event": "atu_tune_end", "reason": "meter_zero"})
+    assert core._may_fall_silent()
+    core._tx_starting = True
+    assert not core._may_fall_silent()
+    core._tx_starting = False
+
+
 async def test_status(client: AsyncClient) -> None:
     status = await client.request("status")
     assert status["backend"] == "simulator"

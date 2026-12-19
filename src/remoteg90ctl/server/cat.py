@@ -77,6 +77,12 @@ REPLY_TIMEOUT_S = 1.0
 # After a timeout, frames arriving this long before the next request are
 # discarded, so a late reply is not taken as the answer to the next question.
 STALE_DRAIN_S = 0.3
+# Questions in a row without an answer after which the radio is not asked any more (D74).
+SILENT_AFTER = 5
+SILENT_MESSAGE = (
+    "the radio does not answer and is not asked any more; when it has finished starting: "
+    "'radio is on' on the page or remoteg90ctl radio-on"
+)
 
 
 class CatError(Exception):
@@ -109,6 +115,32 @@ class Cat:
         self._priority_waiting = 0
         self._replies: asyncio.Queue[Frame] | None = None
         self._drain_before_next = False
+        # A radio that is off or starting (D74): after SILENT_AFTER questions
+        # in a row without an answer nothing more is sent until resume().
+        self.silent = False
+        self._unanswered = 0
+        self.may_fall_silent: Callable[[], bool] = lambda: True
+        self.on_silent: Callable[[bool], None] = lambda _silent: None
+
+    def resume(self) -> None:
+        """The operator says the radio is on: ask it again."""
+        self._unanswered = 0
+        if self.silent:
+            self.silent = False
+            logger.info("radio_asked_again")
+            self.on_silent(False)
+
+    def _not_answered(self) -> None:
+        self._unanswered += 1
+        if self.silent or self._unanswered < SILENT_AFTER or not self.may_fall_silent():
+            return
+        self.silent = True
+        logger.warning("radio_silent", extra=kv(unanswered=self._unanswered))
+        self.on_silent(True)
+
+    def _refuse_if_silent(self) -> None:
+        if self.silent:
+            raise CatError("radio_silent", SILENT_MESSAGE)
 
     def on_civ_rx(self, frame_hex: object) -> None:
         """Feed a ``civ_rx`` event from the guard."""
@@ -345,8 +377,10 @@ class Cat:
 
         ``priority``: go before the exchanges already waiting (tuning).
         """
+        self._refuse_if_silent()
         await self._acquire(priority=priority)
         try:
+            self._refuse_if_silent()  # while this one waited for the bus
             return await self._exchange(request, reply_command)
         finally:
             await asyncio.shield(self._release())
@@ -364,6 +398,7 @@ class Cat:
             reply = await asyncio.wait_for(
                 self._wait_reply(replies, reply_command), self._reply_timeout_s
             )
+            self._unanswered = 0
             logger.debug(
                 "cat_reply",
                 extra=kv(
@@ -376,6 +411,7 @@ class Cat:
         except TimeoutError:
             logger.debug("cat_timeout", extra=kv(request=request.hex()))
             self._drain_before_next = True
+            self._not_answered()
             raise CatError("radio_timeout", "the radio did not answer") from None
         finally:
             self._replies = None

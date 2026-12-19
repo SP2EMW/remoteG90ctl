@@ -563,6 +563,24 @@ outside. No locator or no frequency reading means refusal.
   band, and a lease could key for a moment before the check after the grant
   ended it.
 
+## D74. A radio that does not answer is left alone
+
+**Decision** (owner, 2026-12-19): reports on the internet say that CI-V
+traffic while the G90 boots can hang it (not measured here), and the server
+asks the radio several questions a second.
+
+- After **five questions in a row without an answer** the server sends the
+  radio nothing more: no polling, no command of the operator.
+- It asks again only when the operator says so: the button **radio is on** on
+  the page (`radio_resume`, control permission) or `remoteg90ctl radio-on`.
+  Nothing resumes by itself.
+- Until then `tx_request` and `atu_tune` are refused.
+- **Not during a lease or a tuning:** the guard ends a tuning on the power
+  meter readings the server asks for (D43), so the questions go on there.
+- A lost port or a missing guard is not silence: nothing reaches the radio then.
+- **Known limit:** a radio switched off and on again within a few seconds is
+  still asked while it boots.
+
 ## D73. The guard has a user of its own
 
 **Decision** (owner, 2026-12-19, after a review of the deployment: K2, K3,

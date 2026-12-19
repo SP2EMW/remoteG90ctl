@@ -194,8 +194,12 @@ systemctl status remoteg90ctl-guard remoteg90ctl-server
   1. switch the radio on (in SSB, D23) and wait until it has finished booting;
   2. only then start the services: `sudo systemctl start remoteg90ctl-guard remoteg90ctl-server`.
 
-  If the radio has to be switched off and on, stop the services first
-  (`sudo systemctl stop remoteg90ctl-server remoteg90ctl-guard`).
+  If the radio has to be switched off and on while the services run: after five
+  questions in a row without an answer the server stops asking (D74). Switch
+  the radio off, wait until the page shows **radio is on** (up to 10 s), switch
+  the radio on, and click the button when it has finished starting (or
+  `remoteg90ctl radio-on`). Until then transmitting and tuning are blocked.
+  Switched on sooner, the radio is still asked while it boots.
 
 ## 3. Checking in simulator mode
 
