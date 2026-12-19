@@ -405,9 +405,20 @@ SUDO_USER=$OWNER UV=$UV "$SRC/deploy/install.sh"
 
 if [[ -n $RESTORE ]]; then
     say "State from $RESTORE"
+    # Every check first: a refusal must not leave a working station stopped
+    # (deployment review 2026-12-19, W11).
+    "$SRC/deploy/restore.sh" --check "$RESTORE" ||
+        die "nothing was restored; the services were left as they were"
+    running=()
+    for unit in remoteg90ctl-guard.service remoteg90ctl-server.service; do
+        if systemctl is-active --quiet "$unit"; then running+=("$unit"); fi
+    done
     systemctl stop remoteg90ctl-server.service remoteg90ctl-guard.service 2>/dev/null || true
-    "$SRC/deploy/restore.sh" "$RESTORE"
-    SUDO_USER=$OWNER UV=$UV "$SRC/deploy/install.sh" # checks the restored configuration
+    if ! "$SRC/deploy/restore.sh" "$RESTORE" ||
+        ! SUDO_USER=$OWNER UV=$UV "$SRC/deploy/install.sh"; then # checks the restored configuration
+        ((${#running[@]} == 0)) || systemctl start "${running[@]}" || true
+        die "the restore did not finish; the services that ran before were started again"
+    fi
 fi
 
 if ! $FRESH; then

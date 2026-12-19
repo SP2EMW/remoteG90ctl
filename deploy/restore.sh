@@ -4,6 +4,7 @@
 # Restore remoteG90ctl's state from an archive made by deploy/backup.sh:
 #
 #   sudo deploy/restore.sh FILE.tgz
+#   sudo deploy/restore.sh --check FILE.tgz   # only says whether it would work
 #
 # Run after deploy/install.sh (it creates the service user), with both
 # services stopped. The configuration replaces /etc/remoteg90ctl/config.toml
@@ -13,6 +14,12 @@
 # the restore then stops (remove it first, knowingly). A TX log path on tmpfs
 # (DietPi keeps /var/log in RAM) is changed to the guard's state directory, in
 # the configuration too (AGENTS.md rule 7).
+#
+# Transmitting and antenna tuning are always switched off in the restored
+# configuration, and the hardware checklist's result is not restored: it was
+# made for another computer and its cables, and every CH340 has the same port
+# name, so nothing here can tell them apart (decisions.md D56; deployment
+# review 2026-12-19, W1). `remoteg90ctl setup` does the checklist again.
 #
 # An archive from someone else is as trusted as their script run as root: only
 # restore your own. Even so the restore takes only regular files with the known
@@ -33,13 +40,15 @@ SERVER_STATE=/var/lib/remoteg90ctl-server
 LOG_DIR=/var/log/remoteg90ctl
 # The files the guard and the server keep there (guard/state.py, accounts.py,
 # logbook.py, emcomm.py, emcomm_freq.py, js8_mailbox.py, js8_relay.py, cluster.py,
-# checklist_record.py, mixer.py); not the cluster's last spots and solar
-# figures, which come again by themselves.
+# mixer.py); not the cluster's last spots and solar figures, which come again
+# by themselves, nor the hardware checklist's result (see above).
 GUARD_FILES=(lockout.json running.json tx_history.json)
 SERVER_FILES=(
     accounts.json sessions.json logbook.sqlite emcomm.sqlite js8-mailbox.sqlite
-    emcomm-frequencies.json js8-relay.json cluster.json hardware-checklist.json audio-output.json
+    emcomm-frequencies.json js8-relay.json cluster.json audio-output.json
 )
+# In the archive on purpose, not restored on purpose: no warning about them.
+NOT_RESTORED=(server/hardware-checklist.json server/cluster-spots.json server/cluster-solar.json)
 
 die() {
     printf 'ERROR: %s\n' "$*" >&2
@@ -57,7 +66,7 @@ check_archive() {
 # dependency audit 2026-11-15), so check_archive alone is not enough.
 extract_known() {
     local archive=$1 into=$2 name
-    local -a wanted=(./manifest.txt ./config.toml) members=()
+    local -a wanted=(./manifest.txt ./config.toml ./tx.jsonl) members=()
     for name in "${GUARD_FILES[@]}"; do wanted+=("./guard/$name"); done
     for name in "${SERVER_FILES[@]}"; do wanted+=("./server/$name"); done
     local listing
@@ -67,6 +76,35 @@ extract_known() {
     done
     (( ${#members[@]} > 0 )) || return 1
     tar --no-same-owner --no-same-permissions -C "$into" -xzf "$archive" -- "${members[@]}"
+}
+
+# The archive's files that were not unpacked and are not left out on purpose:
+# said, so that a file the restore does not know cannot vanish silently (the TX
+# log did until the deployment review 2026-12-19, K1).
+unknown_files() {
+    local archive=$1 into=$2 name
+    tar -tzf "$archive" | while IFS= read -r name; do
+        name=${name#./}
+        [[ -n $name && $name != */ && ! -e $into/$name ]] || continue
+        [[ " ${NOT_RESTORED[*]} " != *" $name "* ]] || continue
+        printf '%q\n' "$name"
+    done
+}
+
+# Transmitting and tuning off in a configuration file, whatever it says.
+switch_off() {
+    "$VENV/bin/python" -I -c '
+import sys
+from pathlib import Path
+from remoteg90ctl.config import load_config
+from remoteg90ctl.setup.files import set_keys
+path = Path(sys.argv[1])
+off = {"allow_transmit": "false", "allow_atu_tune": "false"}
+path.write_text(set_keys(path.read_text(), "safety", off))
+safety = load_config(path).safety
+if safety.allow_transmit or safety.allow_atu_tune:
+    sys.exit("transmitting is still on in the restored configuration")
+' "$1"
 }
 
 # A file of the unpacked archive: its path if it is a regular file, nothing if
@@ -95,17 +133,23 @@ read_paths() {
 
 case "${1:-}" in
     "" | -h | --help)
-        sed -n '4,20p' "$0"
+        sed -n '4,27p' "$0"
         exit 0
         ;;
 esac
+CHECK=false
+if [[ $1 == --check ]]; then
+    CHECK=true
+    shift
+    [[ -n ${1:-} ]] || die "--check needs the archive"
+fi
 [[ $EUID -eq 0 ]] || die "run with sudo"
 ARCHIVE=$1
 [[ -f $ARCHIVE ]] || die "$ARCHIVE not found"
 [[ -x $VENV/bin/python ]] || die "no installation in $PREFIX: run deploy/install.sh first"
 id "$APP_USER" >/dev/null 2>&1 || die "no user $APP_USER: run deploy/install.sh first"
 for unit in "${UNITS[@]}"; do
-    if systemctl is-active --quiet "$unit"; then
+    if ! $CHECK && systemctl is-active --quiet "$unit"; then
         die "$unit is running; stop it first: sudo systemctl stop ${UNITS[*]}"
     fi
 done
@@ -175,6 +219,12 @@ if [[ -n $TX_SOURCE && -s $TX_LOG ]]; then
     die "$TX_LOG exists and is not empty; remove it first if it is to be replaced"
 fi
 
+switch_off "$STAGE/config.toml" || die "could not switch transmitting off in the configuration"
+if $CHECK; then
+    echo "$ARCHIVE can be restored here"
+    exit 0
+fi
+
 if [[ -e $CONFIG ]]; then
     cp -p "$CONFIG" "$CONFIG.before-restore"
     echo "kept the old configuration as $CONFIG.before-restore"
@@ -188,8 +238,22 @@ if [[ -n $TX_SOURCE ]]; then
     install -m 0640 -o "$APP_USER" -g "$APP_USER" "$TX_SOURCE" "$TX_LOG"
 fi
 
-echo "restored: $CONFIG, $GUARD_DIR, $SERVER_DIR, $TX_LOG"
+echo "restored:"
+echo "  $CONFIG"
+for ((i = 1; i < ${#RESTORE[@]}; i += 3)); do echo "  ${RESTORE[i]}"; done
+if [[ -n $TX_SOURCE ]]; then
+    echo "  $TX_LOG"
+else
+    echo "NOTE: the archive holds no TX log" >&2
+fi
+UNKNOWN=$(unknown_files "$ARCHIVE" "$STAGE")
+if [[ -n $UNKNOWN ]]; then
+    echo "NOTE: in the archive but not restored (keep the archive if you need them):" >&2
+    sed 's/^/  /' <<<"$UNKNOWN" >&2
+fi
 cat <<EOF
+Transmitting and antenna tuning are OFF: do the hardware checklist on this
+computer (sudo remoteg90ctl setup), which switches them on.
 Check before starting the services:
   - $CONFIG: server.allowed_hosts (this machine's name in the tailnet),
     the radio port and the sound cards as named on this machine;
