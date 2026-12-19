@@ -187,6 +187,12 @@ section 11:
 
 ### Fixed
 
+- **Logging in to a DX cluster** (from a review of the network services): a
+  welcome that ends in "call" or "login" no longer drops the connection, a
+  cluster that asks for a password is shown as a failed login instead of
+  "connected", and after the station's clock was set back the solar figures
+  are asked for again within an hour. The cluster's service may use only the
+  system calls an ordinary service needs, as the other two.
 - **A DX cluster that sends far too much** (from a review of the network
   services): it is read at most 100 lines a second on average, one line made
   for it no longer keeps the cluster process busy for half a second, its

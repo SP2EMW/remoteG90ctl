@@ -367,7 +367,13 @@ async def test_without_a_prompt_the_callsign_goes_after_a_while(tmp_path: Path) 
 
 
 async def test_a_callsign_the_cluster_does_not_answer_is_no_connection(tmp_path: Path) -> None:
-    for answer, reason in ((b"", "no answer to the login"), (b"login: ", "asked for the callsign")):
+    for answer, reason in (
+        (b"", "no answer to the login"),
+        (b"login: ", "asked for the callsign"),
+        (b"Please enter your call:\r\n", "asked for the callsign"),
+        (b"password: ", "asks for a password"),  # network review S9
+        (b"Hello\r\npassword: ", "asks for a password"),
+    ):
         cluster = FakeCluster(b"login: ", answer=answer)
         port = await cluster.start()
         try:
@@ -547,6 +553,55 @@ async def test_the_solar_query_goes_at_most_hourly_also_across_restarts(tmp_path
             )
     finally:
         await cluster.stop()
+
+
+async def test_a_password_asked_for_after_the_welcome_gets_nothing(tmp_path: Path) -> None:
+    cluster = FakeCluster(b"login: ")
+    port = await cluster.start()
+    async with running_process(tmp_path) as client:
+        client.send(
+            {"v": 1, "type": "configure", "host": "127.0.0.1", "port": port, "call": "SP0TEST"}
+        )
+        await client.next("status", state="connected")
+        cluster.send(b"Password: ")
+        status = await client.next("status", state="retrying")
+        assert "asks for a password" in status["message"]
+        assert b"bye" not in cluster.received
+    await cluster.stop()
+
+
+async def test_a_welcome_may_end_in_the_word_call(tmp_path: Path) -> None:
+    # Taken for the prompt again, it dropped every login (network review S8).
+    cluster = FakeCluster(b"login: ", answer=b"Hello SP0TEST, thanks for your call\r\n")
+    port = await cluster.start()
+    async with running_process(tmp_path) as client:
+        client.send(
+            {"v": 1, "type": "configure", "host": "127.0.0.1", "port": port, "call": "SP0TEST"}
+        )
+        await client.next("status", state="connected")
+        cluster.send(SPOT.encode() + b"\r\n")
+        await client.next("spot", dx="DL1XYZ")
+    assert cluster.connections == 1
+    await cluster.stop()
+
+
+async def test_a_clock_set_back_delays_the_solar_query_by_an_hour_at_most(tmp_path: Path) -> None:
+    cluster = FakeCluster(b"login: ")
+    port = await cluster.start()
+    now = [1_800_000_000.0]
+    (tmp_path / "last-solar-query").write_text(f"{now[0] + 365 * 86400:.0f}")
+    async with running_process(tmp_path, state_dir=tmp_path, clock=lambda: now[0]) as client:
+        client.send(
+            {"v": 1, "type": "configure", "host": "127.0.0.1", "port": port, "call": "SP0TEST"}
+        )
+        await client.next("status", state="connected")
+        client.send({"v": 1, "type": "query_solar"})
+        await async_wait_for(lambda: (tmp_path / "last-solar-query").read_text() == f"{now[0]:.0f}")
+        assert b"sh/wwv" not in cluster.received  # it may have been asked just now
+        now[0] += 3600
+        client.send({"v": 1, "type": "query_solar"})
+        await async_wait_for(lambda: b"sh/wwv" in cluster.received)
+    await cluster.stop()
 
 
 async def test_a_cluster_that_floods_is_read_slowly(tmp_path: Path) -> None:

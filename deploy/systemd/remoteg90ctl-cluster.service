@@ -55,6 +55,10 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
+# As in the other two services. No IPAddressDeny for loopback or the local
+# network: the name server or the cluster itself may be there.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 CapabilityBoundingSet=
 # /opt/remoteg90ctl is readable (the program); the rest of the station is not.
 InaccessiblePaths=-/etc/remoteg90ctl -/var/lib/remoteg90ctl -/var/lib/remoteg90ctl-server -/var/log/remoteg90ctl -/run/remoteg90ctl -/run/remoteg90ctl-guard

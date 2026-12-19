@@ -42,12 +42,21 @@ and when the administrator changes the cluster.
 
 The process sends the cluster the callsign once, after the login prompt
 (`login:`, `call:`, `callsign:`) or 5 s after connecting, and besides it only
-the fixed `sh/wwv` and `sh/wcy`, at most hourly, when the server asks (D63):
+the fixed `sh/wwv` and `sh/wcy`, at most hourly, when the server asks, and
+the fixed `bye` before it closes a logged-in session (D63):
 no other commands, no spots or messages. Telnet negotiation from the cluster is read and
 dropped. Lines are at most 512 characters (a longer one is dropped whole) and
 only lines that parse whole as `DX de SPOTTER: FREQ DXCALL COMMENT HHMMZ
 [LOCATOR]` become spots, and `WWV de …` / `WCY de …` lines with SFI, A or K
-become solar reports (never asked for: only what the cluster sends by itself). A lost connection is tried again after 5, 10, 30, 60,
+become solar reports, whether the cluster sends them by itself or after
+`sh/wwv` and `sh/wcy`. A lost connection is tried again after 5, 10, 30, 60,
 120 and then every 300 s; a cluster silent for 15 minutes is connected to
 again. The cluster is read at most 100 lines a second on average (300 at
 once); more waits at its end of the connection.
+
+A cluster that asks for the callsign again or for a password is not logged
+in to: the state is `retrying` with the reason, and nothing more is sent.
+
+When only the server stops, the process stays logged in to the cluster and
+its spots are dropped until the server is back; stopping the process ends the
+session.
