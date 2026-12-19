@@ -45,11 +45,12 @@ LOG_DIR=/var/log/remoteg90ctl
 # by themselves, nor the hardware checklist's result (see above).
 GUARD_FILES=(lockout.json running.json tx_history.json)
 SERVER_FILES=(
-    accounts.json sessions.json logbook.sqlite emcomm.sqlite js8-mailbox.sqlite
+    accounts.json logbook.sqlite emcomm.sqlite js8-mailbox.sqlite
     emcomm-frequencies.json js8-relay.json cluster.json audio-output.json
 )
 # In the archive on purpose, not restored on purpose: no warning about them.
-NOT_RESTORED=(server/hardware-checklist.json server/cluster-spots.json server/cluster-solar.json)
+# The sessions: one ended since (a password changed, a logout) would be back.
+NOT_RESTORED=(server/sessions.json server/hardware-checklist.json server/cluster-spots.json server/cluster-solar.json)
 
 die() {
     printf 'ERROR: %s\n' "$*" >&2
@@ -240,6 +241,7 @@ chown -R --no-dereference "$GUARD_USER:$GUARD_USER" "$GUARD_DIR" "$(dirname "$TX
 for ((i = 0; i < ${#RESTORE[@]}; i += 4)); do
     install -m "${RESTORE[i + 2]}" -o "${RESTORE[i + 3]}" -g "${RESTORE[i + 3]}" "${RESTORE[i]}" "${RESTORE[i + 1]}"
 done
+rm -f "$SERVER_DIR/sessions.json" # of the accounts that were here before
 if [[ -n $TX_SOURCE ]]; then
     install -m 0640 -o "$GUARD_USER" -g "$GUARD_USER" "$TX_SOURCE" "$TX_LOG"
 fi
@@ -260,6 +262,8 @@ fi
 cat <<EOF
 Transmitting and antenna tuning are OFF: do the hardware checklist on this
 computer (sudo remoteg90ctl setup), which switches them on.
+The passwords are those of the day the copy was made: one changed since then
+is the old one again, so change it once more. Everybody has to log in again.
 Check before starting the services:
   - $CONFIG: server.allowed_hosts (this machine's name in the tailnet),
     the radio port and the sound cards as named on this machine;

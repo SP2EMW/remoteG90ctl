@@ -299,7 +299,8 @@ After a change the account's pages get a `log_changed` event. ADIF over HTTP,
 with the session cookie: `GET /api/logbook.adi` (ADIF 3.1.5, with
 `STATION_CALLSIGN` and `MY_GRIDSQUARE` from the account) and
 `POST /api/logbook/import` (the file as the body, ≤ 5 MB) → `added`,
-`skipped` (already in the log), `failed` (not readable).
+`skipped` (already in the log), `failed` (not readable). It is written in
+parts: an import that breaks off leaves the QSOs added so far.
 
 ## JS8 mailbox (decisions.md D68)
 

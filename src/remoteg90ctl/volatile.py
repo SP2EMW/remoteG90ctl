@@ -11,6 +11,7 @@ account again. The guard and the server refuse to start on such a path.
 Standard library only: the guard imports it (AGENTS.md rule 11).
 """
 
+import os
 from pathlib import Path
 
 VOLATILE_TYPES = frozenset({"tmpfs", "ramfs"})
@@ -49,20 +50,22 @@ def volatile(path: Path, mountinfo: str | None = None) -> str | None:
     path = Path(path)
     if not path.is_absolute():
         return None  # the configuration requires absolute paths anyway
+    # Links in the part that exists already are followed; the rest is where
+    # the path will be made.
+    existing = path
+    while not existing.exists() and existing != existing.parent:
+        existing = existing.parent
+    probe = Path(os.path.normpath(existing.resolve() / path.relative_to(existing)))
+    # As written and where it leads: a link or ".." may go to /tmp (final
+    # review 2026-12-19, R8).
     for directory in VOLATILE_DIRS:
-        if path == directory or directory in path.parents:
+        if any(p == directory or directory in p.parents for p in (path, probe)):
             return f"under {directory}, which is emptied at a restart"
     if mountinfo is None:
         try:
             mountinfo = MOUNTINFO.read_text()
         except OSError:
             return None  # no /proc: nothing more can be told
-    # Links in the part that exists already are followed; the rest is where
-    # the path will be made.
-    existing = path
-    while not existing.exists() and existing != existing.parent:
-        existing = existing.parent
-    probe = existing.resolve() / path.relative_to(existing)
     best: tuple[Path, str] | None = None
     for point, fstype in _mounts(mountinfo):
         if (probe == point or point in probe.parents) and (

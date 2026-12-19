@@ -1166,6 +1166,7 @@ def station(tmp_path: Path) -> Station:
     (made.guard / "lockout.json").write_text('{"locked": true}')
     (made.guard / "tx_history.json").write_text("{}")
     (made.server / "accounts.json").write_text('{"accounts": []}')
+    (made.server / "sessions.json").write_text('{"sessions": []}')
     (made.server / RECORD).write_text('{"result": "passed"}')
     logbook.Logbook(made.server).close()
     return made
@@ -1194,7 +1195,12 @@ def test_a_backup_comes_back_whole_with_transmitting_off(station: Station) -> No
     assert restored.returncode == 0, restored.stderr
     after = station.everything()
     record, config = f"lib/server/{RECORD}", "etc/config.toml"
-    assert set(after) == set(before) - {record}
+    # The sessions stay behind: one ended since would be valid again (final
+    # review 2026-12-19, R6).
+    sessions = f"lib/server/{accounts.SESSIONS_FILE}"
+    assert sessions in before
+    assert set(after) == set(before) - {record, sessions}
+    assert "passwords" in restored.stdout
     assert station.tx_log.read_text() == '{"event": "tx_start"}\n'
     said = restored.stdout.split("restored:")[1]  # after the archive's manifest
     for name in set(after) - {config}:
@@ -1295,7 +1301,6 @@ def test_restore_knows_every_file_the_server_keeps() -> None:
     """The JS8 mailbox, the relay choice and the cluster were left out until 2026-12-13."""
     kept = {
         accounts.ACCOUNTS_FILE,
-        accounts.SESSIONS_FILE,
         cluster.CONFIG_FILE,
         emcomm.EMCOMM_FILE,
         emcomm_freq.FREQUENCIES_FILE,
@@ -1307,7 +1312,7 @@ def test_restore_knows_every_file_the_server_keeps() -> None:
     files = (ROOT / "deploy/restore.sh").read_text().split("SERVER_FILES=(")[1].split(")")[0]
     assert set(files.split()) == kept
     # A new file in the server's modules must be added above, or here.
-    remade = {cluster.SOLAR_FILE, cluster.SPOTS_FILE}
+    remade = {cluster.SOLAR_FILE, cluster.SPOTS_FILE, accounts.SESSIONS_FILE}
     named = set()
     for module in (ROOT / "src/remoteg90ctl/server").glob("*.py"):
         named |= set(re.findall(r'^[A-Z0-9_]+_FILE = "([^"]+)"', module.read_text(), re.M))

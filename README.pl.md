@@ -67,8 +67,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **Pod słabe łącza.** Dźwięk w Opus, wodospad, który można spowolnić albo
   wyłączyć, i nic nie jest wysyłane, jeśli nikt na to nie patrzy.
 - **Zmierzone, nie zgadywane.** G90 obsługuje tylko część CI-V Icoma, a
-  dokumentacja jest skąpa. Każde polecenie zostało sprawdzone na radiu, zanim
-  program dostał pozwolenie, żeby je wysyłać.
+  dokumentacja jest skąpa. To, co program wysyła, zostało wypróbowane na radiu;
+  [docs/civ-g90.md](docs/civ-g90.md) mówi, które polecenia zmierzono.
 - **Tylko sieć prywatna.** Serwer nigdy nie wystawia się wprost do internetu;
   dostęp zdalny idzie przez VPN (Tailscale) i HTTPS. Nigdy nie używaj
   `tailscale funnel`: strona odrzuca żądania bez tożsamości z tailnetu.
