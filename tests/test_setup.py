@@ -11,6 +11,7 @@ import string
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -277,6 +278,58 @@ def test_a_tx_log_outside_the_guard_state_moves_in(thinkpad: Path) -> None:
     assert commands[-1][:2] == ["systemctl", "stop"]  # the guard was stopped first
 
 
+@pytest.mark.parametrize("trick", ["link", "hard link"])
+def test_a_tx_log_that_is_not_an_ordinary_file_is_not_moved(thinkpad: Path, trick: str) -> None:
+    """The service owns that directory: root gives nothing it points to away
+    (deployment review 2026-12-19, K4)."""
+    commands: list[list[str]] = []
+    sys_ = system(thinkpad, commands)
+    old_log = thinkpad / "var/log/remoteg90ctl/tx.jsonl"
+    old_log.parent.mkdir(parents=True)
+    secret = thinkpad / "secret"
+    secret.write_text("root's")
+    secret.chmod(0o600)
+    if trick == "link":
+        old_log.symlink_to(secret)
+    else:
+        old_log.hardlink_to(secret)
+    state = thinkpad / "var/lib/remoteg90ctl"
+    text = files.set_keys(
+        EXAMPLE.read_text(),
+        "guard",
+        {"tx_log_path": f'"{old_log}"', "state_dir": f'"{state}"'},
+    )
+    sys_.config.parent.mkdir(parents=True)
+    sys_.config.write_text(text)
+    replies = answers("y", "y")
+    said: list[str] = []
+    assert run(lambda _q: next(replies), said.append, sys_) == 1
+    assert any("cannot be moved" in line for line in said)
+    assert not (state / "tx.jsonl").exists()
+    assert (secret.read_text(), secret.stat().st_mode & 0o777) == ("root's", 0o600)
+    assert load_config(sys_.config).guard.tx_log_path == old_log
+
+
+def test_the_wireplumber_rule_is_written_by_its_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    from remoteg90ctl.setup import wizard  # noqa: PLC0415
+
+    calls: list[tuple[list[str], str]] = []
+    result = [0, ""]
+
+    def fake(argv: list[str], **kwargs: Any) -> Any:
+        calls.append((argv, kwargs["input"]))
+        return wizard.subprocess.CompletedProcess(argv, result[0], "", result[1])
+
+    monkeypatch.setattr(wizard.subprocess, "run", fake)
+    wizard.write_as("operator", Path("/home/x y/.config/rule.conf"), "text")
+    ((argv, given),) = calls
+    assert argv[:4] == ["runuser", "-u", "operator", "--"]
+    assert (argv[-1], given) == ("/home/x y/.config/rule.conf", "text")
+    result[:] = [1, "no such user"]
+    with pytest.raises(OSError, match="no such user"):
+        wizard.write_as("nobody-here", Path("/home/x"), "text")
+
+
 # ---- Polish ----
 
 
@@ -368,7 +421,6 @@ def test_the_setup_keeps_pipewire_off_both_cards(
 
     monkeypatch.setattr(wizard.os.path, "expanduser", lambda _p: str(tmp_path))
     monkeypatch.setattr(wizard.shutil, "which", lambda _n: "/usr/bin/wireplumber")
-    monkeypatch.setattr(wizard.shutil, "chown", lambda *_a: None)
     monkeypatch.setattr(
         wizard.subprocess,
         "run",
@@ -377,7 +429,13 @@ def test_the_setup_keeps_pipewire_off_both_cards(
     radio = SoundCard(1, "G90AUDIO", UsbDevice(tmp_path, "0d8c", "0012", "C-Media"), 1)
     iq = SoundCard(2, "G90IQ", UsbDevice(tmp_path, "0d8c", "8810", "Speed Dragon"), 2)
     said: list[str] = []
-    system = wizard.System(owner="operator", run=lambda _argv: 0)
+
+    def write(owner: str, target: Path, text: str) -> None:
+        assert owner == "operator"  # by the user, not by root (review D5, K4)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+
+    system = wizard.System(owner="operator", run=lambda _argv: 0, write_as=write)
     wizard._pipewire(said.append, system, radio, iq)
     rules = tmp_path / ".config/wireplumber" / folder
     assert "0x0012" in (rules / f"51-remoteg90ctl-radio.{suffix}").read_text()

@@ -325,8 +325,8 @@ class Checklist:
             self._skip("interrupted transmission", t("not tested"))
             return config
         confirmation = "--dummy-load-connected" if load == 1 else "--antenna-low-power"
-        config = set_config(self.say, self.system, "safety", {"allow_transmit": "true"})
         try:
+            set_config(self.say, self.system, "safety", {"allow_transmit": "true"})
             self._restart()
             test = [*self.tools.cli, "tx-test", confirmation, "--seconds"]
             # A test that did not transmit is never asked about as if it had:
@@ -366,7 +366,15 @@ class Checklist:
             )
             ok(self.say, t("The test transmissions are done: you can set your usual power again."))
         finally:
-            config = set_config(self.say, self.system, "safety", {"allow_transmit": "false"})
+            # The guard keeps the configuration it started with: switching
+            # transmitting off in the file does not reach it. Stopped however
+            # this step ends (done, left out, Ctrl+C, a lost SSH session), so
+            # nothing runs with transmitting on until step 6 starts it with the
+            # final configuration (deployment review 2026-12-19, W2).
+            try:
+                self.system.run(["systemctl", "stop", SERVER, GUARD])
+            finally:
+                config = set_config(self.say, self.system, "safety", {"allow_transmit": "false"})
         return config
 
     def _until_ready(self, *, need_band: bool) -> bool:

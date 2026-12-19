@@ -11,6 +11,8 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from remoteg90ctl.replace_file import replace_file
+
 RECORD = "hardware-checklist.json"
 
 
@@ -34,9 +36,10 @@ def read_record(path: Path) -> Record | None:
 
 
 def write_record(path: Path, record: Record) -> None:
+    """Root writes into the server's own directory: never through a link (K4)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(record), indent=1) + "\n")
-    path.chmod(0o644)  # the server reads it; nothing secret in it
+    text = json.dumps(asdict(record), indent=1) + "\n"
+    replace_file(path, text.encode(), 0o644)  # the server reads it; nothing secret in it
 
 
 def checklist_state(path: Path, port: str | None) -> dict[str, object]:

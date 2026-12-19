@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """``sudo remoteg90ctl setup`` starts this: the hardware setup in the terminal."""
 
+import contextlib
 import os
+import signal
 import subprocess
 import sys
 from collections.abc import Callable
@@ -66,17 +68,36 @@ def choose_language() -> None:
             return
 
 
+def _interrupted(_number: int, _frame: object) -> None:
+    # Once: the signals that follow (sudo sends several when the terminal is
+    # gone) must not break the clean-up off.
+    for number in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
 def main() -> int:
     if os.geteuid() != 0:
         sys.stderr.write("run as root: sudo remoteg90ctl setup\n")
         return 2
     owner = os.environ.get("SUDO_USER", "")
+    # A lost SSH session or a kill ends the setup as Ctrl+C does, through its
+    # clean-up: transmitting off again and the services stopped (W2).
+    for number in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(number, _interrupted)
     try:
         choose_language()
         system = System(owner="" if owner == "root" else owner)
         return run(input, say, system, checklist(input, system))
     except (EOFError, KeyboardInterrupt):
-        say(t("\nStopped."))
+        with contextlib.suppress(OSError):  # the terminal may be gone
+            say(t("\nStopped."))
+            say(
+                t(
+                    "If the program was stopped for the checks, start it again with:"
+                    "\nsudo ~/remoteG90ctl/deploy/services.sh --start"
+                )
+            )
         return 130
 
 
