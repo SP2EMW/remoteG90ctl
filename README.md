@@ -19,6 +19,11 @@ is optional.
 > [Safety](#safety-and-the-risk-that-remains) before you let it key your
 > transmitter.
 
+*This page describes the development branch `main`. The installer installs
+the newest release, which may not have everything yet: read this file under
+the release's [tag](https://github.com/SP2EMW/remoteG90ctl/tags), and see
+[CHANGELOG.md](CHANGELOG.md) for what is new ("Unreleased").*
+
 ## Why I built it
 
 I am building an **energy-efficient, solar-powered remote station**: a G90 and
@@ -264,8 +269,11 @@ whole design:
   restarts.
 - If the guard hangs, systemd kills it and the kernel drops the PTT line.
 - No audio reaches the radio outside a lease, the browser may transmit only
-  inside the amateur bands of your ITU region, and power is capped by the
-  configuration.
+  inside the amateur bands of your ITU region.
+- The program never sets more power than the configuration allows
+  (`safety.max_rf_power_w`; without it, it does not set the power at all). It
+  does **not** check the power before a transmission, except for SSTV: what is
+  set on the radio itself goes on the air.
 
 **And still: the risk is not zero.** The G90 has no transmit time-out of its
 own, and there is no hardware timer on the PTT line — all of the protection is
@@ -305,7 +313,8 @@ code in training, the code was compared with theirs before publishing
   Advanced Audio Device"), with the I/Q output in its stereo mic input. At 96 kHz the waterfall shows about ±40 kHz; a 48 kHz
   card works too, with about ±22 kHz;
 - a computer running Debian 12/13, Ubuntu 22.04+, Raspberry Pi OS (64-bit) or
-  DietPi, on x86_64 or 64-bit ARM.
+  DietPi, on x86_64 or 64-bit ARM (run so far on a Futro S740 with DietPi and
+  a laptop with Ubuntu; not tried on ARM).
 
 ![Wiring: the G90's IO/User socket to the DE-19's CI-V socket with a jack cable, the rear ACC socket to the DE-19's ACC socket with a DIN cable, the I/Q output to the I/Q sound card with a stereo jack cable; the DE-19 and the I/Q card to the computer over USB](docs/assets/wiring.svg)
 

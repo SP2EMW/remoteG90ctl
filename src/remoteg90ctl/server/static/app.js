@@ -9269,7 +9269,7 @@ class Ft8BandScan {
     confirmStop(why) {
         this.asking = true;
         const stop = window.confirm(`The FT8 band scan is running (${this.bands[this.index] ?? ""}, period ${this.periods + 1}/${this.wanted}): ${why}.\n\n` +
-            "OK: stop the scan (the radio goes back to the frequency, mode and PRE/ATT from before).\nCancel: go on with the scan.");
+            "OK: stop the scan (the radio goes back to the frequency, mode, PRE/ATT and RF gain from before).\nCancel: go on with the scan.");
         this.asking = false;
         return stop;
     }
@@ -9599,7 +9599,7 @@ class BeaconScan {
     confirmStop(why) {
         this.asking = true;
         const stop = window.confirm(`The beacon scan is running (${this.bands[this.index] ?? ""}, slot ${Math.min(this.slots + 1, BEACON_SLOTS)}/${BEACON_SLOTS}): ${why}.\n\n` +
-            "OK: stop the scan (the radio goes back to the frequency, mode and PRE/ATT from before).\nCancel: go on with the scan.");
+            "OK: stop the scan (the radio goes back to the frequency, mode, PRE/ATT and RF gain from before).\nCancel: go on with the scan.");
         this.asking = false;
         return stop;
     }
@@ -9878,13 +9878,13 @@ class PropagationWindow {
         // Closing during the scan stops it, after a warning (owner's decision 2026-11-27).
         if (!open && this.scan.running) {
             const where = `${this.scan.bands[this.scan.index]}, period ${Math.min(this.scan.periods + 1, this.scan.wanted)}/${this.scan.wanted}`;
-            const ok = window.confirm(`The FT8 band scan is running (band ${where}). Closing the window stops it, and the radio goes back to the frequency, mode and PRE/ATT from before the scan. Close?`);
+            const ok = window.confirm(`The FT8 band scan is running (band ${where}). Closing the window stops it, and the radio goes back to the frequency, mode, PRE/ATT and RF gain from before the scan. Close?`);
             if (!ok)
                 return;
             this.scan.stop("the Propagation window was closed");
         }
         if (!open && this.beacons.running) {
-            const ok = window.confirm(`The beacon scan is running (band ${this.beacons.bands[this.beacons.index]}). Closing the window stops it, and the radio goes back to the frequency, mode and PRE/ATT from before the scan. Close?`);
+            const ok = window.confirm(`The beacon scan is running (band ${this.beacons.bands[this.beacons.index]}). Closing the window stops it, and the radio goes back to the frequency, mode, PRE/ATT and RF gain from before the scan. Close?`);
             if (!ok)
                 return;
             this.beacons.stop("the Propagation window was closed");
