@@ -172,6 +172,10 @@ section 11:
 
 ### Added
 
+- **withdraw consent** beside "Heard by" in the Propagation window
+  (decisions.md D70): ends the connection to PSK Reporter and forgets that
+  the account agreed to it; the next Start of FT8/FT4 asks again. Until now a
+  consent once given could not be taken back.
 - **An update that does not work goes back by itself** (from a review of the
   deployment): when the new version refuses the configuration, or the guard
   and the server do not run with it, the installer puts the earlier version

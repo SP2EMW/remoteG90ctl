@@ -23,6 +23,7 @@ from import_graph import closure
 from remoteg90ctl.cluster.main import (
     LINES_AT_ONCE,
     LINES_PER_S,
+    MAX_CLIENT_BUFFER,
     ClusterProcess,
     _listening_socket,
     _Pace,
@@ -42,7 +43,13 @@ from remoteg90ctl.cluster.spots import (
     parse_solar_row,
     parse_spot,
 )
-from remoteg90ctl.server.cluster import ClusterHub, valid_solar, valid_spot
+from remoteg90ctl.server.cluster import (
+    SOLAR_REPORTS_KEPT,
+    SPOTS_KEPT,
+    ClusterHub,
+    valid_solar,
+    valid_spot,
+)
 from remoteg90ctl.server.core import ClientContext, ServerCore, Session
 from remoteg90ctl.server.protocol import (
     ACCOUNT_PERMISSIONS,
@@ -277,18 +284,21 @@ class ProcessClient:
         self.writer.write(json.dumps(message).encode() + b"\n")
 
     async def next(self, event: str, **match: object) -> dict[str, Any]:
-        while True:
-            line = await asyncio.wait_for(self.reader.readline(), 5)
-            assert line, "the process closed the connection"
-            message: dict[str, Any] = json.loads(line)
-            if message.get("event") == event and all(message.get(k) == v for k, v in match.items()):
-                return message
+        async with asyncio.timeout(10):  # in all: other messages may go on for ever
+            while True:
+                line = await self.reader.readline()
+                assert line, "the process closed the connection"
+                message: dict[str, Any] = json.loads(line)
+                if message.get("event") == event and all(
+                    message.get(k) == v for k, v in match.items()
+                ):
+                    return message
 
 
 @contextlib.asynccontextmanager
 async def running_process(tmp_path: Path, **kwargs: Any) -> AsyncIterator[ProcessClient]:
     path = tmp_path / "c.sock"
-    process = ClusterProcess(retry_delays_s=(0.1,), **kwargs)
+    process = ClusterProcess(**{"retry_delays_s": (0.1,), **kwargs})
     task = asyncio.create_task(process.serve(_listening_socket(path)))
     reader, writer = await asyncio.open_unix_connection(str(path))
     client = ProcessClient(reader, writer)
@@ -604,7 +614,69 @@ async def test_a_clock_set_back_delays_the_solar_query_by_an_hour_at_most(tmp_pa
     await cluster.stop()
 
 
-async def test_a_cluster_that_floods_is_read_slowly(tmp_path: Path) -> None:
+async def test_a_cluster_that_drops_the_link_is_tried_less_and_less_often(tmp_path: Path) -> None:
+    cluster = FakeCluster(b"login: ")
+    port = await cluster.start()
+    await cluster.stop()  # nobody there
+    async with running_process(tmp_path, retry_delays_s=(0.01, 0.02, 0.03)) as client:
+        client.send(
+            {"v": 1, "type": "configure", "host": "127.0.0.1", "port": port, "call": "SP0TEST"}
+        )
+        waits = [(await client.next("status", state="retrying"))["message"] for _ in range(4)]
+    assert [w.rsplit("again in ", 1)[1] for w in waits] == ["0.01 s", "0.02 s", "0.03 s", "0.03 s"]
+
+
+async def test_a_silent_cluster_is_connected_to_again(tmp_path: Path) -> None:
+    cluster = FakeCluster(b"login: ")
+    port = await cluster.start()
+    async with running_process(tmp_path, idle_timeout_s=0.2) as client:
+        client.send(
+            {"v": 1, "type": "configure", "host": "127.0.0.1", "port": port, "call": "SP0TEST"}
+        )
+        await client.next("status", state="connected")
+        assert "no answer" in (await client.next("status", state="retrying"))["message"]
+        await client.next("status", state="connected")
+    assert cluster.connections == 2
+    await cluster.stop()
+
+
+def test_a_server_that_does_not_read_is_dropped() -> None:
+    class Writer:
+        waiting = MAX_CLIENT_BUFFER
+        closed = False
+        written = 0
+
+        @property
+        def transport(self) -> "Writer":
+            return self
+
+        def get_write_buffer_size(self) -> int:
+            return self.waiting
+
+        def is_closing(self) -> bool:
+            return self.closed
+
+        def write(self, _data: bytes) -> None:
+            self.written += 1
+
+        def close(self) -> None:
+            self.closed = True
+
+    process, writer = ClusterProcess(), Writer()
+    process._client = writer  # type: ignore[assignment]
+    process._send({"event": "spot"})
+    assert (writer.written, writer.closed) == (1, False)
+    writer.waiting += 1
+    process._send({"event": "spot"})
+    assert (writer.written, writer.closed) == (1, True)
+    assert process._client is None
+
+
+async def test_a_cluster_that_floods_is_read_slowly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("remoteg90ctl.cluster.main.LINES_PER_S", 1.0)
+    monkeypatch.setattr("remoteg90ctl.cluster.main.LINES_AT_ONCE", 50.0)
     cluster = FakeCluster(b"login: ")
     port = await cluster.start()
     async with running_process(tmp_path) as client:
@@ -612,14 +684,12 @@ async def test_a_cluster_that_floods_is_read_slowly(tmp_path: Path) -> None:
             {"v": 1, "type": "configure", "host": "127.0.0.1", "port": port, "call": "SP0TEST"}
         )
         await client.next("status", state="connected")
-        cluster.send((SPOT.encode() + b"\r\n") * 5000)
+        cluster.send((SPOT.encode() + b"\r\n") * 1000)
         got = 0
         with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(1.0):
-                while True:
-                    got += b'"spot"' in await client.reader.readline()
-        # What passes at once, a second's worth, and one read more.
-        assert 100 < got < LINES_AT_ONCE + LINES_PER_S + 100
+            while True:  # until it pauses
+                got += b'"spot"' in await asyncio.wait_for(client.reader.readline(), 1.0)
+        assert 40 < got < 200
     await cluster.stop()
 
 
@@ -760,6 +830,51 @@ def test_no_message_from_the_process_ends_the_server(tmp_path: Path) -> None:
         }
     )
     assert hub.subscribe("p", lambda _m: None) == []
+
+
+async def test_an_unexpected_error_on_a_message_does_not_end_the_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeProcess(tmp_path / "c.sock")
+    await fake.start()
+    hub = ClusterHub(tmp_path / "c.sock", tmp_path / "state", reconnect_delay_s=0.05)
+    real = hub._on_message
+
+    def breaks_on_the_first(message: dict[str, Any]) -> None:
+        if message.get("dx") == "BR0KEN":
+            raise ZeroDivisionError("a fault nobody foresaw")
+        real(message)
+
+    monkeypatch.setattr(hub, "_on_message", breaks_on_the_first)
+    got: list[dict[str, Any]] = []
+    hub.subscribe("page", got.append)
+    task = asyncio.create_task(hub.run())
+    try:
+        await async_wait_for(lambda: fake.writer is not None)
+        fake.send(spot_message(dx="BR0KEN"))
+        fake.send(spot_message())
+        await async_wait_for(lambda: any(m["event"] == "cluster_spot" for m in got))
+        assert not task.done()
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        await fake.stop()
+
+
+def test_spots_and_solar_reports_kept_have_a_limit(tmp_path: Path) -> None:
+    now = int(time.time() * 1000)
+    hub = ClusterHub(tmp_path / "c.sock", tmp_path / "state")
+    for i in range(SPOTS_KEPT + 10):
+        hub._on_message(spot_message(freq_khz=7000.0 + i, received_ms=now))
+    kept = hub.subscribe("p", lambda _m: None)
+    assert (len(kept), kept[-1]["freq_khz"]) == (SPOTS_KEPT, 7000.0 + SPOTS_KEPT + 9)
+    solar = {"event": "solar", "kind": "WWV", "source": "VE7CC", "hour": 1, "received_ms": now}
+    for i in range(SOLAR_REPORTS_KEPT + 10):
+        hub._on_message({**solar, "sfi": 100 + i, "report_ms": now - 3_600_000 + i})
+    assert len(hub.solar_history) == SOLAR_REPORTS_KEPT
+    assert hub.solar is not None
+    assert hub.solar["sfi"] == 100 + SOLAR_REPORTS_KEPT + 9
 
 
 async def test_the_hub_tells_the_process_the_saved_cluster_and_relays_spots(tmp_path: Path) -> None:
