@@ -461,6 +461,7 @@ systemctl is-enabled --quiet remoteg90ctl-guard.service 2>/dev/null && FRESH=fal
 # deploy/install.sh's own "next steps" do not apply here.
 export REMOTEG90CTL_NO_NEXT_STEPS=1
 SUDO_USER=$OWNER UV=$UV "$SRC/deploy/install.sh"
+export REMOTEG90CTL_PREVIOUS_SAVED=1 # a second run below is the same update
 
 if [[ -n $RESTORE ]]; then
     say "State from $RESTORE"
@@ -482,17 +483,13 @@ fi
 
 if ! $FRESH; then
     say "Updated: restarting the services"
+    # Stopped here, the new version must not be what the next boot starts.
+    trap 'SUDO_USER=$OWNER "$SRC/deploy/install.sh" --roll-back || true; exit 130' INT TERM HUP
     before_restart
-    systemctl restart remoteg90ctl-guard.service remoteg90ctl-server.service
-    sleep 3
+    trap - INT TERM HUP
+    # Puts the earlier version back when the new one does not come up.
+    SUDO_USER=$OWNER UV=$UV "$SRC/deploy/install.sh" --restart
     "$SRC/deploy/services.sh" --status
-    failed=false
-    for unit in remoteg90ctl-guard.service remoteg90ctl-server.service; do
-        systemctl is-active --quiet "$unit" || failed=true
-    done
-    if $failed; then
-        die "a service did not start: journalctl -u remoteg90ctl-guard -u remoteg90ctl-server -n 50"
-    fi
     echo "Up to date and running."
     exit 0
 fi

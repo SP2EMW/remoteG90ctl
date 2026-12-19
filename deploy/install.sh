@@ -4,7 +4,12 @@
 # Install or update remoteG90ctl from a local checkout as systemd services.
 #
 #   sudo deploy/install.sh            # install/update, services not started
-#   sudo deploy/install.sh --start    # ... and enable + (re)start both services
+#   sudo deploy/install.sh --start      # ... and enable + (re)start both services
+#   sudo deploy/install.sh --restart    # only restart them and see that they run
+#   sudo deploy/install.sh --roll-back  # undo an update not yet restarted
+#
+# An update that fails — the new version refuses the configuration, or does not
+# start (--start, --restart) — puts the earlier version back (deploy/previous.sh).
 #
 # Safe to run repeatedly:
 #   - an existing /etc/remoteg90ctl/config.toml is never overwritten
@@ -27,12 +32,16 @@ CLUSTER_UNITS=(remoteg90ctl-cluster.socket remoteg90ctl-cluster.service)
 # config.toml uploaded from the page (D72): applied by a root helper.
 CONFIG_UNITS=(remoteg90ctl-config.path remoteg90ctl-config.service)
 
+ALL_UNITS=("${UNITS[@]}" "${CLUSTER_UNITS[@]}" "${CONFIG_UNITS[@]}")
+
 START=false
+ONLY=""
 for arg in "$@"; do
     case "$arg" in
         --start) START=true ;;
+        --restart | --roll-back) ONLY=$arg ;;
         -h | --help)
-            sed -n '4,16p' "$0"
+            sed -n '4,21p' "$0"
             exit 0
             ;;
         *)
@@ -90,6 +99,19 @@ INVOKER=${SUDO_USER:-}
 [[ -n $INVOKER && $INVOKER != root ]] || die "run with sudo from your normal user account"
 
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=deploy/previous.sh
+. "$SRC/deploy/previous.sh"
+case "$ONLY" in
+    --restart)
+        restart_checked
+        exit 0
+        ;;
+    --roll-back)
+        has_previous || die "no update to undo"
+        roll_back || die "could not; what is left of the earlier version is in $PREVIOUS"
+        exit 0
+        ;;
+esac
 [[ -f $SRC/pyproject.toml && -d $SRC/.git ]] || die "$SRC is not a remoteG90ctl checkout"
 
 # uv is usually installed per user (~/.local/bin), outside sudo's PATH.
@@ -156,6 +178,21 @@ if [[ -n $TAG ]]; then
 else
     say "Program in $PREFIX (branch $BRANCH)"
 fi
+# From here to the last step a failure (or Ctrl+C) puts the earlier version
+# back; the services were not restarted, so they just go on running.
+# REMOTEG90CTL_PREVIOUS_SAVED: the second run of one installation (--restore)
+# must not take the new version for the earlier one.
+if [[ -z ${REMOTEG90CTL_PREVIOUS_SAVED:-} ]]; then save_previous; fi
+undo() {
+    local status=$?
+    trap - EXIT
+    if ((status)) && has_previous; then
+        echo "the installation failed: putting the earlier version back" >&2
+        roll_back >&2 || echo "could not; what is left of it is in $PREVIOUS" >&2
+    fi
+    exit "$status"
+}
+trap undo EXIT
 place_code
 echo "at $(git -C "$PREFIX" rev-parse --short HEAD)"
 
@@ -240,7 +277,7 @@ fi
 echo "TX log: $TX_LOG"
 
 say "systemd units"
-for unit in "${UNITS[@]}" "${CLUSTER_UNITS[@]}" "${CONFIG_UNITS[@]}"; do
+for unit in "${ALL_UNITS[@]}"; do
     install -m 0644 "$PREFIX/deploy/systemd/$unit" "$UNIT_DIR/$unit"
     echo "installed $UNIT_DIR/$unit"
 done
@@ -255,13 +292,11 @@ say "CLI"
 ln -sfn "$VENV/bin/remoteg90ctl" /usr/local/bin/remoteg90ctl
 echo "/usr/local/bin/remoteg90ctl -> $VENV/bin/remoteg90ctl"
 
+trap - EXIT
 if $START; then
     say "Starting services"
     systemctl enable --quiet "${UNITS[@]}"
-    systemctl restart remoteg90ctl-guard.service
-    systemctl restart remoteg90ctl-server.service
-    sleep 2
-    systemctl --no-pager --lines=0 status "${UNITS[@]}" || true
+    restart_checked
 fi
 
 say "Done"
