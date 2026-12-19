@@ -126,7 +126,7 @@ def test_a_box_cannot_fill_the_disk(tmp_path: Path) -> None:
 async def _add(ws: Any, **fields: object) -> tuple[dict[str, Any], list[str]]:
     """js8_mailbox_add (its field "kind" is ask()'s first argument): the
     response and the events before it."""
-    await ws.send_json({"v": 1, "id": 9000, "type": "js8_mailbox_add", **fields})
+    await ws.send_json({"v": 2, "id": 9000, "type": "js8_mailbox_add", **fields})
     events = []
     while True:
         data: dict[str, Any] = await ws.receive_json(timeout=5)

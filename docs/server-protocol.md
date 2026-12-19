@@ -1,4 +1,9 @@
-# Server protocol (version 1)
+# Server protocol (version 2)
+
+Version 2 (2026-12-19), not compatible with version 1: `tx_request` from a
+browser needs `purpose`, and `PUT /api/locator` is the administrator's only.
+A client with another version gets `unsupported_version`; a page opened before
+an update of the server has to be reloaded.
 
 Clients (the `remoteg90ctl` CLI and the browser) talk only to the
 server. The server is the only client of the guard (see
@@ -24,9 +29,9 @@ server. The server is the only client of the guard (see
 Messages have the same envelope as the guard protocol:
 
 ```json
-{"v": 1, "id": 1, "type": "get_frequency"}
-{"v": 1, "id": 1, "ok": true, "hz": 7074000}
-{"v": 1, "id": 2, "ok": false, "error": "radio_timeout", "message": "the radio did not answer"}
+{"v": 2, "id": 1, "type": "get_frequency"}
+{"v": 2, "id": 1, "ok": true, "hz": 7074000}
+{"v": 2, "id": 2, "ok": false, "error": "radio_timeout", "message": "the radio did not answer"}
 ```
 
 ## Requests

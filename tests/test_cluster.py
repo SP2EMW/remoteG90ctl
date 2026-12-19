@@ -909,7 +909,7 @@ async def test_the_hub_tells_the_process_the_saved_cluster_and_relays_spots(tmp_
         assert got[0]["event"] == "cluster_spot"
         assert got[0]["spot"]["dx"] == "DL1XYZ"
         assert got[1] == {
-            "v": 1,
+            "v": 2,
             "event": "cluster_status",
             "state": "connected",
             "message": "dxc.example.org:7300 as SP2EMW",

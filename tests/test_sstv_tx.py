@@ -231,7 +231,7 @@ async def events(ws: Any, name: str) -> dict[str, Any]:
 async def renewing(ws: Any, lease: str) -> None:
     """Renews the lease as the page does while a picture goes out (rule 5)."""
     while True:
-        await ws.send_json({"v": 1, "id": "renew", "type": "tx_renew", "lease": lease})
+        await ws.send_json({"v": 2, "id": "renew", "type": "tx_renew", "lease": lease})
         await asyncio.sleep(0.4)
 
 

@@ -123,5 +123,5 @@ async def test_cli_verbose(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -
         assert await asyncio.to_thread(cli.main, argv) == 0
     captured = capsys.readouterr()
     assert captured.out.strip() == "7074000"
-    assert '> {"v": 1, "id": 1, "type": "get_frequency"}' in captured.err
-    assert '< {"v":1,"id":1,"ok":true,"hz":7074000}' in captured.err
+    assert '> {"v": 2, "id": 1, "type": "get_frequency"}' in captured.err
+    assert '< {"v":2,"id":1,"ok":true,"hz":7074000}' in captured.err

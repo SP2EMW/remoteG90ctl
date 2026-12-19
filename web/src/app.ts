@@ -184,7 +184,7 @@ import { isOperatorActivity, PttKeys } from "./ptt-keys.js";
 import { drawUnlessPressed } from "./pressed.js";
 import { READ_BACK, RefusedChanges } from "./refused-changes.js";
 
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 2;
 const FRAME_WATERFALL = 0x01;
 const HEADER_BYTES = 28;
 const HISTORY_LINES = 1000;
@@ -5871,6 +5871,20 @@ class Js8Window {
       }
       this.automate();
     }, 1000);
+    // As FT8/FT4: nothing transmits without an operator at the page (final
+    // review 2026-12-19, R3; owner's decision).
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) return;
+      const automatic = this.hbBox.checked || this.autoBox.checked;
+      this.endAutomations();
+      if (this.sending) this.halt("JS8 transmission stopped: the page was hidden");
+      else if (automatic) errorBox.show("JS8 HB and AUTO cleared: the page was hidden");
+    });
+    const closed = this.connection.onClose;
+    this.connection.onClose = () => {
+      closed();
+      if (this.sending) this.halt("JS8 transmission stopped: the connection to the server broke");
+    };
   }
 
   // The "to" list: JS8Call's groups, ours, and the operator's own, which the
@@ -5964,11 +5978,11 @@ class Js8Window {
     if (keys?.auto_reply !== true) this.autoBox.checked = false;
     el<HTMLElement>("js8-auto-label").title =
       keys?.auto_reply === true
-        ? "Automatic replies to SNR?, GRID?, INFO?, STATUS?, HEARING? and QUERY CALL for you or your groups (@R1EMCOR and those added), at your tone, while JS8 receives and you are at the page; without it the reply only fills the text field. Stop clears it"
+        ? "Automatic replies to SNR?, GRID?, INFO?, STATUS?, HEARING? and QUERY CALL for you or your groups (@R1EMCOR and those added), at your tone, while JS8 receives and you are at the page; without it the reply only fills the text field. Stop and hiding the page clear it"
         : "Automatic replies: off in the server configuration ([js8] auto_reply); a reply only fills the text field";
     const label = el<HTMLElement>("js8-hb-auto-label");
     label.title = allowed
-      ? `Automatic heartbeats every 30 min (${keys.heartbeat ? "on" : "off"} in the server's [js8] heartbeat) and acknowledgements of heartbeats heard (${keys.hb_ack ? "on" : "off"} in [js8] hb_ack), below 1000 Hz, while JS8 receives and you are at the page; Stop clears it`
+      ? `Automatic heartbeats every 30 min (${keys.heartbeat ? "on" : "off"} in the server's [js8] heartbeat) and acknowledgements of heartbeats heard (${keys.hb_ack ? "on" : "off"} in [js8] hb_ack), below 1000 Hz, while JS8 receives and you are at the page; Stop and hiding the page clear it`
       : "Automatic heartbeats and their acknowledgements: off in the server configuration ([js8] heartbeat, hb_ack)";
     const onOff = (on: boolean): string => (on ? "on" : "off");
     el<HTMLElement>("js8-keys").textContent =

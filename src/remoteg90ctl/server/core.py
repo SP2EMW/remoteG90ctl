@@ -272,6 +272,8 @@ class _Transmission:
     renewals: int = 0
     max_client_gap_s: float = 0.0
     max_guard_renew_s: float = 0.0
+    # Set while the server ends it (the tail is played, then PTT is released).
+    ended: asyncio.Event | None = None
 
 
 def mode_name(mode: Mode) -> str:
@@ -369,8 +371,6 @@ class ServerCore:
     # Pictures sent by the pages, by account: (id, mode, picture), the last
     # one only; taken by sstv_start. Made at the first picture.
     _sstv_pictures: "dict[str, tuple[str, SstvMode, Rgb]] | None" = None
-    # True only while _end_tx clears the lease the guard still holds (tx_audio.stop).
-    _ending_own_lease = False
     _config_change_until: float | None = None  # monotonic (D72)
     _tuning = False  # an antenna tuning the guard has not ended yet (D74)
 
@@ -479,7 +479,7 @@ class ServerCore:
         if self.tx_audio is None or old is tx:
             return
         if tx is None:
-            self.tx_audio.stop(play_tail=self._ending_own_lease)
+            self.tx_audio.end()  # _end_tx has already played a tail, if any
         elif tx.session.context.kind == "web":
             self.tx_audio.start(tx.session)
             if not self.tx_audio.active:
@@ -1037,6 +1037,11 @@ class ServerCore:
         refusal = self.permission_refusal(session, request)
         if refusal is not None:
             return refusal
+        tx = self._tx
+        if tx is not None and tx.ended is not None:
+            # A release is under way (its tail, at most about a second): what
+            # comes after it finds the radio free.
+            await tx.ended.wait()
         if request.type not in RADIO_TARGET_CHANGES:
             return await self._handle_permitted(session, request)
         if self._tx_starting:
@@ -1415,6 +1420,8 @@ class ServerCore:
                 if refusal is not None:
                     return refusal
             frequency = hz if web or antenna_test else await self._frequency_for_log()
+            if self.tx_audio is not None:
+                await self.tx_audio.wait_closed()  # the card of the lease before
             response = await self.guard.request(
                 "tx_request", source=session.context.source, frequency_hz=frequency
             )
@@ -1661,16 +1668,19 @@ class ServerCore:
         )
         return ok(request.id, message=signal.message, duration_s=round(signal.duration_s, 2))
 
+    def _playing(self, tx: _Transmission) -> bool:
+        return self._tx is tx and tx.ended is None
+
     async def _ft8_play(self, tx: _Transmission, signal: Ft8Signal) -> None:
         audio = self.tx_audio
         if audio is None:
             return
 
         def feed(pcm: Pcm) -> bool:
-            return self._tx is tx and audio.feed_pcm(tx.session, pcm)
+            return self._playing(tx) and audio.feed_pcm(tx.session, pcm)
 
         def alive() -> bool:
-            return self._tx is tx and audio.active
+            return self._playing(tx) and audio.active
 
         try:
             done = await play(
@@ -1686,7 +1696,7 @@ class ServerCore:
             # sound (server review 2026-12-18, S3).
             logger.exception("ft8_playback_error", extra=kv(source=tx.session.context.source))
             done = False
-        if self._tx is not tx:
+        if not self._playing(tx):
             return  # the lease ended meanwhile; whoever ended it told the page
         if done:
             if not tx.session.closed:
@@ -1856,10 +1866,10 @@ class ServerCore:
             return
 
         def feed(pcm: Pcm) -> bool:
-            return self._tx is tx and audio.feed_pcm(tx.session, pcm)
+            return self._playing(tx) and audio.feed_pcm(tx.session, pcm)
 
         def alive() -> bool:
-            return self._tx is tx and audio.active
+            return self._playing(tx) and audio.active
 
         try:
             done = await play(
@@ -1876,7 +1886,7 @@ class ServerCore:
             # sound (server review 2026-12-18, S3).
             logger.exception("js8_playback_error", extra=kv(source=tx.session.context.source))
             done = False
-        if self._tx is not tx:
+        if not self._playing(tx):
             return  # the lease ended meanwhile; whoever ended it told the page
         if done:
             if not tx.session.closed:
@@ -1951,10 +1961,10 @@ class ServerCore:
             return
 
         def feed(pcm: Pcm) -> bool:
-            return self._tx is tx and audio.feed_pcm(tx.session, pcm)
+            return self._playing(tx) and audio.feed_pcm(tx.session, pcm)
 
         def alive() -> bool:
-            return self._tx is tx and audio.active
+            return self._playing(tx) and audio.active
 
         def on_sent(sent: int, waiting: int) -> None:
             if not tx.session.closed:
@@ -1977,7 +1987,7 @@ class ServerCore:
         finally:
             if self._rtty is not None and self._rtty[1] is signal:
                 self._rtty = None
-        if self._tx is not tx:
+        if not self._playing(tx):
             return  # the lease ended meanwhile, the queue with it; the page was told
         if done:
             if not tx.session.closed:
@@ -2068,10 +2078,10 @@ class ServerCore:
             return
 
         def feed(pcm: Pcm) -> bool:
-            return self._tx is tx and audio.feed_pcm(tx.session, pcm)
+            return self._playing(tx) and audio.feed_pcm(tx.session, pcm)
 
         def alive() -> bool:
-            return self._tx is tx and audio.active
+            return self._playing(tx) and audio.active
 
         def on_progress(seconds: float) -> None:
             if not tx.session.closed:
@@ -2094,7 +2104,7 @@ class ServerCore:
         finally:
             # The pause counts from the end, whatever ended it (D66).
             self._sstv_next_at = self.ft8_monotonic() + PAUSE_S + signal.seconds_sent
-        if self._tx is not tx:
+        if not self._playing(tx):
             return  # the lease ended meanwhile; whoever ended it told the page
         if done:
             if not tx.session.closed:
@@ -2149,22 +2159,37 @@ class ServerCore:
         tx = self._tx
         if tx is None or tx.session is not session or request.fields.get("lease") != tx.token:
             return None
+        if tx.ended is not None:
+            return None  # being released: over for its owner
         return tx
 
     async def _end_tx(self, tx: _Transmission, *, notify_reason: str | None) -> None:
         """Release a transmission at the guard; optionally tell the owner why."""
         if self._tx is not tx:
             return
+        if tx.ended is not None:  # someone else is ending it
+            await tx.ended.wait()
+            return
+        tx.ended = asyncio.Event()
         # The guard still holds PTT until tx_release below: the tail of the last
         # word may be played (only here; every other end throws it away). Only
         # for a plain release: a server-side end with a reason (a silent
         # client, a failed card, shutdown) may race the guard's own expiry,
         # and then the tail would come after PTT (review 2026-11-21).
-        self._ending_own_lease = notify_reason is None
         try:
-            self._tx = None
-        finally:
-            self._ending_own_lease = False
+            if self.tx_audio is not None:
+                self.tx_audio.end(play_tail=notify_reason is None)
+                await self.tx_audio.wait_closed()
+        finally:  # also when cancelled: the guard is always told
+            try:
+                await self._release(tx, notify_reason)
+            finally:
+                tx.ended.set()
+
+    async def _release(self, tx: _Transmission, notify_reason: str | None) -> None:
+        if self._tx is not tx:
+            return  # the guard has ended it meanwhile, and the owner knows
+        self._tx = None
         # If the connection is gone, the guard has already ended the transmission.
         with contextlib.suppress(GuardUnavailableError):
             await self.guard.request("tx_release", lease=tx.guard_lease)

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 MAX_LINE_BYTES = 4096
 MAX_ID_LENGTH = 64
 
@@ -348,7 +348,9 @@ def parse_request(line: bytes) -> Request:
         raise RequestError(BAD_REQUEST, "missing or invalid 'id'")
     if data.get("v") != PROTOCOL_VERSION:
         raise RequestError(
-            UNSUPPORTED_VERSION, f"protocol version {PROTOCOL_VERSION} required", request_id
+            UNSUPPORTED_VERSION,
+            f"protocol version {PROTOCOL_VERSION} required: reload the page, or update the program",
+            request_id,
         )
     kind = data.get("type")
     if not isinstance(kind, str) or kind not in REQUEST_FIELDS:

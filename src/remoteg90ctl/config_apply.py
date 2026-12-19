@@ -86,6 +86,9 @@ LOCKED: tuple[tuple[str, Callable[[Config], object]], ...] = (
     ("guard.tx_log_path", lambda c: c.guard.tx_log_path),
     ("guard.state_dir", lambda c: c.guard.state_dir),
     ("server.socket_path", lambda c: c.server.socket_path),
+    # The guard serves one connection, the server's own: the cluster's link
+    # pointed at its socket would take that place (final review, R5).
+    ("cluster.socket_path", lambda c: c.cluster.socket_path),
     ("server.state_dir", lambda c: c.server.state_dir),
     ("server.require_tailnet_identity", lambda c: c.server.require_tailnet_identity),
     ("radio.backend", lambda c: c.radio.backend),

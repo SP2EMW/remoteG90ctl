@@ -7,6 +7,7 @@ the voice path cannot carry a ready-made FT8 signal past the clock and tone
 checks of D53.
 """
 
+import asyncio
 from typing import Any
 
 import numpy as np
@@ -42,7 +43,11 @@ async def test_a_digital_lease_does_not_take_the_pages_audio(web: Any) -> None: 
     lease = (await ask(ws, "tx_request", antenna_confirmed=True, purpose="digital"))["lease"]
     for frame in _loud_frames(20):
         await ws.send_bytes(frame)
-    assert (await ask(ws, "tx_renew", lease=lease))["ok"]
+    # As long as the voice below needs to reach the card and more (final review
+    # 2026-12-19, R4: checked at once, the card was empty with any lease).
+    for _ in range(4):
+        await asyncio.sleep(0.2)
+        assert (await ask(ws, "tx_renew", lease=lease))["ok"]
     assert sink.frames == []
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()

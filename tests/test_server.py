@@ -221,7 +221,7 @@ async def test_status(client: AsyncClient) -> None:
 async def test_bad_requests(client: AsyncClient) -> None:
     await client.send_raw(b"nope\n")
     assert (await client.receive())["error"] == "bad_request"
-    await client.send_raw(b'{"v": 1, "id": 1, "type": "ptt_on"}\n')
+    await client.send_raw(b'{"v": 2, "id": 1, "type": "ptt_on"}\n')
     assert (await client.receive())["error"] == "unknown_type"
     await client.send_raw(b'{"v": 9, "id": 2, "type": "status"}\n')
     assert (await client.receive())["error"] == "unsupported_version"
@@ -400,7 +400,7 @@ async def test_server_shutdown_releases_tx(tmp_path: Path) -> None:
     assert system.harness.tx_events("tx_end")[0]["reason"] == "released"
     # The client was told why before the connection closed.
     ended = await client.next_event("tx_ended")
-    assert ended == {"v": 1, "event": "tx_ended", "lease": lease, "reason": "server_shutdown"}
+    assert ended == {"v": 2, "event": "tx_ended", "lease": lease, "reason": "server_shutdown"}
 
 
 # Hardware gating
@@ -735,3 +735,30 @@ async def test_a_grant_without_its_limits_is_given_back(
     assert answer["error"] == "guard_unavailable"
     await async_wait_for(lambda: not system.ptt_active, timeout=1.0)
     assert system.harness.tx_events("tx_end")[-1]["reason"] == "released"
+
+
+async def test_a_cli_request_that_fails_does_not_stop_the_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As on the page (server review 2026-12-18, S4)."""
+    async with running_system(make_config(tmp_path)) as system:
+        client = await system.client()
+
+        async def broken() -> int:
+            raise RuntimeError("a bug")
+
+        monkeypatch.setattr(system.core.cat, "get_frequency", broken)
+        assert (await client.request("get_frequency"))["error"] == "internal_error"
+        assert (await client.request("get_mode"))["ok"]
+        await client.close()
+
+
+async def test_another_protocol_version_says_what_to_do(tmp_path: Path) -> None:
+    """Version 2 (final review 2026-12-19, R1): a page from before an update."""
+    async with running_system(make_config(tmp_path)) as system:
+        client = await system.client()
+        await client.send_raw(b'{"v": 1, "id": 1, "type": "status"}\n')
+        answer = await client.receive()
+        assert answer["error"] == "unsupported_version"
+        assert "reload the page" in answer["message"]
+        await client.close()
