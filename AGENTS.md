@@ -160,6 +160,7 @@ A new dependency needs a reason in the pull request. For the guard, see rule 11.
   ```
 - Types everywhere, `mypy --strict` without exceptions unless justified in a comment.
 - Logging through `logging`, structured (key=value), no `print` in production code.
+- The installer and the services work without D-Bus (DietPi, the computer by the radio, has none): no `systemd-run --wait`, `timedatectl`, `busctl` and the like, unless something else does the job when it is missing.
 - The configuration is validated at start-up; a bad configuration means refusing to start with a readable message, never a silent default for a safety parameter.
 - Every change to the guard or to a safety rule comes with tests of the failure paths (client disconnect, exception, signal, limit exceeded).
 

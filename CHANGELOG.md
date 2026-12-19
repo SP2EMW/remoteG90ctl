@@ -181,9 +181,11 @@ section 11:
 ### Fixed
 
 - **A dropped SSH session no longer breaks off an update**: the restart, the
-  check that the services run and the way back to the earlier version run as a
-  unit of their own (`journalctl -t remoteg90ctl-update`), and an update
+  check that the services run and the way back to the earlier version run in a
+  session of their own (the result: `~/remoteg90ctl-install.log`), and an update
   stopped earlier puts the earlier version back to the end.
+- The installer no longer takes a Debian without a desktop (DietPi) for a
+  computer with one, and no longer warns there about the computer's own sound.
 - The server starts also when the guard fails its first start, and connects
   when the guard is up; until now it stayed off.
 - **An open page no longer floods the server and the radio when the radio does

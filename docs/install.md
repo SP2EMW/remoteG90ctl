@@ -880,8 +880,8 @@ into, save `journalctl` right away. Log level: `INFO`; `DEBUG` only briefly.
    half a minute after the restart, the earlier version (program, libraries,
    systemd units) is put back from a copy on the disk, without the internet,
    and the services start with it; the installer says so and ends with an
-   error. This goes on also when the SSH session breaks; the result:
-   `sudo journalctl -t remoteg90ctl-update`. The copy (about the size of the
+   error. This goes on also when the SSH session breaks; the result is in
+   `~/remoteg90ctl-install.log`. The copy (about the size of the
    program) is removed after a good start.
 3. Sections 1–6 apply as on any computer, checking the names: the port
    (`/dev/serial/by-id/`), the cards (`arecord -l`, `/dev/snd/by-id/`), the
@@ -903,12 +903,7 @@ into, save `journalctl` right away. Log level: `INFO`; `DEBUG` only briefly.
    (`deploy/restore.sh` does this by itself when the old path is in RAM.)
 6. **Whether the server can see chrony** inside its restrictions (the service
    can reach only localhost): `clock_synchronized synchronized=True` in the
-   server's log, and the clock without a warning in the "resources" box. By
-   hand:
-   ```sh
-   sudo systemd-run --pipe --wait -p User=remoteg90ctl -p IPAddressDeny=any -p IPAddressAllow=localhost chronyc -c -n tracking
-   ```
-   It must print one line ending in `Normal`.
+   server's log, and the clock without a warning in the "resources" box.
 
 ### 8.4. Moving the state from another computer
 

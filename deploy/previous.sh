@@ -99,21 +99,28 @@ came_up() {
     return 1
 }
 
-# restart_checked away from the terminal, as a unit of its own: a dropped SSH
-# session (the restart may be what drops it) must not stop it between the new
-# version and the way back. Its output comes when it ends, and stays in the
-# journal: journalctl -t remoteg90ctl-update.
+# restart_checked in a session of its own: a dropped SSH session (the restart
+# may be what drops it) must not stop it between the new version and the way
+# back. It writes to a file, never to the terminal: to install.sh's log, or to
+# $PREFIX/update.log without one. No systemd-run: to wait for a unit it needs
+# D-Bus, which DietPi does not have (seen on the S740, 2026-12-19).
 restart_apart() {
-    local status=0 since
-    since=$(date +%s)
+    local status=0 log=${REMOTEG90CTL_LOG:-} show=1 from=0
+    if [[ -n $log ]]; then
+        # Shown on the terminal itself (fd 3): the installer's output is copied
+        # to the same log, which would then hold it twice.
+        if [[ ${REMOTEG90CTL_PROGRESS:-} == 1 ]] && { true >&3; } 2>/dev/null; then show=3; fi
+    else
+        log=$PREFIX/update.log
+        : >"$log"
+    fi
     echo "restarting the services and watching them (about half a minute, longer when the earlier version goes back)"
-    echo "this goes on also when the connection breaks; the result: journalctl -t remoteg90ctl-update"
-    systemd-run --quiet --collect --wait --unit=remoteg90ctl-update \
-        -p SyslogIdentifier=remoteg90ctl-update \
-        --setenv=SUDO_USER="$INVOKER" --setenv=REMOTEG90CTL_APART=1 \
-        "$SRC/deploy/install.sh" --restart || status=$?
-    journalctl --sync 2>/dev/null || true
-    journalctl --no-pager -o cat -t remoteg90ctl-update --since "@$since" || true
+    echo "this goes on also when the connection breaks; the result: $log"
+    from=$(stat -c %s "$log")
+    SUDO_USER=$INVOKER REMOTEG90CTL_APART=1 setsid --wait \
+        "$SRC/deploy/install.sh" --restart </dev/null >>"$log" 2>&1 3>&- &
+    wait "$!" || status=$?
+    tail -c "+$((from + 1))" "$log" >&"$show" || true
     return "$status"
 }
 

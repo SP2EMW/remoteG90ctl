@@ -208,6 +208,13 @@ must_fetch() {
     return 1
 }
 
+# A desktop, whose sound server could take the radio's card. graphical.target
+# alone says nothing: it is Debian's default also without a desktop (DietPi).
+has_desktop() {
+    [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] &&
+        [[ -e ${1:-/etc/systemd/system}/display-manager.service ]]
+}
+
 # The udev rules: 90 (nothing else opens the radio's port) is the program's;
 # 91 and 92 name this computer's sound cards and are written by the setup for
 # the cards it found, so an update never replaces them (review W6).
@@ -305,7 +312,7 @@ esac
 DIETPI=false
 [[ -e /boot/dietpi.txt ]] && DIETPI=true
 DESKTOP=false
-[[ $(systemctl get-default 2>/dev/null) == graphical.target ]] && DESKTOP=true
+has_desktop && DESKTOP=true
 echo "${PRETTY_NAME:-?}, $ARCH$($DIETPI && echo ", DietPi")$($DESKTOP && echo ", desktop"); user $OWNER"
 
 say "Code"
@@ -380,8 +387,10 @@ mask_unit() {
 mask_unit brltty.service "a braille display will not work"
 mask_unit brltty-udev.service "a braille display will not work"
 if systemctl list-unit-files ModemManager.service --no-legend 2>/dev/null | grep -q .; then
-    if $DESKTOP; then
-        echo "ModemManager kept (desktop); the udev rule keeps it off the CH340"
+    # Not has_desktop: an update must not start to mask what an earlier one kept,
+    # perhaps the modem this computer is reached through.
+    if [[ $(systemctl get-default 2>/dev/null) == graphical.target ]]; then
+        echo "ModemManager kept; the udev rule keeps it off the CH340"
     else
         mask_unit ModemManager.service "a modem in HiLink mode works without it"
     fi
