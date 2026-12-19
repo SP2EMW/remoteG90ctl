@@ -18,6 +18,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import os
 import signal
 import socket
@@ -32,6 +33,7 @@ from typing import Any
 
 from remoteg90ctl.cluster.spots import (
     LOGIN_PROMPT,
+    MAX_LINE_CHARS,
     TelnetText,
     check_call,
     check_host,
@@ -71,6 +73,11 @@ LAST_LINE_SHOWN = 120  # characters of the cluster's last line in the status
 STABLE_SESSION_S = 60.0  # a session this long resets the retry delays
 MAX_CLIENT_BUFFER = 1024 * 1024  # a server that stops reading is dropped
 READ_CHUNK = 4096
+# The cluster is read no faster than this; more waits at its end of the
+# connection (network review 2026-12-19, S4). A whole welcome or an answer to
+# sh/wwv passes at once.
+LINES_PER_S = 100.0
+LINES_AT_ONCE = 300.0
 
 Target = tuple[str, int, str]  # host, port, callsign
 
@@ -82,6 +89,21 @@ class _Login:
     taken: bool = False  # the cluster answered the callsign: a logged-in session
     sent_at: float = 0.0
     closed_by_cluster: bool = False
+
+
+class _Pace:
+    """How long to wait before reading on, so that no more than LINES_PER_S
+    come on average. Text without line ends counts too, by its length."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._paid_until = -math.inf
+
+    def wait_s(self, lines: int, size: int) -> float:
+        now = self._clock()
+        cost = (lines + size / MAX_LINE_CHARS) / LINES_PER_S
+        self._paid_until = max(self._paid_until, now - LINES_AT_ONCE / LINES_PER_S) + cost
+        return max(0.0, self._paid_until - now)
 
 
 class ClusterProcess:
@@ -373,6 +395,8 @@ class ClusterProcess:
     ) -> None:
         host, port, call = target
         text = TelnetText()
+        pace = _Pace()
+        too_fast = False
         while True:
             logged_in = self._telnet is writer
             try:
@@ -410,6 +434,12 @@ class ClusterProcess:
             for line in lines:
                 self._last_line = line
                 self._line(line)
+            wait_s = pace.wait_s(len(lines), len(data or b""))
+            if wait_s > 0:
+                if not too_fast:  # once a session
+                    too_fast = True
+                    logger.warning("cluster_sends_too_fast", extra=kv(host=host, port=port))
+                await asyncio.sleep(wait_s)
 
 
 def _asks_for_login(lines: list[str], partial: str) -> bool:

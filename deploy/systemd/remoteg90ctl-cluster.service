@@ -26,6 +26,12 @@ DynamicUser=yes
 StateDirectory=remoteg90ctl-cluster
 UMask=0077
 
+# What a cluster that floods it can take from the station's computer; its
+# memory is about 25 MB.
+CPUQuota=50%
+MemoryMax=128M
+TasksMax=32
+
 # Hardening. Network: the cluster only (any address, as clusters differ);
 # no other file, device or privilege.
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

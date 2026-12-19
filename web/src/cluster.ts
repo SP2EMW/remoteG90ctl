@@ -172,6 +172,29 @@ export function tuneFor(
   }
 }
 
+export const SPOTS_KEPT = 2000; // as the server keeps them
+
+// Runs `draw` at most once in `everyMs`, the last call never lost: a burst of
+// spots is drawn once, not once a spot.
+export function atMostEvery(
+  everyMs: number,
+  draw: () => void,
+  now: () => number = () => performance.now(),
+  later: (run: () => void, ms: number) => unknown = (run, ms) => window.setTimeout(run, ms),
+): () => void {
+  let last = -Infinity;
+  let waiting = false;
+  return () => {
+    if (waiting) return;
+    waiting = true;
+    later(() => {
+      waiting = false;
+      last = now();
+      draw();
+    }, Math.max(0, last + everyMs - now()));
+  };
+}
+
 // The spots for the waterfall: those of the last `ageMs`, newest first, one
 // per station and band.
 export function recentSpots(spots: readonly Spot[], nowMs: number, ageMs: number): Spot[] {

@@ -20,9 +20,16 @@ import pytest
 
 from guard_helpers import make_config
 from import_graph import closure
-from remoteg90ctl.cluster.main import ClusterProcess, _listening_socket
+from remoteg90ctl.cluster.main import (
+    LINES_AT_ONCE,
+    LINES_PER_S,
+    ClusterProcess,
+    _listening_socket,
+    _Pace,
+)
 from remoteg90ctl.cluster.spots import (
     IAC,
+    LOGIN_PROMPT,
     MAX_LINE_CHARS,
     SB,
     SE,
@@ -144,6 +151,43 @@ def test_solar_reports_are_read() -> None:
     ):
         assert parse_solar(line) is None, line
     assert parse_spot("WWV de VE7CC <18>:   SFI=150, A=5, K=1") is None
+
+
+def test_no_line_takes_long_to_read() -> None:
+    # One line of spaces took half a second (network review 2026-12-19, S3).
+    room = MAX_LINE_CHARS
+    lines = [
+        "DX de AA: 14074.0 K1A" + " " * (room - 25) + "x",
+        "DX de AA: 14074.0 K1A" + " 1234Z" * 80,
+        "28-Nov-2026   18    87   8   1" + " " * (room - 40) + "x",
+        "28-Nov-2026   18    87   8   1 " + "<AB" * 150,
+        "WWV de VE7CC <18>:" + " A" * 240,
+        "WWV de VE7CC <18>:" + " " * (room - 20) + "x",
+        "call" + " " * (room - 5) + "x",
+        "call " * 100 + "x",
+    ]
+    for line in lines:
+        assert len(line) <= room
+        started = time.process_time()
+        for _ in range(5):
+            parse_spot(line)
+            parse_solar(line)
+            parse_solar_row(line)
+            LOGIN_PROMPT.search(line)
+        assert time.process_time() - started < 0.1, line[:40]
+
+
+def test_the_cluster_is_read_at_a_limited_pace() -> None:
+    now = [100.0]
+    pace = _Pace(lambda: now[0])
+    assert pace.wait_s(int(LINES_AT_ONCE), 0) == 0  # a welcome at once
+    assert pace.wait_s(int(LINES_PER_S), 0) == pytest.approx(1.0)
+    now[0] += 1.0
+    assert pace.wait_s(0, 0) == 0
+    # Text without a line end counts as well.
+    assert pace.wait_s(0, MAX_LINE_CHARS * int(LINES_PER_S)) == pytest.approx(1.0)
+    now[0] += 3600.0  # a quiet hour saves up no more than LINES_AT_ONCE
+    assert pace.wait_s(int(LINES_AT_ONCE + LINES_PER_S), 0) == pytest.approx(1.0)
 
 
 def test_a_long_comment_is_cut() -> None:
@@ -505,6 +549,25 @@ async def test_the_solar_query_goes_at_most_hourly_also_across_restarts(tmp_path
         await cluster.stop()
 
 
+async def test_a_cluster_that_floods_is_read_slowly(tmp_path: Path) -> None:
+    cluster = FakeCluster(b"login: ")
+    port = await cluster.start()
+    async with running_process(tmp_path) as client:
+        client.send(
+            {"v": 1, "type": "configure", "host": "127.0.0.1", "port": port, "call": "SP0TEST"}
+        )
+        await client.next("status", state="connected")
+        cluster.send((SPOT.encode() + b"\r\n") * 5000)
+        got = 0
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(1.0):
+                while True:
+                    got += b'"spot"' in await client.reader.readline()
+        # What passes at once, a second's worth, and one read more.
+        assert 100 < got < LINES_AT_ONCE + LINES_PER_S + 100
+    await cluster.stop()
+
+
 async def test_the_reason_a_cluster_gives_for_closing_is_shown(tmp_path: Path) -> None:
     class Refusing(FakeCluster):
         async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -749,6 +812,7 @@ def test_the_last_solar_report_is_kept_six_hours_across_restarts(tmp_path: Path)
         "k": 1,
     }
     hub._on_message({**report, "received_ms": int(now[0] * 1000)})
+    hub.save_solar()
     # A restart: the report comes back from the state directory.
     again = ClusterHub(tmp_path / "c.sock", tmp_path / "state", clock=lambda: now[0])
     assert again.solar is not None
@@ -761,6 +825,38 @@ def test_the_last_solar_report_is_kept_six_hours_across_restarts(tmp_path: Path)
     again._on_message({**report, "sfi": 160, "received_ms": int(now[0] * 1000)})
     assert again.solar is not None
     assert again.solar["sfi"] == 160
+
+
+async def test_solar_reports_are_written_seldom_and_only_when_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Every report was a disk write in the server's loop (network review S1).
+    now = time.time()
+    hub = ClusterHub(tmp_path / "c.sock", tmp_path / "state")
+    got: list[dict[str, Any]] = []
+    hub.subscribe("page", got.append)
+    path = tmp_path / "state" / "cluster-solar.json"
+    report = {"event": "solar", "kind": "WWV", "source": "VE7CC", "hour": 18, "a": 5, "k": 1}
+    stamp = int(now * 1000)
+    for i in range(50):
+        hub._on_message({**report, "sfi": 100, "report_ms": stamp, "received_ms": stamp + i})
+    assert len(got) == 1  # the same report again is no news
+    assert not path.exists()
+    monkeypatch.setattr("remoteg90ctl.server.cluster.SOLAR_SAVE_S", 0.01)
+    task = asyncio.create_task(hub.keep_solar())
+    try:
+        await async_wait_for(path.exists)
+        path.unlink()
+        await asyncio.sleep(0.05)
+        assert not path.exists()  # nothing new: not written again
+        monkeypatch.setattr("remoteg90ctl.server.cluster.SOLAR_SAVE_S", 3600.0)
+        await asyncio.sleep(0.05)
+        hub._on_message({**report, "sfi": 101, "report_ms": stamp, "received_ms": stamp})
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    assert json.loads(path.read_text())[0]["sfi"] == 101  # written when the server stops
 
 
 def test_spots_are_kept_across_restarts_for_an_hour(tmp_path: Path) -> None:
@@ -829,6 +925,7 @@ def test_the_solar_history_gives_the_newest_and_the_ones_before(tmp_path: Path) 
     assert hub.solar is not None
     assert (hub.solar["exp_k"], hub.solar["sa"]) == (5, "eru")
     # Kept across a restart.
+    hub.save_solar()
     assert [
         r["k"]
         for r in ClusterHub(
