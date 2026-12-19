@@ -146,6 +146,20 @@ section 11:
 
 ### Fixed
 
+- **`sudo ~/remoteG90ctl/install.sh` updates the program** (from a review of
+  the deployment): it installed the code it already had and called it up to
+  date, and ignored `REMOTEG90CTL_RELEASE` and `REMOTEG90CTL_BRANCH`. **From
+  releases up to 0.13.0rc4 update with the `curl` command** (docs/install.md),
+  which worked all along. A checkout you cloned yourself is installed as it
+  is, and says so.
+- `/opt/remoteg90ctl` gets exactly the commit that is being installed; it
+  used to take it from the directory of the first installation.
+- An update keeps the udev rules the setup wrote for this computer's sound
+  cards.
+- An update waits for a transmission to end before it restarts the services,
+  and warns when the radio is not in SSB (a restart keys it for an instant).
+- The installer runs git in your checkout as you, not as root, and builds the
+  program with exact versions of the build tools.
 - The setup no longer stops with an error when the user has no group of the
   same name, and leaves no directories of root's in `~/.config`.
 - Importing a large ADIF file no longer holds the server up for seconds (it

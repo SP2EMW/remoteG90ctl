@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -171,6 +172,197 @@ def test_a_checkout_following_a_branch_keeps_following_it(tmp_path: Path, upstre
     assert result.returncode == 0, result.stderr
     assert _installed(tmp_path) == "# main 2"
     assert _git(tmp_path / "checkout", "rev-parse", "--abbrev-ref", "HEAD") == "main"
+
+
+def _installer(command: str, **env: str) -> subprocess.CompletedProcess[str]:
+    """A command after install.sh's functions are loaded."""
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("REMOTEG90CTL_")}
+    return subprocess.run(  # noqa: S603  (our own script, functions only)
+        ["bash", "-c", f'source "{ROOT / "install.sh"}"; {command}'],  # noqa: S607
+        env={**clean, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("recorded", "env", "expected"),
+    [
+        (True, {}, "fetch"),  # the installer's own clone: there to be updated
+        (True, {"REMOTEG90CTL_RELEASE": "v0.5.0rc1"}, "fetch"),
+        (True, {"REMOTEG90CTL_FETCHED": "/home/me/remoteG90ctl"}, "install"),  # second stage
+        (False, {}, "install"),  # a checkout of the user's own
+        (False, {"REMOTEG90CTL_RELEASE": "v0.5.0rc1"}, "refused"),  # never ignored silently
+        (False, {"REMOTEG90CTL_BRANCH": "main"}, "refused"),
+    ],
+)
+def test_run_from_its_own_clone_the_installer_updates_it(
+    tmp_path: Path, recorded: bool, env: dict[str, str], expected: str
+) -> None:
+    """ "sudo ~/remoteG90ctl/install.sh" installed the same code again and said
+    "up to date" (deployment review 2026-12-19, W3)."""
+    if recorded:
+        (tmp_path / "changes").write_text("owner me\nclone /home/me/remoteG90ctl\n")
+    result = _installer(
+        f"RECORD_DIR={tmp_path}; SRC=/home/me/remoteG90ctl; "
+        "if must_fetch; then echo fetch; else echo install; fi",
+        **env,
+    )
+    if expected == "refused":
+        assert result.returncode != 0
+        assert "curl" in result.stderr
+    else:
+        assert (result.returncode, result.stdout.strip()) == (0, expected), result.stderr
+
+
+def test_the_code_step_fetches_once_and_hands_over(tmp_path: Path, upstream: Path) -> None:
+    """The whole "Code" step, from the installer's clone at an old release: the
+    new release's install.sh runs, told not to fetch again."""
+    assert _fetch(tmp_path, upstream, release="v0.5.0rc1").returncode == 0
+    checkout = tmp_path / "checkout"
+    (upstream / "pyproject.toml").write_text("")
+    (upstream / "install.sh").write_text(
+        f'#!/bin/bash\n{PROTOCOL}\necho "new installer, fetched: $REMOTEG90CTL_FETCHED, args: $*"\n'
+    )
+    (upstream / "install.sh").chmod(0o755)
+    _git(upstream, "add", "-A")
+    _git(upstream, "commit", "-qm", "v0.6.0rc1")
+    _git(upstream, "tag", "v0.6.0rc1")
+    (tmp_path / "changes").write_text(f"clone {checkout}\n")
+    text = (ROOT / "install.sh").read_text()
+    step = text[text.index('say "Code"') : text.index('say "Packages"')]
+    here = f"{checkout / 'install.sh'}"
+    step = step.replace("script=${BASH_SOURCE[0]:-}", f"script={here}").replace(
+        "-f $here/pyproject.toml && ", ""
+    )
+    result = _installer(
+        'as_owner() { "$@"; }; '
+        f'RECORD_DIR="{tmp_path}"; REPO="{upstream}"; OWNER=me; ARGS=(--restore x.tgz)\n{step}',
+        GIT_CONFIG_GLOBAL=os.devnull,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "release v0.6.0rc1" in result.stdout
+    assert f"new installer, fetched: {checkout}, args: --restore x.tgz" in result.stdout
+
+
+def _place_code(
+    tmp_path: Path, checkout: Path, *, tag: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """deploy/install.sh's place_code, with "sudo -u USER -H --" doing nothing."""
+    text = (ROOT / "deploy" / "install.sh").read_text()
+    function = text[text.index("place_code() {") :]
+    function = function[: function.index("\n}\n") + 3]
+    tools = tmp_path / "tools"
+    tools.mkdir(exist_ok=True)
+    (tools / "sudo").write_text('#!/bin/bash\nshift 4\nexec "$@"\n')
+    (tools / "sudo").chmod(0o755)
+    commit = _git(checkout, "rev-parse", "HEAD")
+    program = (
+        'set -euo pipefail; die() { echo "$*" >&2; exit 1; }; '
+        f'INVOKER=me SRC="{checkout}" PREFIX="{tmp_path / "opt"}" COMMIT={commit} TAG="{tag}"\n'
+        f"{function}\nplace_code"
+    )
+    return subprocess.run(  # noqa: S603  (a part of our own script)
+        ["bash", "-c", program],  # noqa: S607
+        env={
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "PATH": f"{tools}:{os.environ['PATH']}",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_program_is_the_checkouts_commit_wherever_it_came_from(
+    tmp_path: Path, upstream: Path
+) -> None:
+    """/opt kept fetching from the first installation's directory (deployment
+    review 2026-12-19, W4)."""
+    opt = tmp_path / "opt"
+    assert _place_code(tmp_path, upstream).returncode == 0
+    (opt / "venv").mkdir()  # what is not in the repository stays
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", str(upstream), str(other))
+    (other / "install.sh").write_text("#!/bin/bash\n# newer\n")
+    _git(other, "commit", "-qam", "newer")
+    moved = _place_code(tmp_path, other)
+    assert moved.returncode == 0, moved.stderr
+    assert _git(opt, "rev-parse", "HEAD") == _git(other, "rev-parse", "HEAD")
+    assert "# newer" in (opt / "install.sh").read_text()
+    # Back to an older release, and the release's tag with it.
+    _git(other, "-c", "advice.detachedHead=false", "checkout", "-q", "v0.5.0rc1")
+    back = _place_code(tmp_path, other, tag="v0.5.0rc1")
+    assert back.returncode == 0, back.stderr
+    assert _git(opt, "describe", "--tags", "--exact-match") == "v0.5.0rc1"
+    assert (opt / "venv").is_dir()
+
+
+def test_root_runs_no_git_in_the_users_checkout() -> None:
+    """Its configuration can name programs to run (deployment review W10)."""
+    text = (ROOT / "deploy" / "install.sh").read_text()
+    commands = [
+        line.strip()
+        for line in re.findall(r"^.*(?<![\w./-])git \S.*$", text, re.M)
+        if not line.lstrip().startswith("#") and "die " not in line
+    ]
+    assert len(commands) >= 5
+    for line in commands:
+        ours = re.search(r'(?<![\w./-])git (-C|init --quiet) "\$PREFIX"', line)
+        assert ours or "as_invoker git" in line, line
+
+
+def test_an_update_keeps_the_cards_the_setup_found(tmp_path: Path) -> None:
+    """Deployment review 2026-12-19, W6: 91 and 92 are the setup's."""
+    into = tmp_path / "rules.d"
+    into.mkdir()
+    command = f'SRC="{ROOT}"; install_udev_rules "{into}"'
+    assert _installer(command).returncode == 0
+    assert sorted(p.name for p in into.iterdir()) == sorted(
+        p.name for p in (ROOT / "deploy" / "udev").iterdir()
+    )
+    (into / "92-remoteg90ctl-audio.rules").write_text("this computer's card")
+    (into / "90-remoteg90ctl-serial.rules").write_text("old")
+    assert _installer(command).returncode == 0
+    assert (into / "92-remoteg90ctl-audio.rules").read_text() == "this computer's card"
+    assert "1a86" in (into / "90-remoteg90ctl-serial.rules").read_text()
+
+
+@pytest.mark.parametrize(
+    ("mode", "transmits_for", "warned"),
+    [("USB", 0, False), ("L-D", 2, False), ("CW", 0, True), (None, 0, True)],
+)
+def test_an_update_waits_for_a_transmission_and_names_the_mode(
+    tmp_path: Path, mode: str | None, transmits_for: int, warned: bool
+) -> None:
+    """Deployment review 2026-12-19, D11."""
+    cli, asked = tmp_path / "cli", tmp_path / "asked"
+    asked.write_text("")
+    cli.write_text(
+        f"""#!/bin/bash
+[[ $1 == status ]] || {{ {"exit 1" if mode is None else f"echo {mode}; exit 0"}; }}
+echo x >>"{asked}"
+(($(wc -l <"{asked}") > {transmits_for})) && echo "transmitting:   no" && exit 0
+echo "transmitting:   YES, 3.0 s, 177.0 s to hard limit, source web"
+"""
+    )
+    cli.chmod(0o755)
+    result = _installer(f'sleep() {{ :; }}; CLI="{cli}"; before_restart')
+    assert result.returncode == 0, result.stderr
+    assert len(asked.read_text().splitlines()) == transmits_for + 1
+    assert ("waiting until it ends" in result.stdout) is (transmits_for > 0)
+    assert ("short carrier" in result.stderr) is warned
+
+
+def test_what_root_builds_with_has_exact_versions() -> None:
+    """Deployment review 2026-12-19, W10."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    pinned = project["build-system"]["requires"]
+    pinned += project["tool"]["uv"]["build-constraint-dependencies"]
+    assert all(re.fullmatch(r"[a-z-]+==[0-9.]+", p) for p in pinned), pinned
+    assert {p.split("==")[0] for p in pinned} >= {"hatchling", "packaging", "pathspec", "pluggy"}
 
 
 def test_every_recorded_change_is_undone_by_the_uninstaller() -> None:

@@ -59,7 +59,11 @@ changes.
 A specific release: `REMOTEG90CTL_RELEASE=v0.10.1rc1` (also a candidate newer
 than the newest release without a suffix). A branch instead of releases:
 `REMOTEG90CTL_BRANCH=main` — development code, not checked on the radio; an
-installation that follows a branch keeps following it on later runs.
+installation that follows a branch keeps following it on later runs. They go
+**after** `sudo` (which drops the variables set before it):
+```sh
+curl -fsSL https://raw.githubusercontent.com/SP2EMW/remoteG90ctl/main/install.sh | sudo REMOTEG90CTL_RELEASE=v0.13.0rc4 bash
+```
 
 **Installation log:** `~/remoteg90ctl-install.log` (your account, mode
 0600) — everything shown on the screen and the whole output of every long
@@ -846,6 +850,13 @@ into, save `journalctl` right away. Log level: `INFO`; `DEBUG` only briefly.
    when it is older than 0.13.4. The system, Tailscale and the system libraries
    are only installed, not kept up to date: update them yourself (`sudo apt
    update && sudo apt upgrade`, on DietPi also `dietpi-update`).
+   **Up to 0.13.0rc4** `sudo ~/remoteG90ctl/install.sh` only installed the
+   code it already had: update from those with the command from section 0. A
+   checkout you cloned yourself is always installed as it is. The update keeps
+   the udev rules of the sound cards (`91-…`, `92-…`), which the setup wrote
+   for yours, waits for a transmission to end before it restarts the services,
+   and warns when the radio is not in SSB (the restart keys it for an
+   instant, D23).
 3. Sections 1–6 apply as on any computer, checking the names: the port
    (`/dev/serial/by-id/`), the cards (`arecord -l`, `/dev/snd/by-id/`), the
    udev rules. Do not connect a second CH340 adapter (the radio port's name is

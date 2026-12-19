@@ -9,10 +9,9 @@
 # Safe to run repeatedly:
 #   - an existing /etc/remoteg90ctl/config.toml is never overwritten
 #     (a fresh install gets config/example.toml: backend = "simulator");
-#   - /opt/remoteg90ctl is cloned from the checkout's committed state on the
-#     current branch, or fast-forwarded on later runs (uncommitted changes are
-#     NOT installed); a checkout of a release tag (install.sh's default)
-#     installs that release;
+#   - /opt/remoteg90ctl gets exactly the commit this checkout is on, a branch
+#     or a release tag, whatever it was installed from before (uncommitted
+#     changes are NOT installed);
 #   - the persistent TX lockout and the TX log are left untouched.
 
 set -euo pipefail
@@ -33,7 +32,7 @@ for arg in "$@"; do
     case "$arg" in
         --start) START=true ;;
         -h | --help)
-            sed -n '4,17p' "$0"
+            sed -n '4,16p' "$0"
             exit 0
             ;;
         *)
@@ -102,18 +101,41 @@ fi
 [[ -n $UV && -x $UV ]] || die "uv not found; pass it explicitly: sudo UV=/path/to/uv $0"
 
 
-# The checkout belongs to another user; allow git to read it as root.
-GIT=(git -c "safe.directory=$SRC" -c "safe.directory=$SRC/.git")
-BRANCH=$("${GIT[@]}" -C "$SRC" rev-parse --abbrev-ref HEAD)
+# The checkout is the user's: git runs there as that user, since a repository's
+# own configuration can name programs to run (core.fsmonitor, hooks) and root
+# must not run them (deployment review 2026-12-19, W10). Root's git works only
+# in $PREFIX and takes the objects from the user's upload-pack.
+as_invoker() { sudo -u "$INVOKER" -H -- "$@"; }
+src_git() { as_invoker git -C "$SRC" "$@"; }
+BRANCH=$(src_git rev-parse --abbrev-ref HEAD)
+COMMIT=$(src_git rev-parse HEAD)
 TAG=""
 if [[ $BRANCH == HEAD ]]; then
     # Detached: install.sh checks out a release tag.
-    TAG=$("${GIT[@]}" -C "$SRC" describe --tags --exact-match HEAD 2>/dev/null) ||
+    TAG=$(src_git describe --tags --exact-match HEAD 2>/dev/null) ||
         die "$SRC is not on a branch or a release tag; check one out first"
 fi
-if [[ -n $("${GIT[@]}" -C "$SRC" status --porcelain --untracked-files=no) ]]; then
+if [[ -n $(src_git status --porcelain --untracked-files=no) ]]; then
     echo "WARNING: $SRC has uncommitted changes; they will NOT be installed." >&2
 fi
+
+# $PREFIX at exactly $COMMIT of $SRC. It used to fetch from "origin", the
+# directory of the first installation, and could quietly stay on old code when
+# the checkout had moved (deployment review 2026-12-19, W4).
+place_code() {
+    local -a refs=("$COMMIT")
+    local pack="sudo -u $(printf '%q' "$INVOKER") -H -- git-upload-pack"
+    [[ -n $TAG ]] && refs=("+refs/tags/$TAG:refs/tags/$TAG")
+    if [[ ! -e $PREFIX ]]; then
+        git init --quiet "$PREFIX"
+    elif [[ ! -d $PREFIX/.git ]]; then
+        die "$PREFIX exists but is not a git checkout; remove it first"
+    fi
+    git -C "$PREFIX" fetch --quiet --upload-pack "$pack" "$SRC" "${refs[@]}"
+    git -C "$PREFIX" -c advice.detachedHead=false checkout --quiet --detach "$COMMIT"
+    [[ $(git -C "$PREFIX" rev-parse HEAD) == "$COMMIT" ]] ||
+        die "$PREFIX is not on the commit of $SRC ($COMMIT)"
+}
 
 say "Service user $APP_USER"
 if id "$APP_USER" >/dev/null 2>&1; then
@@ -134,21 +156,8 @@ if [[ -n $TAG ]]; then
 else
     say "Program in $PREFIX (branch $BRANCH)"
 fi
-if [[ -d $PREFIX/.git && -n $TAG ]]; then
-    "${GIT[@]}" -C "$PREFIX" fetch --quiet --force --tags origin
-    "${GIT[@]}" -C "$PREFIX" checkout --quiet --detach "refs/tags/$TAG"
-    echo "updated to $TAG"
-elif [[ -d $PREFIX/.git ]]; then
-    "${GIT[@]}" -C "$PREFIX" fetch --quiet origin "$BRANCH"
-    "${GIT[@]}" -C "$PREFIX" checkout --quiet "$BRANCH"
-    "${GIT[@]}" -C "$PREFIX" merge --quiet --ff-only "origin/$BRANCH"
-    echo "updated to $("${GIT[@]}" -C "$PREFIX" rev-parse --short HEAD)"
-elif [[ -e $PREFIX ]]; then
-    die "$PREFIX exists but is not a git checkout; remove it first"
-else
-    "${GIT[@]}" -c advice.detachedHead=false clone --quiet --branch "${TAG:-$BRANCH}" "$SRC" "$PREFIX"
-    echo "cloned $("${GIT[@]}" -C "$PREFIX" rev-parse --short HEAD)"
-fi
+place_code
+echo "at $(git -C "$PREFIX" rev-parse --short HEAD)"
 
 say "Python environment in $VENV"
 # A Python that uv has to download (Debian 12 has 3.11, the project needs
