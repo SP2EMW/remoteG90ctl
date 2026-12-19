@@ -108,6 +108,10 @@ def _single_spaces(line: str) -> str:
 
 # The prompt for the callsign: "login:", "Please enter your call:", "callsign:".
 LOGIN_PROMPT = re.compile(r"(login|call(sign)?)\s*(:\s*)?$", re.IGNORECASE)
+# After the callsign only with the colon: a welcome may end in "your call"
+# (network review 2026-12-19, S8).
+LOGIN_PROMPT_AGAIN = re.compile(r"(login|call(sign)?)\s*:\s*$", re.IGNORECASE)
+PASSWORD_PROMPT = re.compile(r"password\s*:\s*$", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)

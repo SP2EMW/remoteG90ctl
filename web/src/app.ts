@@ -9207,8 +9207,8 @@ class ClusterWindow {
 }
 
 // The Propagation window (owner's request 2026-11-27): the solar figures of
-// the last WWV/WCY report the DX cluster sent by itself (nothing is asked of
-// the cluster, D63), and a map of day, night and the grey line with the UTC
+// the last WWV/WCY report of the DX cluster (sent by itself, or asked for at
+// most hourly, D63), and a map of day, night and the grey line with the UTC
 // time. Display only: nothing here changes the radio.
 interface SolarReport {
   kind: string;

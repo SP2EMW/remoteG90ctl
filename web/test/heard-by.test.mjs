@@ -176,6 +176,35 @@ test("a service that takes connections and drops them is asked less and less oft
   by.stop();
 });
 
+test("a repeated answer to the subscription leaves no timer behind", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const before = { window: globalThis.window, WebSocket: globalThis.WebSocket };
+  let waiting = new Set();
+  globalThis.window = {
+    setTimeout: (run, ms) => {
+      const id = setTimeout(() => (waiting.delete(id), run()), ms);
+      waiting.add(id);
+      return id;
+    },
+    clearTimeout: (id) => (waiting.delete(id), clearTimeout(id)),
+    setInterval,
+    clearInterval,
+  };
+  globalThis.WebSocket = { OPEN: 1 };
+  t.after(() => Object.assign(globalThis, before));
+  let last;
+  const by = new HeardBy("SP1ABC", () => (last = new FakeSocket()));
+  by.start();
+  last.onopen();
+  last.gives(Uint8Array.of(0x20, 2, 0, 0));
+  for (let i = 0; i < 100; i++) last.gives(Uint8Array.of(0x90, 4, 0, 1, 0, 0));
+  assert.equal(waiting.size, 1);
+  last.onclose();
+  assert.equal(waiting.size, 1); // only the next attempt
+  by.stop();
+  assert.equal(waiting.size, 0);
+});
+
 test("a refusal is said and not hammered", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const before = { window: globalThis.window, WebSocket: globalThis.WebSocket };

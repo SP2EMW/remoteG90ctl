@@ -782,6 +782,7 @@ def test_the_server_and_the_operator_cannot_reach_into_the_guard() -> None:
     """decisions.md D73 (deployment review 2026-12-19, K2, K3): users of their
     own, the guard's state closed, its socket for the server only."""
     guard, server = _unit("remoteg90ctl-guard.service"), _unit("remoteg90ctl-server.service")
+    cluster = _unit("remoteg90ctl-cluster.service")
     assert (guard["User"], guard["Group"]) == (["remoteg90ctl-guard"],) * 2
     assert (server["User"], server["Group"]) == (["remoteg90ctl"],) * 2
     command = guard["ExecStart"]
@@ -800,7 +801,7 @@ def test_the_server_and_the_operator_cannot_reach_into_the_guard() -> None:
     assert server["RuntimeDirectory"] == ["remoteg90ctl"]
     assert server["RuntimeDirectoryMode"] == ["0750"]
     assert "-/var/lib/remoteg90ctl" in server["InaccessiblePaths"]
-    for unit in (guard, server):
+    for unit in (guard, server, cluster):
         assert unit["SystemCallFilter"] == ["@system-service"]  # no ptrace
         assert unit["CapabilityBoundingSet"] == []
         assert unit["NoNewPrivileges"] == ["yes"]

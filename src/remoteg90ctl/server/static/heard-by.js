@@ -177,6 +177,7 @@ export class HeardBy {
                         if (!event.ok)
                             throw new Error("the feed refused the subscription");
                         // Not at once: a service in trouble may take connections and drop them.
+                        window.clearTimeout(this.steady);
                         this.steady = window.setTimeout(() => (this.attempt = 0), STEADY_MS);
                         this.say("connected");
                     }

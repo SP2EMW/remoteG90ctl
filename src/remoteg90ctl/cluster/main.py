@@ -8,9 +8,10 @@ socket (docs/cluster-protocol.md). Under systemd the socket comes from
 process runs as a user of its own (``DynamicUser``); without systemd it
 binds ``--socket`` itself.
 
-To the cluster it sends the callsign once, at login, and nothing else
-(AGENTS.md section 10); what the cluster sends is parsed as untrusted text
-(spots.py) and only whole spots go to the server.
+To the cluster it sends the callsign once, at login, and besides it only the
+fixed sh/wwv, sh/wcy (at most hourly) and bye (AGENTS.md section 10);
+what the cluster sends is parsed as untrusted text (spots.py) and only whole
+spots and solar reports go to the server.
 """
 
 import argparse
@@ -20,6 +21,7 @@ import json
 import logging
 import math
 import os
+import re
 import signal
 import socket
 import stat
@@ -33,7 +35,9 @@ from typing import Any
 
 from remoteg90ctl.cluster.spots import (
     LOGIN_PROMPT,
+    LOGIN_PROMPT_AGAIN,
     MAX_LINE_CHARS,
+    PASSWORD_PROMPT,
     TelnetText,
     check_call,
     check_host,
@@ -98,12 +102,21 @@ class _Pace:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._paid_until = -math.inf
+        self._said = False
 
     def wait_s(self, lines: int, size: int) -> float:
         now = self._clock()
         cost = (lines + size / MAX_LINE_CHARS) / LINES_PER_S
         self._paid_until = max(self._paid_until, now - LINES_AT_ONCE / LINES_PER_S) + cost
         return max(0.0, self._paid_until - now)
+
+    async def keep(self, lines: int, size: int) -> None:
+        wait_s = self.wait_s(lines, size)
+        if wait_s > 0:
+            if not self._said:  # once a session
+                self._said = True
+                logger.warning("cluster_sends_too_fast")
+            await asyncio.sleep(wait_s)
 
 
 class ClusterProcess:
@@ -221,9 +234,18 @@ class ClusterProcess:
         if self._query_file is None:
             return 0.0
         try:
-            return float(self._query_file.read_text(encoding="ascii"))
+            last = float(self._query_file.read_text(encoding="ascii"))
         except (OSError, ValueError):
             return 0.0
+        return last if math.isfinite(last) else 0.0
+
+    def _note_query(self, now: float) -> None:
+        self._last_query = now
+        if self._query_file is not None:
+            try:
+                self._query_file.write_text(f"{now:.0f}", encoding="ascii")
+            except OSError as exc:
+                logger.warning("cluster_solar_query_time_not_saved", extra=kv(error=exc))
 
     def query_solar(self) -> None:
         """Ask the cluster for the solar figures: the fixed commands, at most
@@ -233,15 +255,14 @@ class ClusterProcess:
         if writer is None or writer.is_closing():
             logger.info("cluster_solar_query_skipped", extra=kv(reason="not connected"))
             return
+        if self._last_query > now:
+            # The clock went back: how long ago the last query was is not
+            # known. An hour from now, not when the clock gets there again.
+            self._note_query(now)
         if now - self._last_query < SOLAR_QUERY_EVERY_S:
             logger.info("cluster_solar_query_skipped", extra=kv(reason="asked within the hour"))
             return
-        self._last_query = now
-        if self._query_file is not None:
-            try:
-                self._query_file.write_text(f"{now:.0f}", encoding="ascii")
-            except OSError as exc:
-                logger.warning("cluster_solar_query_time_not_saved", extra=kv(error=exc))
+        self._note_query(now)
         writer.write(SOLAR_QUERY)
         logger.info("cluster_solar_query_sent")
 
@@ -396,7 +417,6 @@ class ClusterProcess:
         host, port, call = target
         text = TelnetText()
         pace = _Pace()
-        too_fast = False
         while True:
             logged_in = self._telnet is writer
             try:
@@ -417,12 +437,18 @@ class ClusterProcess:
             if login.call_sent and not logged_in and (lines or text.partial):
                 # The cluster answered the callsign: logged in, unless it asks
                 # for the callsign again.
-                if _asks_for_login(lines, text.partial):
+                if _ends_with(LOGIN_PROMPT_AGAIN, lines, text.partial):
                     raise LoginNotTakenError(f"the cluster asked for the callsign again ({call})")
+                _refuse_password(lines, text.partial)
                 self._telnet = writer
                 login.taken = True
                 self._set_status("connected", f"{host}:{port} as {call}")
-            if not login.call_sent and (data is None or _asks_for_login(lines, text.partial)):
+            elif logged_in and PASSWORD_PROMPT.search(text.partial):
+                login.taken = False  # the welcome came first; no bye as a password
+                _refuse_password([], text.partial)
+            if not login.call_sent and (
+                data is None or _ends_with(LOGIN_PROMPT, lines, text.partial)
+            ):
                 # The callsign at login; besides it only the fixed solar query,
                 # at most hourly, and the fixed bye (D63).
                 writer.write(call.encode("ascii") + b"\r\n")
@@ -434,16 +460,18 @@ class ClusterProcess:
             for line in lines:
                 self._last_line = line
                 self._line(line)
-            wait_s = pace.wait_s(len(lines), len(data or b""))
-            if wait_s > 0:
-                if not too_fast:  # once a session
-                    too_fast = True
-                    logger.warning("cluster_sends_too_fast", extra=kv(host=host, port=port))
-                await asyncio.sleep(wait_s)
+            await pace.keep(len(lines), len(data or b""))
 
 
-def _asks_for_login(lines: list[str], partial: str) -> bool:
-    return any(LOGIN_PROMPT.search(x) for x in lines) or bool(LOGIN_PROMPT.search(partial))
+def _ends_with(prompt: re.Pattern[str], lines: list[str], partial: str) -> bool:
+    return any(prompt.search(x) for x in [*lines, partial])
+
+
+def _refuse_password(lines: list[str], partial: str) -> None:
+    """A cluster that wants a password cannot be used: none is kept or sent,
+    and sh/wwv must not be typed in its place (network review S9)."""
+    if _ends_with(PASSWORD_PROMPT, lines, partial):
+        raise LoginNotTakenError("the cluster asks for a password; remoteG90ctl sends none")
 
 
 class LoginNotTakenError(Exception):
