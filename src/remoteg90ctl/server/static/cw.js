@@ -30,6 +30,7 @@ const GAPS_KEPT = 24;
 const GAP_MAX_MS = 4000; // longer: a pause, not spacing
 const GAP_GROUPS_RATIO = 1.6; // the word gaps' mean at least this over the characters'
 const WORD_WAIT_MAX_MS = 3000; // a word is decoded after this silence at the latest
+const CHANNEL_TEXT_KEPT = 2000; // characters: about a quarter of an hour
 const FILTER_DOTS = 0.5; // the channel's filter averages this part of a dot
 const FILTER_MIN_MS = 10; // about 100 Hz wide
 const FILTER_MAX_MS = 40; // about 25 Hz wide: narrower would miss a drifting tone
@@ -134,7 +135,7 @@ export class CwChannel {
             this.count = 0;
             out += this.envelope(Math.hypot(this.sumRe, this.sumIm) / this.length);
         }
-        this.text += out;
+        this.text = (this.text + out).slice(-CHANNEL_TEXT_KEPT);
         return out;
     }
     // One envelope step (1 ms): the key state, and the text it ends.
@@ -347,6 +348,17 @@ const SCAN_EVERY = 4000; // samples at WORK_RATE between looks for signals (0.5 
 const FIND_DB = 10; // a tone this far above the noise floor is a signal
 const SEPARATION_HZ = 60; // two channels at least this far apart
 const FOLLOW_HZ = 25; // a channel moves to its peak if it is this close
+// Two channels that followed their peaks this close are on one signal.
+const SAME_SIGNAL_HZ = SEPARATION_HZ / 2;
+// Keying spreads a signal: an edge within the FFT's window puts power at `hz`
+// from the tone, below it by the window's length times 2 pi `hz` (a hard edge;
+// soft ones less), and several edges add up. A peak no stronger than that
+// beside a stronger signal is its own keying, not another station.
+const EDGES_MARGIN = 25; // 14 dB: several edges in one window
+const WINDOW_S = FFT_SIZE / 2 / WORK_RATE; // the Hann window's mean is a half
+function keyingPower(power, hz) {
+    return (power * EDGES_MARGIN) / (2 * Math.PI * hz * WINDOW_S) ** 2;
+}
 const IDLE_DROP_MS = 30000; // a channel silent this long is given up
 // A channel that never keyed (a noise peak) is given up sooner, so that noise
 // does not hold the channels when a signal comes.
@@ -455,11 +467,22 @@ export class CwSkimmer {
             if (near !== undefined)
                 channel.toneHz = near.hz;
         }
+        // Of channels that came together on one signal one stays: the one that has
+        // keyed, else the oldest.
+        const keyed = (c) => (c.channel.lastMarkAt > 0 ? 0 : 1);
+        const kept = [];
+        for (const c of [...this.channels].sort((a, b) => keyed(a) - keyed(b) || a.id - b.id)) {
+            if (kept.every((k) => Math.abs(k.channel.toneHz - c.channel.toneHz) >= SAME_SIGNAL_HZ))
+                kept.push(c);
+        }
+        this.channels = kept.sort((a, b) => a.id - b.id);
         // Silent channels are dropped; the strongest new peaks get one.
         this.channels = this.channels.filter(({ channel, startedAt }) => this.silentMs(channel, startedAt) < (channel.lastMarkAt > 0 ? IDLE_DROP_MS : NEVER_KEYED_DROP_MS));
         const powerAt = (toneHz) => this.power?.[Math.round((toneHz * FFT_SIZE) / WORK_RATE)] ?? 0;
         for (const peak of peaks) {
             if (this.channels.some(({ channel }) => Math.abs(channel.toneHz - peak.hz) < SEPARATION_HZ))
+                continue;
+            if (peaks.some((p) => p.power > peak.power && peak.power < keyingPower(p.power, Math.abs(p.hz - peak.hz))))
                 continue;
             if (this.channels.length >= MAX_CHANNELS) {
                 // Full: a much stronger peak takes the place of the weakest channel

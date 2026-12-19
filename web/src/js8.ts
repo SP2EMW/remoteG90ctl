@@ -758,3 +758,10 @@ export function decodePeriod(x: Float32Array, mode: Js8Submode, fmin = 200, fmax
   }
   return out;
 }
+
+// Leaves at most `most` entries in `map`, without the oldest by `at`.
+export function dropOldest<K, V>(map: Map<K, V>, most: number, at: (value: V) => number): void {
+  if (map.size <= most) return;
+  const oldest = [...map].sort((a, b) => at(a[1]) - at(b[1])).slice(0, map.size - most);
+  for (const [key] of oldest) map.delete(key);
+}

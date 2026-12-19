@@ -172,7 +172,10 @@ export class CycleCollector {
     let from = 0;
     while (from < samples.length) {
       const cycleStart = Math.floor(timeMs / cycleMs) * cycleMs;
-      if (this.start !== null && cycleStart < this.start) return; // late audio of a finished cycle
+      if (this.start !== null && cycleStart < this.start) {
+        if (this.start - cycleStart <= cycleMs) return; // late audio of a finished cycle
+        this.start = null; // the server's clock was set back: begin anew
+      }
       if (cycleStart !== this.start) this.begin(cycleStart);
       const offset = Math.min(this.cycleSamples - 1, Math.max(0, Math.round((timeMs - cycleStart) * perMs)));
       const count = Math.min(samples.length - from, this.cycleSamples - offset);

@@ -6,6 +6,7 @@
 // cycles (a7 decoding) between calls, as WSJT-X does.
 
 import { DECODE_BAND_HZ } from "./ft8.js";
+import { to12k } from "./js8.js";
 import { decodeFT4, decodeFT8, FT8History, HashCallBook } from "./vendor/ft8ts/ft8ts.mjs";
 
 export interface DecodeRequest {
@@ -15,6 +16,8 @@ export interface DecodeRequest {
   sampleRate: number;
   depth: number;
 }
+
+const DECODER_RATE = 12_000;
 
 const book = new HashCallBook();
 const history = new FT8History();
@@ -27,11 +30,14 @@ scope.onmessage = (e) => {
   const { mode, startMs, samples, sampleRate, depth } = e.data;
   const started = performance.now();
   try {
-    const options = { sampleRate, depth, freqLow: DECODE_BAND_HZ[0], freqHigh: DECODE_BAND_HZ[1], hashCallBook: book };
+    // ft8ts only interpolates between samples: without a filter first, noise
+    // above 6 kHz would fold onto the signals.
+    const audio = to12k(samples, sampleRate);
+    const options = { sampleRate: DECODER_RATE, depth, freqLow: DECODE_BAND_HZ[0], freqHigh: DECODE_BAND_HZ[1], hashCallBook: book };
     const decodes =
       mode === "FT8"
-        ? decodeFT8(samples, { ...options, history, slotStart: startMs })
-        : decodeFT4(samples, options);
+        ? decodeFT8(audio, { ...options, history, slotStart: startMs })
+        : decodeFT4(audio, options);
     scope.postMessage({
       mode,
       startMs,

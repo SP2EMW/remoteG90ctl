@@ -22,7 +22,7 @@ import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js"
 import { CwSkimmer, splitCalls } from "./cw.js";
 import { makeFloating } from "./floating.js";
 import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
-import { addFrame, closeStale, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
+import { addFrame, closeStale, dropOldest, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
 import { buildFrames, checksum16, isOwnGroup, JscEncoder, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
 import { formatJs8Snr, parseQuery, replyText } from "./js8-reply.js";
 import { baseCall, deliveryText, isMailGroup, messageIds, parseMail, relayedMail, waitingFor } from "./js8-mailbox.js";
@@ -4606,6 +4606,8 @@ const JS8_LEASE_AHEAD_MS = 300; // the lease is asked for this long before the p
 const JS8_SENT_GRACE_MS = 2500; // the server's confirmation may come this late
 const JS8_DUTY_S = 420; // D31, D71: in any 600 s; the guard's own limit replaces it
 const JS8_NO_AUDIO_MS = 3000;
+const JS8_WAITING = "waiting for the first whole periods";
+const JS8_HEARD_KEPT = 300; // stations in the list; the longest unheard go first
 const JS8_HB_INTERVAL_MS = 30 * 60 * 1000; // D68: an automatic heartbeat at most this often
 const JS8_ACK_AGAIN_MS = 30 * 60 * 1000; // one acknowledgement a station in this time
 const JS8_ACK_WAIT_MS = 30 * 1000; // a heartbeat not answered by then is left
@@ -4664,6 +4666,7 @@ class Js8Window {
         this.serverOffsets = [];
         this.activity = new Map(); // tone (Hz) -> UTC ms it was last heard
         this.lastAudio = 0; // performance.now() of the last audio frame
+        this.noAudio = false; // the window says so
         this.collectors = [];
         this.worker = null;
         this.queue = [];
@@ -4957,6 +4960,9 @@ class Js8Window {
             return collector;
         });
         const collectors = this.collectors;
+        const waiting = collectors.length === 0 ? "no submode chosen" : JS8_WAITING;
+        this.lastAudio = performance.now(); // counted from here, not from the page's load
+        this.noAudio = false;
         audio.onClock = (clock) => {
             this.clockSynchronized = clock.synchronized === true;
             for (const c of collectors)
@@ -4968,6 +4974,10 @@ class Js8Window {
         };
         audio.onPcm = (seq, samples) => {
             this.lastAudio = performance.now();
+            if (this.noAudio) {
+                this.noAudio = false;
+                this.state.textContent = waiting;
+            }
             for (const c of collectors)
                 c.push(seq, samples);
         };
@@ -4977,7 +4987,7 @@ class Js8Window {
             for (const c of collectors)
                 c.reset();
         };
-        this.state.textContent = collectors.length === 0 ? "no submode chosen" : "waiting for the first whole periods";
+        this.state.textContent = waiting;
     }
     decode(request) {
         this.queue.push(request);
@@ -5000,9 +5010,16 @@ class Js8Window {
                 this.decoded(e.data);
                 this.next();
             };
-            this.worker.onerror = (e) => {
+            const worker = this.worker;
+            worker.onerror = (e) => {
+                // Also when its script could not be loaded (then without a message):
+                // a new worker is made for the next period.
+                worker.terminate();
+                if (this.worker !== worker)
+                    return;
+                this.worker = null;
                 this.busy = false;
-                errorBox.show(`JS8 decoder: ${e.message}`);
+                errorBox.show(`JS8 decoder: ${e.message ?? "it could not be loaded"}; tried again with the next period`);
             };
         }
         this.busy = true;
@@ -5045,6 +5062,7 @@ class Js8Window {
             const rcvd = report !== null && report[1].replace(/\/P$/, "") === this.mycall.replace(/\/P$/, "") ? report[2] : null;
             this.heard.set(call, { call, grid: d.grid ?? old?.grid ?? null, snr: Math.max(d.snr, old?.snr ?? -99), lastSnr: d.snr, rcvd: rcvd ?? old?.rcvd ?? null, at: answer.startMs, submode: d.submode });
         }
+        dropOldest(this.heard, JS8_HEARD_KEPT, (h) => h.at);
         this.answerQueries();
         this.show();
     }
@@ -5535,6 +5553,7 @@ class Js8Window {
             // No receive audio (the page paused, the connection down): say so
             // rather than "0 decoded" (owner's report 2026-12-10).
             if (this.running && !this.sending && performance.now() - this.lastAudio > JS8_NO_AUDIO_MS) {
+                this.noAudio = true;
                 this.state.textContent = "no receive audio (paused?): not decoding";
             }
             this.automate();

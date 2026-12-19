@@ -226,3 +226,18 @@ test("a band in short: beacons heard, the weakest power, the strongest beacon", 
   assert.deepEqual(bandSummary(heard, "10m"), { measured: 0, heard: 0, confirmed: 0, dashes: 0, best: null });
   assert.deepEqual([0, 1, 2, 4, 5, 18].map(beaconGrade), ["poor", "poor", "fair", "fair", "good", "good"]);
 });
+
+test("the server's clock set back: the slots begin anew, without the old audio", () => {
+  const collector = new SlotCollector(RATE);
+  const slots = [];
+  collector.onSlot = (s) => slots.push(s);
+  const t0 = Date.UTC(2026, 11, 7, 12, 0, 0);
+  for (let seq = 0; seq < 1600; seq++) {
+    const back = seq < 750 ? 0 : 600_000; // in the middle of a slot
+    if (seq % 50 === 0) collector.setClock({ seq, utcMs: t0 + seq * 20 - back, synchronized: true });
+    collector.push(seq, new Float32Array(960).fill(back === 0 ? 0.5 : 0.1));
+  }
+  assert.deepEqual(slots.map((s) => s.startMs), [t0, t0 + 10_000 - 600_000, t0 + 20_000 - 600_000]);
+  assert.equal(slots[1].samples[0], 0);
+  assert.ok(Math.abs(slots[1].coverage - 0.5) < 0.01);
+});

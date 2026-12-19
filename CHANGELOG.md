@@ -191,6 +191,17 @@ section 11:
 
 ### Fixed
 
+- **Decoders in the browser** (from a review of the interface):
+  - the CW window lists a strong station once; until now it could take up to
+    seven of the eight places;
+  - FT8, FT4 and JS8 go on at once after the station's clock was set back,
+    instead of staying silent until it caught up;
+  - FT8 and FT4 filter the audio before they bring it to the decoder's rate,
+    as JS8 does, so that noise above 6 kHz does not fold onto weak signals;
+  - the JS8 decoder starts again after it could not be loaded, and "no
+    receive audio" no longer shows right after Start;
+  - the text kept for a CW signal and the JS8 list of stations heard (300)
+    have a limit.
 - **Logging in to a DX cluster** (from a review of the network services): a
   welcome that ends in "call" or "login" no longer drops the connection, a
   cluster that asks for a password is shown as a failed login instead of

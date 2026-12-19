@@ -715,3 +715,11 @@ export function decodePeriod(x, mode, fmin = 200, fmax = 2900) {
     }
     return out;
 }
+// Leaves at most `most` entries in `map`, without the oldest by `at`.
+export function dropOldest(map, most, at) {
+    if (map.size <= most)
+        return;
+    const oldest = [...map].sort((a, b) => at(a[1]) - at(b[1])).slice(0, map.size - most);
+    for (const [key] of oldest)
+        map.delete(key);
+}
