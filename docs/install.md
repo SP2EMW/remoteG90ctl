@@ -2,6 +2,10 @@
 
 *In Polish: [install.pl.md](install.pl.md).*
 
+*This guide describes the development branch `main`. The installer installs the
+newest release, which may not have everything described here: read the guide
+under that release's [tag](https://github.com/SP2EMW/remoteG90ctl/tags).*
+
 ## 0. One command
 
 On the computer by the radio: Debian 12/13, Ubuntu 22.04 or later, Raspberry
@@ -24,8 +28,8 @@ after changing sound cards; D56). The first question is the language
 type `SKIP`. The wizard:
 1. finds the DE-19's port, the DE-19's sound card (the one on the same USB hub
    as the port) and the I/Q card, gives the cards fixed names (udev rules from
-   the identifiers it found), switches the I/Q card off in PipeWire on a
-   computer with a desktop, and writes the hardware configuration — with
+   the identifiers it found), switches both cards off in PipeWire on a
+   computer with a desktop (section 6), and writes the hardware configuration — with
    **transmitting off** when the port is new;
 2. **on the first installation on that port** walks you through the hardware
    checklist (VOX, the DE-19's cable in the IO/User socket, SWR THR, plugging
@@ -130,7 +134,7 @@ the guard's unit file, `/run/remoteg90ctl` (the CLI's socket) from the
 server's. A configuration with the TX log in
 `/var/log/remoteg90ctl/tx.jsonl` (an older default) still
 works, but `install.sh` refuses if that directory is in RAM (tmpfs) — then
-move the file and the path as in section 8.2.
+move the file and the path as in section 8.3, step 5.
 
 **Clock:** FT8/FT4 needs a clock accurate to better than about 0.5 s, and
 the time of the received audio comes from the server's clock. Without time
@@ -141,7 +145,7 @@ synchronisation (`sudo apt install chrony` or systemd-timesyncd) and check
 (`System time` in milliseconds). **chrony is recommended:** the server reads
 the clock's actual error from it and refuses to transmit FT8/FT4 above 0.2 s
 (D53); with systemd-timesyncd it knows only the "synchronised" flag. On the
-Futro S740 — section 8.1 step 2.
+Futro S740 — section 8.2.
 
 The CLI for yourself:
 
@@ -596,8 +600,9 @@ sudo apt install libportaudio2
    touch screen drag with one finger and spread with two. **A click or tap**
    on the spectrum or waterfall tunes the radio to that frequency, rounded to
    the step in the "step" field (auto: 10 Hz in CW and CW-R, 100 Hz in other
-   modes; the choice is remembered in the browser). Type a frequency into the
-   "MHz" field (e.g. `21.074`) and press Enter; "mode" switches the radio's
+   modes; the choice is remembered on the account). Type a frequency into the
+   frequency field (e.g. `21.074`; MHz, kHz or Hz, as chosen beside it) and
+   press Enter; "mode" switches the radio's
    mode. **Seek:** "◀ seek" and "seek ▶" next to the frequency (keys `<` and
    `>`, also `,` and `.` without Shift, or Alt + PgDn / PgUp) tune to the next
    station down or up, found in the waterfall's spectrum (the highest level of
@@ -607,15 +612,14 @@ sudo apt install libportaudio2
    again, tuning elsewhere or starting FT8/FT4 reception stops it. Seek is off
    during FT8/FT4 reception. Receiving only: transmitting is still refused
    outside the bands.
-   Tuning during a transmission is refused (a message next to the
-   fields). The scale follows the VFO (read every 0.5 s, also after turning
+   Tuning during a transmission is refused (a message in the error window). The scale follows the VFO (read every 0.5 s, also after turning
    the knob). The red line is the frequency from the radio. An orange "scale
    not calibrated" badge — there is no entry in `[iq.center_offset_hz]` for
    the current mode. The light band at the VFO is the receive passband of the
    current mode from `[iq.passband_hz]`. The G90 neither reports nor accepts
    its filter over CAT (`docs/decisions.md` D37). The "from" and "to"
    filter fields beside the receive audio spectrum move the band on the
-   screen so that it matches the radio's filter (remembered in the browser,
+   screen so that it matches the radio's filter (remembered on the account,
    per mode; "default" goes back to the configuration's value).
 
    **Power and transmitting** (`docs/decisions.md` D33): every second the
@@ -623,7 +627,7 @@ sudo apt install libportaudio2
    open. When the radio puts out power, a red "TX" appears and the waterfall lines are dimmed (also
    for 0.5 s after the end, because the I/Q output clicks). "TX" goes out 3 s
    after the last power reading, so that pauses in speech do not split a
-   transmission. **A red bar "Radio transmitting without a lease"** means
+   transmission. **A red bar "The radio is transmitting without a lease…"** means
    power without a transmission from the program — PTT on the microphone,
    TUNE or VOX; the server then logs `tx_without_lease`. It is information
    only, not a safety measure. PTT alone in SSB without sound puts out no
@@ -673,7 +677,7 @@ sudo apt install libportaudio2
    `ssb_data_mode = true` — the G90 sends audio to the DE-19 only in U-D/L-D.
    The system's Opus library is needed (`sudo apt install libopus0`, usually
    already there) and `amixer` (package `alsa-utils`). On the page, the
-   "Receive audio" section: **Listen**, quality (Opus 16–48 kbit/s, or "raw" on the same
+   "Receive audio" section: **Listen**, quality (Opus 8–48 kbit/s, or "raw" on the same
    computer), volume, **● Record** (what you hear, after the processing and
    before the volume, to a WAV file on your device: 24 kHz, 16 bit, mono, at
    most 5 min; nothing goes to the server or the radio). One browser at a

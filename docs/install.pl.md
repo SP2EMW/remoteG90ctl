@@ -2,6 +2,13 @@
 
 *English version: [install.md](install.md).*
 
+*Ta instrukcja opisuje gałąź rozwojową `main`. Instalator instaluje najnowsze
+wydanie, które może nie mieć wszystkiego, co tu opisano: przeczytaj instrukcję
+pod [tagiem](https://github.com/SP2EMW/remoteG90ctl/tags) tego wydania.*
+
+*Strona programu jest po angielsku. Nazwy przycisków i pól są tu takie jak na
+stronie, z tłumaczeniem w nawiasie.*
+
 ## 0. Jednym poleceniem
 
 Na komputerze przy radiu: Debian 12/13, Ubuntu 22.04 lub nowszy, Raspberry Pi
@@ -23,8 +30,8 @@ to język (English / Polski, Enter = język systemu); pominięcie punktu listy:
 `POMIŃ` albo `SKIP`. Kreator:
 1. znajduje port DE-19, kartę DE-19 (ta na tym samym hubie USB co port) i
    kartę I/Q, nadaje kartom stałe nazwy (reguły udev z wykrytych
-   identyfikatorów), na komputerze z pulpitem wyłącza kartę I/Q w PipeWire i
-   zapisuje konfigurację ze sprzętem — z **wyłączonym nadawaniem**, gdy port
+   identyfikatorów), na komputerze z pulpitem wyłącza obie karty w PipeWire
+   (sekcja 6) i zapisuje konfigurację ze sprzętem — z **wyłączonym nadawaniem**, gdy port
    jest nowy;
 2. **przy pierwszej instalacji na tym porcie** prowadzi przez listę kontrolną
    sprzętu (VOX, kabel DE-19 w gnieździe IO/User, SWR THR, wpięcie USB bez nadawania, start
@@ -125,7 +132,7 @@ odczyt tylko przez `sudo`) tworzy systemd na podstawie pliku usługi strażnika,
 a `/run/remoteg90ctl` (gniazdo CLI) — serwera. Konfiguracja z dziennikiem TX w
 `/var/log/remoteg90ctl/tx.jsonl` (dawne ustawienie domyślne) dalej działa, ale
 `install.sh` odmawia, jeśli ten katalog jest w RAM (tmpfs) — przenieś wtedy
-plik i ścieżkę, jak w sekcji 8.2.
+plik i ścieżkę, jak w sekcji 8.3 pkt 5.
 
 **Zegar:** FT8/FT4 wymaga zegara z dokładnością lepszą niż ok. 0,5 s, a czas
 dźwięku odbioru pochodzi z zegara serwera. Bez synchronizacji czasu zegar
@@ -136,7 +143,7 @@ słabe sygnały przestały się dekodować. Zainstaluj i włącz synchronizację
 (`System time` w milisekundach). **Zalecane chrony:** serwer odczytuje z niego
 faktyczny błąd zegara i odmawia nadawania FT8/FT4 powyżej 0,2 s (D53); z
 systemd-timesyncd zna tylko flagę „zsynchronizowany”. Na Futro S740 — sekcja
-8.1 pkt 2.
+8.2.
 
 CLI dla siebie:
 
@@ -523,7 +530,7 @@ sudo apt install libportaudio2
    instalacji od razu otwiera się okno **konta administratora** (pierwszego
    konta): znak (to także login), lokator QTH stacji zdalnej i hasło (co
    najmniej 10 znaków). Administrator jako jedyny dodaje i usuwa kolejne konta
-   i restartuje serwer ze strony (okno Zasoby). Stację obsługuje naraz jedno
+   i restartuje serwer ze strony (okno „resources”, zasoby). Stację obsługuje naraz jedno
    konto; gdy pracuje inne, strona administratora pokazuje, kto to jest, i
    pozwala zamknąć jego stronę i je wylogować (przejęcie stacji). Menu pod znakiem w
    prawym górnym rogu: zmiana hasła, „Add account”, „Log out”. Bez zalogowania strona nic
@@ -566,10 +573,10 @@ sudo apt install libportaudio2
    Obsługa: kółko myszy — powiększenie wokół kursora; przeciąganie — przesuwanie;
    na ekranie dotykowym przeciąganie jednym palcem i rozciąganie dwoma.
    **Kliknięcie albo stuknięcie** w widmo lub wodospad stroi radio na tę
-   częstotliwość, dosuniętą do kroku z pola „krok” (auto: 10 Hz w CW i CW-R,
-   100 Hz w pozostałych trybach; wybór zapamiętany w przeglądarce). W polu
-   „MHz” wpisz częstotliwość (np. `21.074`) i naciśnij Enter; „tryb” przełącza
-   tryb radia. **Szukanie stacji:** „◀ seek” i „seek ▶” obok częstotliwości
+   częstotliwość, dosuniętą do kroku z pola „step” (krok; auto: 10 Hz w CW i CW-R,
+   100 Hz w pozostałych trybach; wybór zapamiętany na koncie). W polu
+   częstotliwości wpisz ją (np. `21.074`; MHz, kHz albo Hz, do wyboru obok) i
+   naciśnij Enter; „mode” (tryb) przełącza tryb radia. **Szukanie stacji:** „◀ seek” i „seek ▶” obok częstotliwości
    (klawisze `<` i `>`, także `,` i `.` bez Shift albo Alt + PgDn / PgUp) stroją
    na następną stację w dół lub w górę, znalezioną w widmie wodospadu
    (najwyższy poziom z ostatnich 3 s, co najmniej 10 dB nad szumem i 200 Hz
@@ -578,28 +585,29 @@ sudo apt install libportaudio2
    ponowne naciśnięcie, przestrojenie gdzie indziej albo start FT8/FT4 je
    zatrzymuje. W czasie odbioru FT8/FT4 szukanie jest wyłączone. To tylko
    odbiór: nadawanie poza pasmami nadal jest odrzucane.
-   Strojenie w czasie nadawania jest odrzucane (komunikat obok pól). Skala
+   Strojenie w czasie nadawania jest odrzucane (komunikat w oknie błędów). Skala
    idzie za VFO (odczyt co 0,5 s, także po kręceniu gałką). Czerwona linia to
-   częstotliwość z radia. Pomarańczowa plakietka „skala nieskalibrowana” —
+   częstotliwość z radia. Pomarańczowa plakietka „scale not calibrated”
+   (skala nieskalibrowana) —
    dla bieżącego trybu brak wpisu w `[iq.center_offset_hz]`.
    Jasny pas przy VFO to pasmo odbioru bieżącego trybu z `[iq.passband_hz]`.
    G90 nie podaje i nie przyjmuje swojego filtra przez CAT (`docs/decisions.md`
-   D37). Pola filtra „od” i „do” obok widma odbioru przesuwają pas na ekranie tak, żeby
-   zgadzał się z filtrem w radiu (zapamiętane w przeglądarce, osobno dla trybu;
-   „domyślny” wraca do wartości z konfiguracji).
+   D37). Pola filtra „from” (od) i „to” (do) obok widma odbioru przesuwają pas na ekranie tak, żeby
+   zgadzał się z filtrem w radiu (zapamiętane na koncie, osobno dla trybu;
+   „default” (domyślny) wraca do wartości z konfiguracji).
 
    **Moc i nadawanie** (`docs/decisions.md` D33): serwer co sekundę odczytuje
    miernik mocy radia (CI-V `15 11`), także bez otwartej strony. Gdy radio
    wysyła moc, pojawia się czerwone „TX”, a linie wodospadu są przyciemnione (także 0,5 s po
    końcu, bo wyjście I/Q trzaska). „TX” gaśnie 3 s po ostatnim odczycie mocy,
-   żeby przerwy w mowie nie dzieliły nadawania. **Czerwony pasek „Radio nadaje
-   bez dzierżawy”** oznacza moc bez nadawania z programu — PTT na mikrofonie,
+   żeby przerwy w mowie nie dzieliły nadawania. **Czerwony pasek „The radio is
+   transmitting without a lease…”** (radio nadaje bez dzierżawy) oznacza moc bez nadawania z programu — PTT na mikrofonie,
    TUNE albo VOX; serwer zapisuje wtedy w logu `tx_without_lease`. To tylko
    informacja, nie zabezpieczenie. Samo PTT w SSB bez dźwięku nie daje mocy,
    więc nie jest widoczne.
    W nagłówku jest **moc ustawiona w radiu** (w watach). Miernik mocy G90
    kończy skalę przy ok. 3 W, więc służy tylko do wykrywania nadawania.
-   **Pomarańczowy pasek „Wysoki SWR”** pojawia się, gdy miernik SWR radia
+   **Pomarańczowy pasek „High SWR”** (wysoki SWR) pojawia się, gdy miernik SWR radia
    stoi na końcu skali przez dwa odczyty w czasie nadawania — to SWR ok. 2 lub
    więcej (koniec skali może wypaść już przy ok. 1,7). Zostaje do następnego
    nadawania z niższym SWR. Skali SWR strona nie pokazuje, bo powyżej ok. 1,5
@@ -607,7 +615,7 @@ sudo apt install libportaudio2
    nieliniowa, sprawdzona jedynie z wyświetlaczem radia, na jednej antenie).
 
    **Tuner antenowy** (`docs/decisions.md` D43): w ramce „Radio” przełącznik
-   **ATU** (wł./wył.) i przycisk **Strojenie**. Strojenie **nadaje nośną** ok.
+   **ATU** (wł./wył.) i przycisk **Tune** (strojenie). Strojenie **nadaje nośną** ok.
    1–1,5 s (przy źle dopasowanej antenie dłużej) na bieżącej częstotliwości i nie da się go przerwać, dlatego strona
    pyta o potwierdzenie. Strażnik pozwala na nie tylko przy
    `safety.allow_atu_tune = true` (osobno od `allow_transmit`) i bez blokady;
@@ -618,7 +626,7 @@ sudo apt install libportaudio2
    wiersza poleceń: `remoteg90ctl atu tune`.
    **Program nie potwierdza, że tuner znalazł dopasowanie:** radio nie podaje
    wyniku strojenia (13.11.2026: SWR powyżej 3,5 po strojeniu, bez żadnej
-   informacji na wyświetlaczu), a pasek „Wysoki SWR” pojawi się dopiero przy
+   informacji na wyświetlaczu), a pasek „High SWR” pojawi się dopiero przy
    następnym nadawaniu i dopiero przy SWR ok. 2. Do pracy zdalnej używaj
    dobrej, sprawdzonej anteny, którą tuner G90 łatwo dopasowuje na używanych
    pasmach, i sprawdź ją na miejscu zewnętrznym miernikiem SWR.
@@ -639,7 +647,7 @@ sudo apt install libportaudio2
    `config/example.toml` oraz w `[radio]` `ssb_data_mode = true` — G90 wysyła
    dźwięk do DE-19 tylko w U-D/L-D. Potrzebna jest systemowa biblioteka Opus
    (`sudo apt install libopus0`, zwykle już jest) i `amixer` (pakiet
-   `alsa-utils`). Na stronie ramka „Receive audio” (pierwszy wiersz): **Listen**, quality (Opus 16–48
+   `alsa-utils`). Na stronie ramka „Receive audio” (pierwszy wiersz): **Listen**, quality (Opus 8–48
    kbit/s albo „raw” na tym samym komputerze), volume, **● Record** (to, co
    słychać, po obróbce i przed głośnością, do pliku WAV na Twoim urządzeniu:
    24 kHz, 16 bit, mono, najwyżej 5 min; nic nie idzie na serwer ani do
