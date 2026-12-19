@@ -169,6 +169,10 @@ section 11:
   survive a restart. The older format is still read; going back to an older
   release reads the new file as unreadable, which means no transmitting for
   10 minutes once.
+- A microphone that cannot be opened (no permission) says so, and PTT is
+  not left held.
+- The FT8/FT4 TX tone and level are kept within their limits also when they
+  come from stored or imported settings.
 
 ### Added
 
@@ -191,6 +195,12 @@ section 11:
 
 ### Fixed
 
+- **Documentation** (from a review of it): the README said that the
+  configuration caps the power. It caps what the program sets; the power set
+  on the radio itself goes on the air. The README and the install guide say
+  that they describe `main`, not the newest release; the Polish guide gives
+  the names as they are on the page; wrong section numbers and a few
+  tooltips are corrected.
 - **What the page shows** (from a review of the interface):
   - after a refused change split and ATU go back to what the radio has;
   - FT8/FT4 decodes of the band just left no longer appear under the new one,
@@ -280,12 +290,8 @@ section 11:
   refused (`invalid_value`) instead of failing with an error 500.
 - `radio.port` must name a device in `/dev/serial/by-id/` itself: `..` or a
   subdirectory, which could lead to a numbered device, is refused.
-- A microphone that cannot be opened (no permission) says so, and PTT is
-  not left held.
 - Importing settings no longer carries the consent to connect to PSK
   Reporter for "Heard by" (decisions.md D70).
-- The FT8/FT4 TX tone and level are kept within their limits also when they
-  come from stored or imported settings.
 - SSTV no longer stays "starting…" when the browser cannot draw the picture.
 - A request on which the server fails gets the error `internal_error`, and
   the page's or the CLI's later requests are still answered. FT8/FT4 and

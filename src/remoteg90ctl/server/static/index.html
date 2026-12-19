@@ -238,7 +238,7 @@
     <div id="rtty-controls">
       <label title="Audio frequency of the mark tone, Hz; the space tone is 170 Hz above it. A right click on the waterfall or spectrum sets the pair around the click (a left click tunes the radio)">mark <input id="rtty-mark" class="num" type="number" min="300" max="2500" step="1" value="2125" enterkeyhint="done"> Hz</label>
       <label title="Reverse: swap mark and space, for a station sending the other way round"><input type="checkbox" id="rtty-reverse"> REV</label>
-      <label title="AFC: follow a station up to about 80 Hz off the set tones, and a shift other than 170 Hz (200 by some); the orange lines show the tones decoded. Off: only the set tones (e.g. with stations close together). Transmission stays on the set tones."><input type="checkbox" id="rtty-afc"> AFC</label> <span id="rtty-afc-offset"></span>
+      <label title="AFC: follow a station up to about 100 Hz off the set tones, and a shift other than 170 Hz (200 by some); the orange lines show the tones decoded. Off: only the set tones (e.g. with stations close together). Transmission stays on the set tones."><input type="checkbox" id="rtty-afc"> AFC</label> <span id="rtty-afc-offset"></span>
       <button id="rtty-clear" type="button" title="Clear the received text">clear</button>
       <span id="rtty-state" role="status"></span>
     </div>
@@ -291,7 +291,7 @@
     <div id="sstv-view"><canvas id="sstv-picture" width="320" height="256"></canvas></div>
     <div id="sstv-list" title="The last pictures (this page only); click to show one"></div>
     <details id="sstv-send">
-      <summary title="Send a picture (decisions.md D66): Martin 1, Scottie 1 or Robot 36">Send</summary>
+      <summary title="Send a picture (decisions.md D66): Martin 1 and 2, Scottie 1 and 2 or Robot 36">Send</summary>
       <div id="sstv-send-controls">
         <label>mode <select id="sstv-send-mode"></select></label>
         <label title="The picture under the texts">picture <select id="sstv-send-source"><option value="logo">logo</option><option value="received">received (shown above)</option><option value="file">file…</option><option value="camera">camera…</option></select></label>
@@ -327,7 +327,7 @@
   <aside id="propagation" hidden aria-label="Propagation">
     <div id="propagation-title"><span>Propagation</span> <button id="propagation-close" type="button" title="Close" aria-label="Close">×</button></div>
     <div id="propagation-head">
-      <span id="propagation-solar" role="status" title="From the last WWV or WCY report the DX cluster sent by itself (nothing is asked of the cluster). Green good, yellow fair, red poor for HF: SFI 120+ / 80-119 / below 80; A below 10 / 10-29 / 30+; K 0-2 / 3-4 / 5+"></span>
+      <span id="propagation-solar" role="status" title="From the last WWV or WCY report of the DX cluster; opening this window asks it for the figures, at most once an hour for the station. Green good, yellow fair, red poor for HF: SFI 120+ / 80-119 / below 80; A below 10 / 10-29 / 30+; K 0-2 / 3-4 / 5+"></span>
       <span id="propagation-clock"></span>
     </div>
     <div id="propagation-warnings" role="status" title="From the newest WCY report: the expected K, the solar activity and aurora"></div>

@@ -456,7 +456,7 @@ latency). The receive band-pass follows the passband sliders on the waterfall.
 Manual notches are set by clicking the audio spectrum; the automatic notch is
 switched off in CW and CW-R. Both notches work in U-D/L-D: at this station
 those modes carry voice through the DE-19 (owner's decision); the automatic
-notch is held off only while FT8/FT4, RTTY or SSTV decodes. The transmit equaliser has 6 bands (100–3200 Hz).
+notch is held off only while FT8/FT4, JS8, RTTY or SSTV decodes. The transmit equaliser has 6 bands (100–3200 Hz).
 RNNoise was rejected for now (good for speech, harmful to CW and weak signals).
 
 ## D50. One station log per account
@@ -1151,9 +1151,9 @@ automatic change made so far is allowed):
    band is changed at the radio itself.
 2. A click on a DX cluster spot sets the frequency and mode from the spot.
 3. FT8/FT4: starting sets U-D and the calling frequency; a band change while
-   it runs moves to that band's calling frequency; closing the window (also
-   when another decoding window opens) brings back the frequency and mode from
-   before.
+   it runs moves to that band's calling frequency; Stop, or another decoding
+   window opening, brings back the frequency and mode from before. Closing the
+   window only hides it: reception goes on and nothing changes on the radio.
 4. The RTTY, CW and SSTV windows set the mode usual on the band when they
    open and on a band change while they are open; closing one brings back the
    band's voice mode.
@@ -1293,8 +1293,7 @@ needs about 12 MB downloaded when first opened and a new dependency,
 DeepCW stays an option for later.
 
 **Consequences:** reception only, with no path to transmitting or to CAT; the
-radio's filter and mode are not changed. CW transmission stays out of scope
-(D47).
+radio's filter and mode are not changed. CW transmission stays out of scope.
 
 ## D61. RTTY: reception in the browser, transmission from the server
 

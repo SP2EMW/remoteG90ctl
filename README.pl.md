@@ -19,6 +19,11 @@ przykład na laptopie na biurku obok G90: instalujesz go tam i otwierasz
 > pozwolisz jej kluczować swój nadajnik, przeczytaj
 > [Bezpieczeństwo](#bezpieczeństwo-i-ryzyko-które-zostaje).
 
+*Ta strona opisuje gałąź rozwojową `main`. Instalator instaluje najnowsze
+wydanie, które może jeszcze nie mieć wszystkiego: przeczytaj ten plik pod
+[tagiem](https://github.com/SP2EMW/remoteG90ctl/tags) wydania, a nowości
+sprawdź w [CHANGELOG.md](CHANGELOG.md) („Unreleased”).*
+
 Instrukcja instalacji jest po polsku; reszta szczegółowej dokumentacji w
 katalogu `docs/` — po angielsku.
 
@@ -266,8 +271,11 @@ projekt:
   przetrwają restart.
 - Jeśli strażnik się zawiesi, systemd go zabija, a jądro opuszcza linię PTT.
 - Poza dzierżawą żaden dźwięk nie trafia do radia, przeglądarka może nadawać
-  tylko w pasmach amatorskich Twojego regionu ITU, a moc ogranicza
-  konfiguracja.
+  tylko w pasmach amatorskich Twojego regionu ITU.
+- Program nigdy nie ustawi mocy większej, niż pozwala konfiguracja
+  (`safety.max_rf_power_w`; bez tego klucza w ogóle jej nie ustawia). Przed
+  nadawaniem mocy **nie** sprawdza, poza SSTV: w eter idzie to, co jest
+  ustawione w samym radiu.
 
 **A mimo to ryzyko nie jest zerowe.** G90 nie ma własnego ogranicznika czasu
 nadawania, a na linii PTT nie ma sprzętowego timera — cała ochrona to
@@ -307,7 +315,8 @@ porównano z ich kodem ([docs/third-party.md](docs/third-party.md)).
   wejściu mikrofonowym. Przy 96 kHz wodospad pokazuje ok.
   ±40 kHz; karta 48 kHz też zadziała, z zakresem ok. ±22 kHz;
 - komputera z Debianem 12/13, Ubuntu 22.04+, Raspberry Pi OS (64-bit) albo
-  DietPi, na x86_64 albo 64-bitowym ARM.
+  DietPi, na x86_64 albo 64-bitowym ARM (dotąd uruchomione na Futro S740 z
+  DietPi i na laptopie z Ubuntu; na ARM nie próbowane).
 
 ![Połączenia: gniazdo IO/User G90 kablem jack do gniazda CI-V w DE-19, tylne gniazdo ACC kablem DIN do ACC w DE-19, wyjście I/Q kablem jack stereo do karty dźwiękowej I/Q; DE-19 i karta I/Q do komputera przez USB](docs/assets/wiring.pl.svg)
 
