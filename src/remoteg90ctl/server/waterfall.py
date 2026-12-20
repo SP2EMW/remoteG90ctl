@@ -33,6 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+from numpy.typing import NDArray
 
 from remoteg90ctl.iq.dsp import Spectrum, quantize
 
@@ -50,6 +51,10 @@ MIN_DB, MAX_DB = -130.0, -10.0
 # speeds are 20, 10, 5, 2 and 1 lines per second.
 SPEEDS: dict[str, int] = {"fast": 1, "medium": 2, "slow": 4, "slower": 10, "slowest": 20}
 DEFAULT_SPEED = "fast"
+# Steps between the levels sent, in units of the 0.47 dB above: the values are
+# rounded to multiples, which the WebSocket compression makes smaller.
+LEVEL_STEPS = (1, 2, 3, 4, 6, 8)
+DEFAULT_LEVEL_STEP = 1
 
 
 def pool_bins(line: Spectrum, bins: int) -> Spectrum:
@@ -85,7 +90,15 @@ class LineInfo:
     max_db: float = MAX_DB
 
 
-def encode_line(seq: int, line: Spectrum, info: LineInfo) -> bytes:
+def coarser(values: NDArray[np.uint8], step: int) -> NDArray[np.uint8]:
+    """``values`` rounded to multiples of ``step`` (the top one stays 255)."""
+    if step == 1:
+        return values
+    rounded = (values.astype(np.uint16) + step // 2) // step * step
+    return np.minimum(rounded, 255).astype(np.uint8)
+
+
+def encode_line(seq: int, line: Spectrum, info: LineInfo, level_step: int = 1) -> bytes:
     flags = FLAG_CALIBRATED if info.calibrated and info.center_hz is not None else 0
     if info.blanked:
         flags |= FLAG_BLANKED
@@ -100,7 +113,7 @@ def encode_line(seq: int, line: Spectrum, info: LineInfo) -> bytes:
         info.min_db,
         info.max_db,
     )
-    return header + quantize(line, info.min_db, info.max_db).tobytes()
+    return header + coarser(quantize(line, info.min_db, info.max_db), level_step).tobytes()
 
 
 def decode_header(frame: bytes) -> dict[str, object]:
@@ -124,6 +137,7 @@ def decode_header(frame: bytes) -> dict[str, object]:
 class Subscriber:
     bins: int
     every: int = 1  # lines merged into one sent line (SPEEDS)
+    level_step: int = DEFAULT_LEVEL_STEP  # one of LEVEL_STEPS
     queue: asyncio.Queue[bytes] = field(default_factory=lambda: asyncio.Queue(QUEUE_LINES))
     dropped: int = 0
     _merged: Spectrum | None = None
@@ -144,7 +158,8 @@ class Subscriber:
         self._merged_count += 1
         if self._merged_count < self.every:
             return None
-        frame = encode_line(seq, self._merged, replace(info, blanked=self._merged_blanked))
+        info = replace(info, blanked=self._merged_blanked)
+        frame = encode_line(seq, self._merged, info, self.level_step)
         self._merged, self._merged_count, self._merged_blanked = None, 0, False
         return frame
 
@@ -166,8 +181,10 @@ class WaterfallHub:
         """Whether any browser watches: the I/Q service computes lines only then."""
         return bool(self._subscribers)
 
-    def subscribe(self, bins: int, every: int = 1) -> Subscriber:
-        subscriber = Subscriber(bins, every)
+    def subscribe(
+        self, bins: int, every: int = 1, level_step: int = DEFAULT_LEVEL_STEP
+    ) -> Subscriber:
+        subscriber = Subscriber(bins, every, level_step)
         self._subscribers.add(subscriber)
         return subscriber
 
@@ -182,13 +199,15 @@ class WaterfallHub:
         center, calibrated = self._center()
         info = LineInfo(center, calibrated, self._span_hz, blanked)
         pooled: dict[int, Spectrum] = {}
-        frames: dict[int, bytes] = {}  # full-speed frames, shared by bin count
+        # Full-speed frames, shared by bin count and level step.
+        frames: dict[tuple[int, int], bytes] = {}
         for subscriber in self._subscribers:
             if subscriber.bins not in pooled:
                 pooled[subscriber.bins] = pool_bins(line, subscriber.bins)
             if subscriber.every == 1:
-                if subscriber.bins not in frames:
-                    frames[subscriber.bins] = encode_line(self._seq, pooled[subscriber.bins], info)
-                subscriber.offer(frames[subscriber.bins])
+                key = (subscriber.bins, subscriber.level_step)
+                if key not in frames:
+                    frames[key] = encode_line(self._seq, pooled[key[0]], info, key[1])
+                subscriber.offer(frames[key])
             elif (frame := subscriber.merge(self._seq, pooled[subscriber.bins], info)) is not None:
                 subscriber.offer(frame)

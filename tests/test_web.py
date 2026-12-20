@@ -30,6 +30,7 @@ from remoteg90ctl.server.main import StartupError, check_startup
 from remoteg90ctl.server.outbox import Outbox
 from remoteg90ctl.server.protocol import ACCOUNT_PERMISSIONS, REQUEST_PERMISSIONS, Permission
 from remoteg90ctl.server.waterfall import (
+    LEVEL_STEPS,
     MAX_DB,
     MIN_DB,
     QUEUE_LINES,
@@ -37,6 +38,7 @@ from remoteg90ctl.server.waterfall import (
     LineInfo,
     Subscriber,
     WaterfallHub,
+    coarser,
     decode_header,
     encode_line,
     pool_bins,
@@ -300,11 +302,34 @@ async def test_speed_lowers_the_line_rate(
     await ws.close()
 
 
+@pytest.mark.parametrize("step", LEVEL_STEPS)
+async def test_level_step_is_taken(web: tuple[System, TestClient[Any, Any]], step: int) -> None:
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    response = await ask(ws, "waterfall_subscribe", bins=1024, level_step=step)
+    assert response["ok"]
+    assert response["level_step"] == step
+    await ws.close()
+
+
+@pytest.mark.parametrize("step", [0, 5, -1, 9, True, 1.0, "3", None, [3]])
+async def test_bad_level_step_is_refused(
+    web: tuple[System, TestClient[Any, Any]], step: object
+) -> None:
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    response = await ask(ws, "waterfall_subscribe", bins=1024, level_step=step)
+    assert response["ok"] is False
+    assert response["error"] == "invalid_value"
+    await ws.close()
+
+
 async def test_speed_defaults_to_fast(web: tuple[System, TestClient[Any, Any]]) -> None:
     _, client = web
     ws = await client.ws_connect("/ws", headers=OURS)
     response = await ask(ws, "waterfall_subscribe", bins=1024)
     assert response["speed"] == "fast"
+    assert response["level_step"] == 1
     assert response["line_rate"] == 20.0
     await ws.close()
 
@@ -427,6 +452,41 @@ def test_slow_speed_merges_lines_by_their_maximum() -> None:
     expected[10] = -40.0
     assert first["data"] == quantize(expected, MIN_DB, MAX_DB).tobytes()
     assert second["data"] == quantize(lines[4], MIN_DB, MAX_DB).tobytes()
+
+
+@pytest.mark.parametrize("step", LEVEL_STEPS)
+def test_levels_are_rounded_to_the_step(step: int) -> None:
+    values = np.arange(256, dtype=np.uint8)
+    out = coarser(values, step)
+    assert out.dtype == np.uint8
+    assert all(v % step == 0 or v == 255 for v in out.tolist())
+    assert np.abs(out.astype(int) - values).max() <= step // 2
+    assert (np.diff(out.astype(int)) >= 0).all()
+    assert out[0] == 0
+    assert len(set(out.tolist())) <= 255 // step + 2
+
+
+def test_each_page_gets_its_own_level_step() -> None:
+    """Also when the lines are merged, and after the merge: the peak stays."""
+    hub = WaterfallHub(lambda: (7_074_000.0, True), 48_000.0)
+    fine, coarse = hub.subscribe(256), hub.subscribe(256, 1, 8)
+    merged = hub.subscribe(256, SPEEDS["medium"], 4)
+    line = np.linspace(MIN_DB, MAX_DB, 256, dtype=np.float32)
+    hub.on_line(line)
+    hub.on_line(line)
+    values = quantize(line, MIN_DB, MAX_DB)
+    assert decode_header(fine.queue.get_nowait())["data"] == values.tobytes()
+    assert decode_header(coarse.queue.get_nowait())["data"] == coarser(values, 8).tobytes()
+    assert decode_header(merged.queue.get_nowait())["data"] == coarser(values, 4).tobytes()
+
+
+def test_level_steps_match_the_page() -> None:
+    page = (Path(__file__).parent.parent / "src/remoteg90ctl/server/static/index.html").read_text()
+    select = page.split('<select id="waterfall-levels">')[1].split("</select>")[0]
+    options = re.findall(r'<option value="(\d+)"(?: selected)?>([\d.]+) dB</option>', select)
+    assert tuple(int(value) for value, _ in options) == LEVEL_STEPS
+    for value, shown in options:
+        assert f"{int(value) * (MAX_DB - MIN_DB) / 255:.1f}" == shown
 
 
 def test_merged_line_is_blanked_when_any_line_was() -> None:

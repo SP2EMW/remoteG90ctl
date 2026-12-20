@@ -817,7 +817,8 @@ dziennik TX jest w `/var/lib` i nie ginie. Gdy coś trzeba zbadać, zapisz
   S740 jest widoczny w tailnecie. `tailscale serve` jak w sekcji 6.
 - **Transfer:** odsłuch Opus 48 kbit/s to ok. 21 MB na godzinę, wodospad przy
   20 liniach/s dużo więcej — okienko „resources” pokazuje ruch i szacunek na
-  miesiąc; przy małym pakiecie zmniejsz prędkość wodospadu albo go wyłącz.
+  miesiąc; przy małym pakiecie zmniejsz prędkość wodospadu, ustaw
+  większy krok w „levels” albo wyłącz wodospad.
 - **Zakłócenia od nadajnika KF:** modem na krótkim przedłużaczu USB, z dala
   od anteny i kabla antenowego, z ferrytem na kablu. Przy pierwszych
   nadawaniach obserwuj, czy połączenie LTE i Tailscale wytrzymują (zerwanie

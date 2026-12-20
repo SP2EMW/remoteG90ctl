@@ -856,7 +856,7 @@ into, save `journalctl` right away. Log level: `INFO`; `DEBUG` only briefly.
 - **Data:** listening with Opus at 48 kbit/s is about 21 MB per hour; the
   waterfall at 20 lines/s much more — the "resources" box shows the traffic
   and an estimate per month; with a small data plan lower the waterfall speed
-  or switch it off.
+  or take a coarser step in “levels”, or switch the waterfall off.
 - **Interference from the HF transmitter:** the modem on a short USB
   extension, away from the antenna and its feed line, with a ferrite on the
   cable. During the first transmissions watch whether the LTE connection and

@@ -43,6 +43,7 @@ import { emergencyAt, emergencyMarks, tuneTarget } from "./emcomm.js";
 import { js8Seconds, lastMessage, lastNumbered } from "./emcomm-text.js";
 import { EmcommView } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
+import { waterfallBins } from "./waterfall-bins.js";
 import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
 import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
 import { coverCrop, fitFont, PAUSE_S, pictureTexts, powerState, powerText, replyCall, rgbOf, SEND_MODES, waitText, } from "./sstv-send.js";
@@ -295,6 +296,8 @@ class Waterfall {
         // the centre of activity, and a name over the spectrum. Display only: a
         // click there tunes as anywhere else.
         this.emergency = [];
+        // The zoom or the size changed: another number of points may be wanted.
+        this.onView = () => { };
         document.addEventListener("visibilitychange", () => {
             if (document.hidden || !this.stale)
                 return;
@@ -869,6 +872,7 @@ class Waterfall {
             canvas.height = Math.max(1, Math.round(rect.height * ratio));
         }
         this.redraw();
+        this.onView();
     }
     setView(zoom, pan) {
         this.zoom = Math.min(MAX_ZOOM, Math.max(this.minZoom, zoom));
@@ -876,6 +880,10 @@ class Waterfall {
         const limit = 0.5 - 0.5 / this.zoom;
         this.pan = Math.min(limit, Math.max(-limit, pan));
         this.redraw();
+        this.onView();
+    }
+    get zoomedOut() {
+        return this.zoom <= this.minZoom * 1.01;
     }
     // Frequency under a client x coordinate, from the newest line.
     hzAt(clientX) {
@@ -1018,6 +1026,11 @@ class Connection {
         // merges lines for slower speeds, so less data crosses a slow link. Kept in
         // this browser only.
         this.speedSelect = el("waterfall-speed");
+        // The step between the levels sent, in the server's 0.47 dB units: a coarser
+        // one compresses better (owner's decision 2026-12-20).
+        this.levelsSelect = el("waterfall-levels");
+        this.bins = 0; // points per line last asked for; 0: none
+        this.fftSize = null; // the most the server can send
         // Connects only while logged in (decisions.md D48): the server refuses /ws
         // without a session. Before each reconnection the session is checked again.
         this.running = false;
@@ -1047,6 +1060,18 @@ class Connection {
             saveSetting(SPEED_KEY, this.speedSelect.value);
             this.subscribe();
         });
+        this.levelsSelect.value = loadSetting(LEVELS_KEY) ?? DEFAULT_LEVELS;
+        if (this.levelsSelect.value === "")
+            this.levelsSelect.value = DEFAULT_LEVELS;
+        this.levelsSelect.addEventListener("change", () => {
+            saveSetting(LEVELS_KEY, this.levelsSelect.value);
+            this.subscribe();
+        });
+        // Once the gesture has come to rest, not at every step of it.
+        view.onView = () => {
+            window.clearTimeout(this.viewTimer);
+            this.viewTimer = window.setTimeout(() => this.adaptBins(), VIEW_REST_MS);
+        };
         window.setInterval(() => this.updateBlink(), 1000);
     }
     start() {
@@ -1073,8 +1098,10 @@ class Connection {
         else
             this.slowHolders.delete(who);
         const slow = this.slowHolders.size > 0;
-        if (slow === before)
+        if (slow === before) {
+            this.adaptBins(); // FT8/FT4 or JS8 under the EmComm view
             return;
+        }
         const chosen = loadSetting(SPEED_KEY) || "fast";
         this.speedSelect.disabled = slow && chosen !== "off";
         this.speedSelect.value = slow && chosen !== "off" ? "slowest" : chosen;
@@ -1085,14 +1112,28 @@ class Connection {
         const off = this.speedSelect.value === "off";
         el("waterfall-off").hidden = !off || this.paused;
         if (off || this.paused) {
+            this.bins = 0;
             this.send("waterfall_unsubscribe");
             return;
         }
-        const width = el("waterfall").width;
-        let bins = 256;
-        while (bins < width && bins < 4096)
-            bins *= 2;
-        this.send("waterfall_subscribe", { bins, speed: this.speedSelect.value });
+        this.bins = this.wantedBins();
+        const level_step = Number(this.levelsSelect.value);
+        this.send("waterfall_subscribe", { bins: this.bins, speed: this.speedSelect.value, level_step });
+    }
+    wantedBins() {
+        return waterfallBins({
+            width: el("waterfall").width,
+            zoomedOut: this.view.zoomedOut,
+            decoding: this.slowHolders.has("ft8") || this.slowHolders.has("js8"),
+            fftSize: this.fftSize,
+        });
+    }
+    // Subscribes anew only when another number of points is wanted.
+    adaptBins() {
+        if (this.bins === 0 || this.ws?.readyState !== WebSocket.OPEN)
+            return;
+        if (this.wantedBins() !== this.bins)
+            this.subscribe();
     }
     // The emergency frequencies for the scale, also after the administrator changed the list.
     loadEmergency() {
@@ -1160,6 +1201,11 @@ class Connection {
                 this.onEvent(message);
                 for (const handler of this.eventHandlers)
                     handler(message);
+            }
+            const fftSize = message.iq?.fft_size; // the status answer
+            if (typeof fftSize === "number") {
+                this.fftSize = fftSize;
+                this.adaptBins();
             }
             this.onText(message);
             if (this.systemLog.handle(message))
@@ -2153,6 +2199,9 @@ const ALC_TITLE = "ALC (CI-V 15 13), read every 0.5 s while transmitting, as the
     "With speech it can differ from the display: the reading is one instant every 0.5 s.";
 // Pause after the last keystroke in the power field before it is sent.
 const SPEED_KEY = "remoteg90ctl.waterfallSpeed";
+const LEVELS_KEY = "remoteg90ctl.waterfallLevels";
+const DEFAULT_LEVELS = "3"; // 1.4 dB: a quarter less data, no visible difference
+const VIEW_REST_MS = 400;
 // Connection dot: one blink per second for every KBPS_PER_HZ kbit/s received,
 // kept between a slow pulse and three blinks a second, the most WCAG allows.
 const KBPS_PER_HZ = 100;

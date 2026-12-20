@@ -15,7 +15,21 @@ section 11:
 
 ## [Unreleased]
 
+### Added
+
+- Waterfall: "levels" sets the step between the levels (colours), from 0.5 to
+  3.8 dB; a coarser step uses less data.
+
 ### Changed
+
+- The waterfall uses less data: the levels are sent in steps of 1.4 dB (was
+  0.5 dB; "levels" brings it back), about a quarter less, and a screen at most
+  a quarter wider than 1024 or 2048 pixels takes that many points instead of
+  twice as many while the whole band is in view (most phones: about half the
+  data). Zoomed in, the picture has the points it had.
+- FT8/FT4 and JS8: while they receive, the waterfall has 4096 points per line
+  (was 2048 on most screens), so their 3.2 kHz of the band are sharper, for
+  about 2 kB/s more.
 
 - FT8/FT4: "CQ in" (1st/2nd) changed while CQ is being called takes effect from
   the next CQ; it needed another press of CQ. At least one cycle is listened to

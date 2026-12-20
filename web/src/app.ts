@@ -164,6 +164,7 @@ import { js8Seconds, lastMessage, lastNumbered } from "./emcomm-text.js";
 import type { HeardStation } from "./emcomm-stations.js";
 import { EmcommView, type Js8Plan, type SendResult } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
+import { waterfallBins } from "./waterfall-bins.js";
 import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
 import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
 import {
@@ -1053,6 +1054,7 @@ class Waterfall {
       canvas.height = Math.max(1, Math.round(rect.height * ratio));
     }
     this.redraw();
+    this.onView();
   }
 
   private setView(zoom: number, pan: number): void {
@@ -1061,6 +1063,14 @@ class Waterfall {
     const limit = 0.5 - 0.5 / this.zoom;
     this.pan = Math.min(limit, Math.max(-limit, pan));
     this.redraw();
+    this.onView();
+  }
+
+  // The zoom or the size changed: another number of points may be wanted.
+  onView: () => void = () => {};
+
+  get zoomedOut(): boolean {
+    return this.zoom <= this.minZoom * 1.01;
   }
 
   // Frequency under a client x coordinate, from the newest line.
@@ -1202,6 +1212,12 @@ class Connection {
   // merges lines for slower speeds, so less data crosses a slow link. Kept in
   // this browser only.
   private readonly speedSelect = el<HTMLSelectElement>("waterfall-speed");
+  // The step between the levels sent, in the server's 0.47 dB units: a coarser
+  // one compresses better (owner's decision 2026-12-20).
+  private readonly levelsSelect = el<HTMLSelectElement>("waterfall-levels");
+  private bins = 0; // points per line last asked for; 0: none
+  private fftSize: number | null = null; // the most the server can send
+  private viewTimer: number | undefined;
 
   constructor(
     private readonly view: Waterfall,
@@ -1215,6 +1231,17 @@ class Connection {
       saveSetting(SPEED_KEY, this.speedSelect.value);
       this.subscribe();
     });
+    this.levelsSelect.value = loadSetting(LEVELS_KEY) ?? DEFAULT_LEVELS;
+    if (this.levelsSelect.value === "") this.levelsSelect.value = DEFAULT_LEVELS;
+    this.levelsSelect.addEventListener("change", () => {
+      saveSetting(LEVELS_KEY, this.levelsSelect.value);
+      this.subscribe();
+    });
+    // Once the gesture has come to rest, not at every step of it.
+    view.onView = () => {
+      window.clearTimeout(this.viewTimer);
+      this.viewTimer = window.setTimeout(() => this.adaptBins(), VIEW_REST_MS);
+    };
     window.setInterval(() => this.updateBlink(), 1000);
   }
 
@@ -1258,7 +1285,10 @@ class Connection {
     if (on) this.slowHolders.add(who);
     else this.slowHolders.delete(who);
     const slow = this.slowHolders.size > 0;
-    if (slow === before) return;
+    if (slow === before) {
+      this.adaptBins(); // FT8/FT4 or JS8 under the EmComm view
+      return;
+    }
     const chosen = loadSetting(SPEED_KEY) || "fast";
     this.speedSelect.disabled = slow && chosen !== "off";
     this.speedSelect.value = slow && chosen !== "off" ? "slowest" : chosen;
@@ -1270,13 +1300,28 @@ class Connection {
     const off = this.speedSelect.value === "off";
     el<HTMLElement>("waterfall-off").hidden = !off || this.paused;
     if (off || this.paused) {
+      this.bins = 0;
       this.send("waterfall_unsubscribe");
       return;
     }
-    const width = el<HTMLCanvasElement>("waterfall").width;
-    let bins = 256;
-    while (bins < width && bins < 4096) bins *= 2;
-    this.send("waterfall_subscribe", { bins, speed: this.speedSelect.value });
+    this.bins = this.wantedBins();
+    const level_step = Number(this.levelsSelect.value);
+    this.send("waterfall_subscribe", { bins: this.bins, speed: this.speedSelect.value, level_step });
+  }
+
+  private wantedBins(): number {
+    return waterfallBins({
+      width: el<HTMLCanvasElement>("waterfall").width,
+      zoomedOut: this.view.zoomedOut,
+      decoding: this.slowHolders.has("ft8") || this.slowHolders.has("js8"),
+      fftSize: this.fftSize,
+    });
+  }
+
+  // Subscribes anew only when another number of points is wanted.
+  private adaptBins(): void {
+    if (this.bins === 0 || this.ws?.readyState !== WebSocket.OPEN) return;
+    if (this.wantedBins() !== this.bins) this.subscribe();
   }
 
   // The emergency frequencies for the scale, also after the administrator changed the list.
@@ -1341,6 +1386,11 @@ class Connection {
       if (typeof message.event === "string") {
         this.onEvent(message);
         for (const handler of this.eventHandlers) handler(message);
+      }
+      const fftSize = (message.iq as { fft_size?: unknown } | null | undefined)?.fft_size; // the status answer
+      if (typeof fftSize === "number") {
+        this.fftSize = fftSize;
+        this.adaptBins();
       }
       this.onText(message);
       if (this.systemLog.handle(message)) return;
@@ -2329,6 +2379,9 @@ const ALC_TITLE =
   "With speech it can differ from the display: the reading is one instant every 0.5 s.";
 // Pause after the last keystroke in the power field before it is sent.
 const SPEED_KEY = "remoteg90ctl.waterfallSpeed";
+const LEVELS_KEY = "remoteg90ctl.waterfallLevels";
+const DEFAULT_LEVELS = "3"; // 1.4 dB: a quarter less data, no visible difference
+const VIEW_REST_MS = 400;
 // Connection dot: one blink per second for every KBPS_PER_HZ kbit/s received,
 // kept between a slow pulse and three blinks a second, the most WCAG allows.
 const KBPS_PER_HZ = 100;
