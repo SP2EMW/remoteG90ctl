@@ -43,6 +43,7 @@ import { emergencyAt, emergencyMarks, tuneTarget } from "./emcomm.js";
 import { js8Seconds, lastMessage, lastNumbered } from "./emcomm-text.js";
 import { EmcommView } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
+import { trafficLines } from "./traffic.js";
 import { waterfallBins } from "./waterfall-bins.js";
 import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
 import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
@@ -1002,7 +1003,7 @@ class Connection {
                 this.blinkTimer = window.setInterval(() => this.status.classList.toggle("dim"), period);
         }
         if (connected)
-            this.status.title = `connected, ${kbps.toFixed(0)} kbit/s from the server`;
+            this.status.title = `connected, ${kbps.toFixed(0)} kbit/s from the server before compression`;
     }
     constructor(view, radio, resources, systemLog) {
         this.view = view;
@@ -2552,13 +2553,6 @@ function installSpikeControl(view) {
         state.title = help;
     }, 500);
 }
-const MONTH_S = 30 * 24 * 3600;
-function total(t) {
-    return t.waterfall + t.audio + t.messages + t.received;
-}
-function kbps(bytes, seconds) {
-    return seconds > 0 ? `${((bytes * 8) / seconds / 1000).toFixed(0)} kbit/s` : "…";
-}
 // From this CPU temperature on, the line turns orange (Intel's limit is near 100 °C).
 const CPU_HOT_C = 85;
 // Below this the disk line turns orange (the machine by the radio has 8 GB).
@@ -2952,26 +2946,16 @@ class ResourceWindow {
             return row;
         }));
     }
-    // Rates from the difference to the previous sample; the monthly figure assumes
-    // the current rate all month (what matters on a metered mobile link).
     showNetwork(net) {
         const now = performance.now() / 1000;
         const last = this.last;
-        this.last = { at: now, browser: net.browser, server: net.server };
-        if (last === null) {
-            this.network.textContent = "network: measuring…";
-            return;
-        }
-        const dt = now - last.at;
-        const b = net.browser;
-        const lb = last.browser;
-        const rate = (total(b) - total(lb)) / dt; // bytes/s
-        this.network.textContent =
-            `network, this browser: ${kbps(total(b) - total(lb), dt)} ` +
-                `(waterfall ${kbps(b.waterfall - lb.waterfall, dt)}, audio ${kbps(b.audio - lb.audio, dt)}, ` +
-                `other ${kbps(b.messages + b.received - lb.messages - lb.received, dt)}); ` +
-                `since connecting ${formatBytes(total(b))}; about ${formatBytes(rate * MONTH_S)}/month. ` +
-                `Whole server: ${kbps(total(net.server) - total(last.server), dt)}, total ${formatBytes(total(net.server))}`;
+        this.last = { at: now, net };
+        const lines = last === null ? ["network: measuring…"] : trafficLines(net, last.net, now - last.at, formatBytes);
+        this.network.replaceChildren(...lines.map((text) => {
+            const line = document.createElement("div");
+            line.textContent = text;
+            return line;
+        }));
     }
 }
 // "2 h 05 min", "7 min", "40 s".
