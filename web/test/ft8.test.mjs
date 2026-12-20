@@ -524,3 +524,39 @@ test("noise above what the radio passes does not fold onto the signals", async (
     assert.deepEqual(answer.decodes.map((d) => d.msg).sort(), [...wanted].sort(), mode);
   }
 });
+
+test("CQ cycles changed while calling: the next CQ goes there, after a cycle of listening", () => {
+  for (const mode of ["FT8", "FT4"]) {
+    const cycle = CYCLE_MS[mode];
+    const seq = new Sequencer("SP1ABC", "JO90", mode);
+    seq.callCq(0);
+    assert.equal(seq.nextStart(T0 + 500, 1000), T0);
+    seq.cqSent(T0);
+    assert.equal(seq.nextStart(T0 + cycle - 500, 1000), T0 + 2 * cycle, "unchanged");
+    seq.changeCqCycles(1);
+    // Not the cycle right after our CQ: the answers to it come there.
+    assert.equal(seq.nextStart(T0 + cycle - 500, 1000), T0 + 3 * cycle);
+    assert.equal(seq.nextStart(T0 + cycle + 500, 1000), T0 + 3 * cycle);
+    assert.equal(seq.nextStart(T0 + 2 * cycle + 500, 1000), T0 + 3 * cycle);
+    seq.cqSent(T0 + 3 * cycle);
+    assert.equal(seq.nextStart(T0 + 4 * cycle - 500, 1000), T0 + 5 * cycle);
+    // Pressing CQ again does not drop the listening; a halt does.
+    seq.callCq(0);
+    assert.equal(seq.nextStart(T0 + 4 * cycle - 500, 1000), T0 + 6 * cycle);
+    seq.stop();
+    seq.callCq(0);
+    assert.equal(seq.nextStart(T0 + 4 * cycle - 500, 1000), T0 + 4 * cycle);
+  }
+});
+
+test("an answer to the last CQ in the old cycles; a QSO ignores the CQ cycles", () => {
+  const seq = new Sequencer("SP1ABC", "JO90", "FT8");
+  seq.callCq(0);
+  seq.cqSent(T0);
+  seq.changeCqCycles(1);
+  seq.heard([{ msg: "SP1ABC DL1XYZ JO62", snr: -5, startMs: T0 + 15000 }]);
+  assert.equal(seq.message(), "DL1XYZ SP1ABC -05");
+  assert.equal(seq.nextStart(T0 + 29000, 1000), T0 + 30000);
+  seq.changeCqCycles(1);
+  assert.equal(seq.parity, 0);
+});

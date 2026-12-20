@@ -10,7 +10,7 @@
 // docs/third-party.md. No code is copied.
 import { BANDS, bandOf, inBandOfAnyRegion, modeForRetune, stillUnkept, useRegion, voiceMode } from "./bandmode.js";
 import { FRAME_AUDIO, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
-import { CYCLE_MS, CycleCollector, cycleIndex, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, FT8_TONE_MAX_HZ, FT8_TONE_MIN_HZ, txLevel, txTone, } from "./ft8.js";
+import { CYCLE_MS, CycleCollector, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, FT8_TONE_MAX_HZ, FT8_TONE_MIN_HZ, txLevel, txTone, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, columnTemplate, dragColumns, parseColumns } from "./columns.js";
 import { DEFAULT_MACROS, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
@@ -6642,6 +6642,12 @@ class DigitalReceiver {
         };
         for (const input of [this.toneInput, this.levelInput, this.parityInput])
             input.addEventListener("change", keep);
+        // A CQ being called moves to the cycles chosen, from the next CQ on (the
+        // tone is read at every transmission anyway).
+        this.parityInput.addEventListener("change", () => {
+            this.sequencer?.changeCqCycles(this.stored.parity);
+            this.showNext();
+        });
         // While receiving, a click on the waterfall or scale sets the TX tone
         // there (as in WSJT-X), instead of tuning the radio away from the dial.
         this.radio.onClickHz = (hz) => {
@@ -6863,12 +6869,7 @@ class DigitalReceiver {
         const now = this.serverNow();
         if (now === null)
             return; // no time from the server yet
-        const cycle = CYCLE_MS[this.stored.mode];
-        let start = Math.floor(now / cycle) * cycle;
-        if (now > start + FT8_JOIN_LATE_MS)
-            start += cycle;
-        if (cycleIndex(start, this.stored.mode) % 2 !== sequencer.parity)
-            start += cycle;
+        const start = sequencer.nextStart(now, FT8_JOIN_LATE_MS);
         if (now < start - FT8_LEASE_AHEAD_MS)
             return;
         void this.transmit(start);
@@ -6914,6 +6915,8 @@ class DigitalReceiver {
             return;
         }
         this.txCycles.add(start);
+        if (this.sequencer?.step === 6)
+            this.sequencer.cqSent(start);
         const answer = await this.connection.request("ft8_transmit", {
             lease,
             mode: this.stored.mode,

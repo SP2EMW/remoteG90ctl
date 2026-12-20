@@ -15,6 +15,13 @@ section 11:
 
 ## [Unreleased]
 
+### Changed
+
+- FT8/FT4: "CQ in" (1st/2nd) changed while CQ is being called takes effect from
+  the next CQ; it needed another press of CQ. At least one cycle is listened to
+  between the last CQ in the old cycles and the first in the new ones. A QSO
+  under way keeps its cycles.
+
 ## [0.14.0rc1] — 2026-12-20
 
 A release candidate after 0.13.0rc4: every part of the program was reviewed

@@ -391,6 +391,8 @@ export class Sequencer {
   private lastMs = -Infinity;
   // Cycle parity we transmit in: 0 the even cycles (00, 30 s for FT8), 1 the odd.
   parity = 0;
+  // Start of the cycle our last CQ went out in, until transmitting is halted.
+  private lastCqMs = -Infinity;
   onFinished: (qso: FinishedQso) => void = () => {};
 
   constructor(
@@ -434,8 +436,33 @@ export class Sequencer {
     this.parity = parity;
   }
 
+  // "CQ in" changed on the page: a CQ being called goes on in the new cycles
+  // (owner's request 2026-12-20). A QSO under way keeps the cycles opposite to
+  // the partner's.
+  changeCqCycles(parity: number): void {
+    if (this.step === 6) this.parity = parity;
+  }
+
+  // A CQ is going out in the cycle starting then.
+  cqSent(startMs: number): void {
+    this.lastCqMs = startMs;
+  }
+
+  // Start of the cycle our next message goes out in; a cycle more than `lateMs`
+  // in is not joined. After a CQ at least one cycle is listened to before the
+  // next CQ, also when its cycles were changed: the answers come there.
+  nextStart(nowMs: number, lateMs: number): number {
+    const cycle = CYCLE_MS[this.mode];
+    let start = Math.floor(nowMs / cycle) * cycle;
+    if (nowMs > start + lateMs) start += cycle;
+    if (cycleIndex(start, this.mode) % 2 !== this.parity) start += cycle;
+    if (this.step === 6 && start - this.lastCqMs === cycle) start += 2 * cycle;
+    return start;
+  }
+
   stop(): void {
     this.step = null;
+    this.lastCqMs = -Infinity;
   }
 
   private reset(): void {
