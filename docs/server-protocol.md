@@ -267,7 +267,7 @@ here:
 
 | Type | Fields | Response fields |
 |---|---|---|
-| `waterfall_subscribe` | `bins`: power of two from 256 to `iq.fft_size`; optional `speed`: `fast` (default), `medium`, `slow`, `slower` or `slowest` | `bins`, `speed`, `line_rate` (lines per second actually sent); binary waterfall frames follow |
+| `waterfall_subscribe` | `bins`: power of two from 256 to `iq.fft_size`; optional `speed`: `fast` (default), `medium`, `slow`, `slower` or `slowest`; optional `level_step`: 1 (default), 2, 3, 4, 6 or 8 | `bins`, `speed`, `level_step`, `line_rate` (lines per second actually sent); binary waterfall frames follow |
 | `audio_subscribe` | `codec` (`opus` or `raw`), `bitrate` (8, 16, 24, 32 or 48 kbit/s for Opus), optional `complexity` (the Opus encoder's 0-10, default 10: lower costs the server less CPU) | `codec`, `bitrate`, `sample_rate` (48000); WebSocket only; one listener for the whole server, a second gets `audio_busy` |
 | `audio_unsubscribe` | — | — |
 | `waterfall_unsubscribe` | — | — |
@@ -501,6 +501,10 @@ its automatic levels.
 
 Bins are merged by their maximum when fewer are requested than the FFT has, so
 narrow carriers stay visible.
+
+`level_step` rounds the level bytes to multiples of it (the top one stays 255),
+so a step is 0.47 dB times `level_step`: the frame format is the same, and the
+WebSocket compression makes a coarser line smaller.
 
 `speed` sets how many consecutive lines become one sent line: `fast` every line
 (`iq.line_rate` per second), `medium` 2, `slow` 4, `slower` 10, `slowest` 20

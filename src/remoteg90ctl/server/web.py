@@ -82,7 +82,15 @@ from remoteg90ctl.server.protocol import (
 )
 from remoteg90ctl.server.sstv_tx import SstvError, parse_picture
 from remoteg90ctl.server.sysmon import INTERVAL_S, SystemMonitor, find_process
-from remoteg90ctl.server.waterfall import DEFAULT_SPEED, MAX_BINS, MIN_BINS, SPEEDS, Subscriber
+from remoteg90ctl.server.waterfall import (
+    DEFAULT_LEVEL_STEP,
+    DEFAULT_SPEED,
+    LEVEL_STEPS,
+    MAX_BINS,
+    MIN_BINS,
+    SPEEDS,
+    Subscriber,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1150,11 +1158,21 @@ class _WebClient:
         speed = request.fields.get("speed", DEFAULT_SPEED)
         if not isinstance(speed, str) or speed not in SPEEDS:
             return error(request.id, INVALID_VALUE, f"'speed' must be one of {', '.join(SPEEDS)}")
+        level_step = request.fields.get("level_step", DEFAULT_LEVEL_STEP)
+        if type(level_step) is not int or level_step not in LEVEL_STEPS:
+            steps = ", ".join(map(str, LEVEL_STEPS))
+            return error(request.id, INVALID_VALUE, f"'level_step' must be one of {steps}")
         every = SPEEDS[speed]
         self._unsubscribe()
-        self._subscriber = hub.subscribe(bins, every)
+        self._subscriber = hub.subscribe(bins, every, level_step)
         self._tasks.append(asyncio.create_task(self._send_lines(self._subscriber)))
-        return ok(request.id, bins=bins, speed=speed, line_rate=iq.config.line_rate / every)
+        return ok(
+            request.id,
+            bins=bins,
+            speed=speed,
+            level_step=level_step,
+            line_rate=iq.config.line_rate / every,
+        )
 
     def _unsubscribe(self) -> None:
         if self._subscriber is not None and self._core.waterfall is not None:

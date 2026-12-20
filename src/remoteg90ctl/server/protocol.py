@@ -109,7 +109,7 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "radio_resume": frozenset(),
     "iq_record": frozenset({"seconds"}),
     # WebSocket only (docs/server-protocol.md): binary waterfall lines.
-    "waterfall_subscribe": frozenset({"bins", "speed"}),
+    "waterfall_subscribe": frozenset({"bins", "speed", "level_step"}),
     "waterfall_unsubscribe": frozenset(),
     "audio_subscribe": frozenset({"codec", "bitrate", "complexity"}),
     "audio_unsubscribe": frozenset(),

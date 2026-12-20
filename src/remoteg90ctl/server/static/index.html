@@ -570,6 +570,16 @@
           <option value="off">off</option>
         </select>
       </label>
+      <label title="Step between the levels (colours) of the waterfall; a coarser one uses less data: about 18 % less at 0.9 dB, 25 % at 1.4, 32 % at 1.9, 42 % at 2.8 and 48 % at 3.8 dB than at 0.5 dB">levels
+        <select id="waterfall-levels">
+          <option value="1">0.5 dB</option>
+          <option value="2">0.9 dB</option>
+          <option value="3" selected>1.4 dB</option>
+          <option value="4">1.9 dB</option>
+          <option value="6">2.8 dB</option>
+          <option value="8">3.8 dB</option>
+        </select>
+      </label>
       <label><input type="checkbox" id="auto-levels" checked> auto</label>
       <label>min <input type="number" class="num" id="low-db" enterkeyhint="done" min="-130" max="-20" value="-100"> dB</label>
       <label>max <input type="number" class="num" id="high-db" enterkeyhint="done" min="-120" max="-10" value="-40"> dB</label>

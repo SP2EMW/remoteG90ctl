@@ -36,6 +36,20 @@ function line(center, signals = []) {
 
 const C = 14_200_000;
 
+test("seek finds the same stations with every step between the levels", () => {
+  const fine = line(C, [
+    [C + 5_000, C + 7_500, -85],
+    [C - 20_000, C - 17_500, -60],
+  ]);
+  const expected = findSignals(maxHold([fine]));
+  assert.equal(expected.length, 2);
+  for (const step of [2, 3, 4, 6, 8]) {
+    // As server/waterfall.py `coarser` rounds them.
+    const bins = fine.bins.map((v) => Math.min(255, Math.floor((v + Math.floor(step / 2)) / step) * step));
+    assert.deepEqual(findSignals(maxHold([{ ...fine, bins }])), expected, `step ${step}`);
+  }
+});
+
 test("a station 10 dB over the noise and at least 200 Hz wide is found", () => {
   const hold = maxHold([line(C, [[C + 5_000, C + 7_500, -80]])]);
   const signals = findSignals(hold);
