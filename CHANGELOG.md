@@ -18,12 +18,13 @@ section 11:
 ### Added
 
 - Waterfall: "levels" sets the step between the levels (colours), from 0.5 to
-  3.8 dB; a coarser step uses less data.
+  11.3 dB; a coarser step uses less data. From 7.5 dB the noise looks coarser
+  and seek can miss a weak station.
 
 ### Changed
 
-- The waterfall uses less data: the levels are sent in steps of 1.4 dB (was
-  0.5 dB; "levels" brings it back), about a quarter less, and a screen at most
+- The waterfall uses less data: the levels are sent in steps of 3.8 dB (was
+  0.5 dB; "levels" brings it back), nearly half less, and a screen at most
   a quarter wider than 1024 or 2048 pixels takes that many points instead of
   twice as many while the whole band is in view (most phones: about half the
   data). Zoomed in, the picture has the points it had.

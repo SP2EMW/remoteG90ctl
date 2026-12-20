@@ -53,7 +53,7 @@ SPEEDS: dict[str, int] = {"fast": 1, "medium": 2, "slow": 4, "slower": 10, "slow
 DEFAULT_SPEED = "fast"
 # Steps between the levels sent, in units of the 0.47 dB above: the values are
 # rounded to multiples, which the WebSocket compression makes smaller.
-LEVEL_STEPS = (1, 2, 3, 4, 6, 8)
+LEVEL_STEPS = (1, 2, 3, 4, 6, 8, 12, 16, 24)
 DEFAULT_LEVEL_STEP = 1
 
 

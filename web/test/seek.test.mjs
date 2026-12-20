@@ -36,17 +36,30 @@ function line(center, signals = []) {
 
 const C = 14_200_000;
 
-test("seek finds the same stations with every step between the levels", () => {
+test("seek finds the same stations with the steps between the levels up to 5.6 dB", () => {
   const fine = line(C, [
     [C + 5_000, C + 7_500, -85],
     [C - 20_000, C - 17_500, -60],
   ]);
   const expected = findSignals(maxHold([fine]));
   assert.equal(expected.length, 2);
-  for (const step of [2, 3, 4, 6, 8]) {
+  for (const step of [2, 3, 4, 6, 8, 12]) {
     // As server/waterfall.py `coarser` rounds them.
     const bins = fine.bins.map((v) => Math.min(255, Math.floor((v + Math.floor(step / 2)) / step) * step));
     assert.deepEqual(findSignals(maxHold([{ ...fine, bins }])), expected, `step ${step}`);
+  }
+});
+
+test("the coarsest steps: seek still finds a strong station, and nothing in the noise", () => {
+  for (const step of [16, 24]) {
+    // Whatever the noise level is to the multiples of the step.
+    for (let shift = 0; shift < step; shift++) {
+      const coarse = (one) => {
+        const bins = one.bins.map((v) => Math.min(255, Math.floor((v + shift + step / 2) / step) * step));
+        return findSignals(maxHold([{ ...one, bins }]));
+      };
+      assert.equal(coarse(line(C, [[C + 5_000, C + 7_500, -70]])).length, 1, `step ${step}, shift ${shift}`);
+    }
   }
 });
 

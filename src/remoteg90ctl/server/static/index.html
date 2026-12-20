@@ -570,14 +570,17 @@
           <option value="off">off</option>
         </select>
       </label>
-      <label title="Step between the levels (colours) of the waterfall; a coarser one uses less data: about 18 % less at 0.9 dB, 25 % at 1.4, 32 % at 1.9, 42 % at 2.8 and 48 % at 3.8 dB than at 0.5 dB">levels
+      <label title="Step between the levels (colours) of the waterfall; a coarser one uses less data: about 18 % less at 0.9 dB, 25 % at 1.4, 32 % at 1.9, 42 % at 2.8, 48 % at 3.8, 53 % at 5.6, 58 % at 7.5 and 74 % at 11.3 dB than at 0.5 dB. From 7.5 dB the noise looks coarser and seek can miss a weak station">levels
         <select id="waterfall-levels">
           <option value="1">0.5 dB</option>
           <option value="2">0.9 dB</option>
-          <option value="3" selected>1.4 dB</option>
+          <option value="3">1.4 dB</option>
           <option value="4">1.9 dB</option>
           <option value="6">2.8 dB</option>
-          <option value="8">3.8 dB</option>
+          <option value="8" selected>3.8 dB</option>
+          <option value="12">5.6 dB</option>
+          <option value="16">7.5 dB</option>
+          <option value="24">11.3 dB</option>
         </select>
       </label>
       <label><input type="checkbox" id="auto-levels" checked> auto</label>
