@@ -9,7 +9,15 @@
 // own comment; in an all-mode segment without any of these the mode is not
 // known ("?", owner's decision 2026-11-28); in a narrow (digital) segment it
 // is CW unless a word says otherwise (2026-11-29).
-export const SPOT_MODES = ["CW", "SSB", "FT8", "FT4", "RTTY", "SSTV", "DIGI"];
+export const SPOT_MODES = ["CW", "SSB", "FT8", "FT4", "RTTY", "SSTV", "WSPR", "DIGI"];
+// The modes ticked in the filter, as stored, with those the program has learnt
+// since (`known`: the ones it had then). A new mode is shown; WSPR, which was
+// part of DIGI, only where DIGI was (owner's decision 2026-12-20).
+export function filterModes(ticked, known) {
+    const kept = ticked.filter((m) => typeof m === "string");
+    const added = SPOT_MODES.filter((m) => !known.includes(m) && (m !== "WSPR" || kept.includes("DIGI")));
+    return [...kept, ...added];
+}
 // The bands a spot may be in (the G90's, as wide as any ITU region has them), kHz.
 export const SPOT_BANDS = [
     ["160m", 1800, 2000],
@@ -32,7 +40,8 @@ const MODE_WORDS = [
     [/\bFT4\b/, "FT4"],
     [/\bRTTY\b/, "RTTY"],
     [/\bSSTV\b/, "SSTV"],
-    [/\b(PSK\d*|JT65|JT9|JS8|OLIVIA|MFSK\d*|FT2|Q65|MSK144|WSPR|VARA|PACKET|DIGI)\b/, "DIGI"],
+    [/\bWSPR\b/, "WSPR"],
+    [/\b(PSK\d*|JT65|JT9|JS8|OLIVIA|MFSK\d*|FT2|Q65|MSK144|VARA|PACKET|DIGI)\b/, "DIGI"],
     [/\b(CW|WPM)\b/, "CW"],
     [/\b(SSB|USB|LSB|PHONE)\b/, "SSB"],
 ];
@@ -88,8 +97,8 @@ export function spotMode(spot, segments, dials, hints = new Map()) {
 // carries the radio's audio only in U-D and L-D, so every spot tunes one of
 // them: CW and SSB in L-D below 10 MHz and U-D above, CW with its tone at
 // CW_TONE_HZ; FT8/FT4 on their calling frequency in U-D; RTTY in L-D with the
-// mark tone on the spot; SSTV on the spot in its window's mode; other digital
-// modes in U-D with the signal at 1.5 kHz.
+// mark tone on the spot; SSTV on the spot in its window's mode; WSPR and other
+// digital modes in U-D with the signal at 1.5 kHz.
 export const DIGI_AUDIO_HZ = 1500;
 export const CW_TONE_HZ = 700;
 const DATA_LSB_BELOW_HZ = 10000000;
@@ -126,6 +135,7 @@ export function tuneFor(spot, mode, dials, rttyMarkHz) {
             // Spotted on its dial frequency, as voice: 1.5 kHz away would put its
             // tones (1.2-2.3 kHz) out of the passband.
             return { hz, mode: windowModeFor("SSTV", hz) };
+        case "WSPR":
         case "DIGI":
             return { hz: hz - DIGI_AUDIO_HZ, mode: "U-D" };
     }

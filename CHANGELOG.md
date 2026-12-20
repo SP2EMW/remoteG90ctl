@@ -21,6 +21,9 @@ section 11:
   the next CQ; it needed another press of CQ. At least one cycle is listened to
   between the last CQ in the old cycles and the first in the new ones. A QSO
   under way keeps its cycles.
+- DX cluster window: WSPR is a mode of its own in the filter, no longer part of
+  DIGI: spots with "WSPR" in the comment, and spots without a mode of the same
+  station within 1 kHz. Where DIGI was hidden, WSPR starts hidden too.
 
 ## [0.14.0rc1] — 2026-12-20
 
