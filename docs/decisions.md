@@ -1257,7 +1257,9 @@ segment with no such hint the mode is shown as "?", listed with CW or SSB
 ticked and tuned as SSB — in a CW contest CW stations fill those segments.
 29.11.2026, maintainer's decision: in a narrow (digital) segment a spot with
 no word for a digital mode is CW, not DIGI, as web clusters take it; FT8/FT4
-are still told by their calling frequencies.)
+are still told by their calling frequencies. 20.12.2026, maintainer's
+decision: WSPR is a mode of its own in the filter, told only by the word in a
+comment, not by the frequency; it is tuned as DIGI.)
 
 The Propagation window (27.11.2026) shows the solar figures (SFI, A, K) of
 the WWV and WCY reports the cluster sends by itself; nothing is asked for

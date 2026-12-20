@@ -14,7 +14,7 @@ import { CYCLE_MS, CycleCollector, cycleDepth, cycleLabel, cycleNumber, DECODE_B
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, columnTemplate, dragColumns, parseColumns } from "./columns.js";
 import { DEFAULT_MACROS, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
-import { atMostEvery, SPOT_BANDS, SPOT_MODES, recentSpots, SPOTS_KEPT, spotBand, spotMode, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
+import { atMostEvery, SPOT_BANDS, SPOT_MODES, filterModes, recentSpots, SPOTS_KEPT, spotBand, spotMode, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
 import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
 import { countryOf, otherPlaces } from "./countries.js";
@@ -8716,8 +8716,7 @@ class ClusterWindow {
                     this.stored.bands = saved.bands.filter((b) => typeof b === "string");
                 if (Array.isArray(saved.modes)) {
                     const known = Array.isArray(saved.known) ? saved.known : ["CW", "SSB", "FT8", "FT4", "RTTY", "DIGI"];
-                    const added = SPOT_MODES.filter((m) => !known.includes(m));
-                    this.stored.modes = [...saved.modes.filter((m) => typeof m === "string"), ...added];
+                    this.stored.modes = filterModes(saved.modes, known);
                 }
                 if (typeof saved.show === "boolean")
                     this.stored.show = saved.show;
@@ -8946,7 +8945,7 @@ class ClusterWindow {
         // The frequency first: the radio reports the mode with the frequency it is
         // on, and a mode sent first was remembered for the band left behind.
         this.radio.tuneTo(target.hz, true);
-        if (mode === "DIGI")
+        if (mode === "WSPR" || mode === "DIGI")
             this.radio.keepModeUnremembered(target.mode);
         if (target.mode !== this.radio.intendedMode)
             this.radio.requestMode(target.mode);

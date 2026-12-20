@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { atMostEvery, modeHints, recentSpots, spotBand, spotMode, tuneFor, windowModeFor } from "../../src/remoteg90ctl/server/static/cluster.js";
+import { atMostEvery, filterModes, modeHints, recentSpots, spotBand, spotMode, tuneFor, windowModeFor } from "../../src/remoteg90ctl/server/static/cluster.js";
 
 const DIALS = { FT8: [7_074_000, 14_074_000], FT4: [7_047_500, 14_080_000] };
 // A piece of the IARU Region 1 plan (as the server sends it).
@@ -42,6 +42,25 @@ test("the mode from a word in the comment first", () => {
   assert.equal(spotMode(spot(14070.15, "PSK31"), PLAN, DIALS), "DIGI");
   assert.equal(spotMode(spot(14025, "usb"), PLAN, DIALS), "SSB");
   assert.equal(spotMode(spot(14200, "CWOPS member"), PLAN, DIALS), "?"); // a word, not a part of one
+});
+
+test("WSPR is a mode of its own, tuned as the other digital modes", () => {
+  const named = spot(14097.1, "WSPR -21 dB");
+  assert.equal(spotMode(named, PLAN, DIALS), "WSPR");
+  assert.equal(spotMode(spot(14097.1, "wsprnet"), PLAN, DIALS), "CW"); // a word, not a part of one
+  assert.equal(spotMode(spot(14097.5), PLAN, DIALS, modeHints([named])), "WSPR"); // the same station close by
+  assert.deepEqual(tuneFor(named, "WSPR", DIALS, 458), { hz: 14_095_600, mode: "U-D" });
+});
+
+test("the stored filter: a mode new to it is shown, WSPR only where DIGI was", () => {
+  const before = ["CW", "SSB", "FT8", "FT4", "RTTY", "SSTV", "DIGI"]; // known before WSPR
+  assert.deepEqual(filterModes(["CW", "DIGI"], before), ["CW", "DIGI", "WSPR"]);
+  assert.deepEqual(filterModes(["CW", "SSB"], before), ["CW", "SSB"]);
+  // Once known, the operator's own choice stays.
+  assert.deepEqual(filterModes(["CW", "DIGI"], [...before, "WSPR"]), ["CW", "DIGI"]);
+  assert.deepEqual(filterModes(["WSPR"], [...before, "WSPR"]), ["WSPR"]);
+  // Stored before SSTV had its filter; a value that is no text is dropped.
+  assert.deepEqual(filterModes(["CW", 5], ["CW", "SSB", "FT8", "FT4", "RTTY", "DIGI"]), ["CW", "SSTV"]);
 });
 
 test("then the FT8/FT4 calling frequencies, then the band plan", () => {

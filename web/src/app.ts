@@ -69,6 +69,7 @@ import {
   atMostEvery,
   SPOT_BANDS,
   SPOT_MODES,
+  filterModes,
   type Spot,
   type SpotModeGuess,
   type ModeHints,
@@ -9012,8 +9013,7 @@ class ClusterWindow {
         if (Array.isArray(saved.bands)) this.stored.bands = saved.bands.filter((b) => typeof b === "string");
         if (Array.isArray(saved.modes)) {
           const known = Array.isArray(saved.known) ? saved.known : ["CW", "SSB", "FT8", "FT4", "RTTY", "DIGI"];
-          const added = SPOT_MODES.filter((m) => !known.includes(m));
-          this.stored.modes = [...saved.modes.filter((m) => typeof m === "string"), ...added];
+          this.stored.modes = filterModes(saved.modes, known);
         }
         if (typeof saved.show === "boolean") this.stored.show = saved.show;
       }
@@ -9238,7 +9238,7 @@ class ClusterWindow {
     // The frequency first: the radio reports the mode with the frequency it is
     // on, and a mode sent first was remembered for the band left behind.
     this.radio.tuneTo(target.hz, true);
-    if (mode === "DIGI") this.radio.keepModeUnremembered(target.mode);
+    if (mode === "WSPR" || mode === "DIGI") this.radio.keepModeUnremembered(target.mode);
     if (target.mode !== this.radio.intendedMode) this.radio.requestMode(target.mode);
   }
 
