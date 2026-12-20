@@ -164,6 +164,7 @@ import { js8Seconds, lastMessage, lastNumbered } from "./emcomm-text.js";
 import type { HeardStation } from "./emcomm-stations.js";
 import { EmcommView, type Js8Plan, type SendResult } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
+import { type NetworkStats, trafficLines } from "./traffic.js";
 import { waterfallBins } from "./waterfall-bins.js";
 import { buildPalette, coloursText, DEFAULT_COLOURS, parseColours } from "./waterfall-colours.js";
 import { sstvDialForSync, sstvTuneHint, sstvTuningLines } from "./sstv.js";
@@ -1200,7 +1201,7 @@ class Connection {
       if (period === null) this.status.classList.remove("dim");
       else this.blinkTimer = window.setInterval(() => this.status.classList.toggle("dim"), period);
     }
-    if (connected) this.status.title = `connected, ${kbps.toFixed(0)} kbit/s from the server`;
+    if (connected) this.status.title = `connected, ${kbps.toFixed(0)} kbit/s from the server before compression`;
   }
   // Receive audio frames, and what to redo after (re)connecting.
   onAudio: (frame: ArrayBuffer) => void = () => {};
@@ -2743,29 +2744,6 @@ interface ProcessStats {
   error: string | null;
 }
 
-interface Traffic {
-  waterfall: number;
-  audio: number;
-  messages: number;
-  received: number;
-}
-
-interface NetworkStats {
-  browser: Traffic;
-  server: Traffic;
-  connected_s: number;
-}
-
-const MONTH_S = 30 * 24 * 3600;
-
-function total(t: Traffic): number {
-  return t.waterfall + t.audio + t.messages + t.received;
-}
-
-function kbps(bytes: number, seconds: number): string {
-  return seconds > 0 ? `${((bytes * 8) / seconds / 1000).toFixed(0)} kbit/s` : "…";
-}
-
 interface SystemStats {
   cpu_percent: number | null;
   cpus: number | null;
@@ -3063,7 +3041,7 @@ class ResourceWindow {
   private readonly pages = el<HTMLElement>("resources-pages");
   private open = false;
   // Previous sample, for rates over the last interval.
-  private last: { at: number; browser: Traffic; server: Traffic } | null = null;
+  private last: { at: number; net: NetworkStats } | null = null;
   // Set by the page: sends a request to the server.
   send: (type: string) => void = () => {};
   // Set by the page: asks the server and waits for the answer.
@@ -3192,26 +3170,18 @@ class ResourceWindow {
     );
   }
 
-  // Rates from the difference to the previous sample; the monthly figure assumes
-  // the current rate all month (what matters on a metered mobile link).
   private showNetwork(net: NetworkStats): void {
     const now = performance.now() / 1000;
     const last = this.last;
-    this.last = { at: now, browser: net.browser, server: net.server };
-    if (last === null) {
-      this.network.textContent = "network: measuring…";
-      return;
-    }
-    const dt = now - last.at;
-    const b = net.browser;
-    const lb = last.browser;
-    const rate = (total(b) - total(lb)) / dt; // bytes/s
-    this.network.textContent =
-      `network, this browser: ${kbps(total(b) - total(lb), dt)} ` +
-      `(waterfall ${kbps(b.waterfall - lb.waterfall, dt)}, audio ${kbps(b.audio - lb.audio, dt)}, ` +
-      `other ${kbps(b.messages + b.received - lb.messages - lb.received, dt)}); ` +
-      `since connecting ${formatBytes(total(b))}; about ${formatBytes(rate * MONTH_S)}/month. ` +
-      `Whole server: ${kbps(total(net.server) - total(last.server), dt)}, total ${formatBytes(total(net.server))}`;
+    this.last = { at: now, net };
+    const lines = last === null ? ["network: measuring…"] : trafficLines(net, last.net, now - last.at, formatBytes);
+    this.network.replaceChildren(
+      ...lines.map((text) => {
+        const line = document.createElement("div");
+        line.textContent = text;
+        return line;
+      }),
+    );
   }
 }
 

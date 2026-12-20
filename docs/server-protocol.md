@@ -556,15 +556,19 @@ The listener's queue holds 0.5 s and drops the oldest frame when full. Errors:
 section, or no libopus), `invalid_value`.
 
 
-`system_stats` also carries `network`: bytes over the WebSocket for this
+`system_stats` also carries `network`: bytes of the WebSocket messages **before
+their compression** for this
 browser (`browser`) and for all browsers since the server started (`server`),
 each split into `waterfall`, `audio`, `messages` (sent) and `received`, plus
-`connected_s`. The page computes rates from consecutive samples.
+`connected_s`. `wire` has what the TCP connections really carried, after the
+compression, as the kernel counts it (`TCP_INFO`), without TLS and VPN overhead:
+`browser` and `server`, each with `sent` (to the browser) and `received`; `null`
+where the system does not tell. The page computes rates from consecutive samples.
 
 To an administrator's page `system_stats` also carries `pages`: the browser
 pages open now, longest connected first, each with `account`, `browser` (a
 short name from its `User-Agent`, e.g. `Chrome, Android`), `connected_s`,
-`sent_bytes` and `received_bytes`. Other accounts do not get it.
+`sent_bytes` and `received_bytes` (as in `wire` when it is known). Other accounts do not get it.
 
 
 ## Voice from the browser

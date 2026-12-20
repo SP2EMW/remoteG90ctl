@@ -91,6 +91,7 @@ from remoteg90ctl.server.waterfall import (
     SPEEDS,
     Subscriber,
 )
+from remoteg90ctl.server.wire import Wire, WireMeter
 
 logger = logging.getLogger(__name__)
 
@@ -226,7 +227,7 @@ class ConfigFiles:
 
 @dataclass
 class Traffic:
-    """Bytes over browser WebSockets, by kind (waterfall lines, audio, messages)."""
+    """Bytes over browser WebSockets before the compression, by kind."""
 
     waterfall: int = 0
     audio: int = 0
@@ -280,6 +281,7 @@ class WebTransport:
         self._runner: web.AppRunner | None = None
         self._sockets: set[web.WebSocketResponse] = set()
         self.traffic = Traffic()  # all browsers since the server started
+        self._closed_wire = Wire()  # the link's bytes of the pages closed since
 
     def make_app(self) -> web.Application:
         app = web.Application(middlewares=[self._same_origin_only])
@@ -412,6 +414,10 @@ class WebTransport:
             session,
             outgoing,
             self.traffic,
+            wire=WireMeter(
+                None if request.transport is None else request.transport.get_extra_info("socket")
+            ),
+            all_wire=self._all_wire,
             pages=self._open_pages if account.admin else None,
             session_live=lambda: session_id in self._accounts.session_ids(account.callsign),
         )
@@ -434,6 +440,7 @@ class WebTransport:
                 self._sockets.discard(ws)
                 self._pages.pop(ws, None)
                 self._page_clients.pop(ws, None)
+                self._closed_wire += client.wire.read() or Wire()
                 await ws.close()
                 # Why the page went, for the System log window (owner's request
                 # 2026-12-02: a phone's page dropping in the background).
@@ -441,6 +448,13 @@ class WebTransport:
         return ws
 
     # Accounts and sessions (D48)
+
+    def _all_wire(self) -> Wire:
+        """The link's bytes of every browser since the server started."""
+        total = self._closed_wire
+        for _, _, client in self._page_clients.values():
+            total += client.wire.read() or Wire()
+        return total
 
     def _open_pages(self) -> list[dict[str, object]]:
         """The open browser pages, longest connected first (Resources, admin only)."""
@@ -466,6 +480,7 @@ class WebTransport:
     async def _check_sessions(self) -> None:
         while True:
             await asyncio.sleep(SESSION_CHECK_S)
+            self._all_wire()  # a connection lost later keeps about its last count
             for ws, (callsign, session) in list(self._pages.items()):
                 if session not in self._accounts.session_ids(callsign):
                     logger.info("session_ended", extra=kv(account=callsign))
@@ -967,6 +982,8 @@ class _WebClient:
         outgoing: Outbox,
         server_traffic: Traffic,
         *,
+        wire: WireMeter,
+        all_wire: Callable[[], Wire],
         pages: Callable[[], list[dict[str, object]]] | None = None,
         session_live: Callable[[], bool] | None = None,
     ) -> None:
@@ -978,6 +995,8 @@ class _WebClient:
         self._close_after: object = None  # the answer after which the page is closed
         self._traffic = Traffic()  # this browser since it connected
         self._server_traffic = server_traffic
+        self.wire = wire  # what the link really carried, after the compression
+        self._all_wire = all_wire
         self._connected_at = time.monotonic()
         self._tailscaled: int | None = None  # its pid, for the resource window
         self._ws = ws
@@ -1251,14 +1270,19 @@ class _WebClient:
     def summary(self) -> dict[str, object]:
         """This page's connection: how long and how many bytes each way."""
         t = self._traffic
+        wire = self.wire.read()
         return {
             "connected_s": round(time.monotonic() - self._connected_at, 1),
-            "sent_bytes": t.waterfall + t.audio + t.messages,
-            "received_bytes": t.received,
+            "sent_bytes": t.waterfall + t.audio + t.messages if wire is None else wire.sent,
+            "received_bytes": t.received if wire is None else wire.received,
         }
 
     def _network(self) -> dict[str, object]:
+        wire = self.wire.read()
         return {
+            "wire": None
+            if wire is None
+            else {"browser": wire.as_dict(), "server": self._all_wire().as_dict()},
             "browser": self._traffic.as_dict(),
             "server": self._server_traffic.as_dict(),
             "connected_s": round(time.monotonic() - self._connected_at, 1),

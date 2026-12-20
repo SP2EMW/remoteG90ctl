@@ -27,6 +27,10 @@ section 11:
   a quarter wider than 1024 or 2048 pixels takes that many points instead of
   twice as many while the whole band is in view (most phones: about half the
   data). Zoomed in, the picture has the points it had.
+- Resources window: the network figures are what the link really carried, after
+  the compression; they were counted before it, so a coarser "levels" or a
+  better compressed waterfall did not show. The parts (waterfall, audio, other)
+  are still before the compression and say so.
 - FT8/FT4 and JS8: while they receive, the waterfall has 4096 points per line
   (was 2048 on most screens), so their 3.2 kHz of the band are sharper, for
   about 2 kB/s more.

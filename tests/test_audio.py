@@ -235,6 +235,8 @@ async def test_network_usage_is_counted_per_browser_and_server(
     assert browser["received"] > 0
     assert server["audio"] >= browser["audio"]
     assert network["connected_s"] > 0
+    assert network["wire"]["browser"]["sent"] > 0
+    assert network["wire"]["server"]["sent"] >= network["wire"]["browser"]["sent"]
     await ws.close()
 
 
