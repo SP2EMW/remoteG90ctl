@@ -32,6 +32,10 @@ section 11:
   the compression; they were counted before it, so a coarser "levels" or a
   better compressed waterfall did not show. The parts (waterfall, audio, other)
   are still before the compression and say so.
+- The server's log says how long each gap in the voice sent to the radio was
+  (`tx_audio_resumed`: `silent_ms`, how much of it the network held the voice
+  back, `late_ms`, and how many frames then came at once), to choose the
+  margin for a link with gaps.
 - FT8/FT4 and JS8: while they receive, the waterfall has 4096 points per line
   (was 2048 on most screens), so their 3.2 kHz of the band are sharper, for
   about 2 kB/s more.
