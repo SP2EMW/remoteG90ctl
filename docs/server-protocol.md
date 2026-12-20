@@ -267,7 +267,7 @@ here:
 
 | Type | Fields | Response fields |
 |---|---|---|
-| `waterfall_subscribe` | `bins`: power of two from 256 to `iq.fft_size`; optional `speed`: `fast` (default), `medium`, `slow`, `slower` or `slowest`; optional `level_step`: 1 (default), 2, 3, 4, 6 or 8 | `bins`, `speed`, `level_step`, `line_rate` (lines per second actually sent); binary waterfall frames follow |
+| `waterfall_subscribe` | `bins`: power of two from 256 to `iq.fft_size`; optional `speed`: `fast` (default), `medium`, `slow`, `slower` or `slowest`; optional `level_step`: 1 (default), 2, 3, 4, 6, 8, 12, 16 or 24 | `bins`, `speed`, `level_step`, `line_rate` (lines per second actually sent); binary waterfall frames follow |
 | `audio_subscribe` | `codec` (`opus` or `raw`), `bitrate` (8, 16, 24, 32 or 48 kbit/s for Opus), optional `complexity` (the Opus encoder's 0-10, default 10: lower costs the server less CPU) | `codec`, `bitrate`, `sample_rate` (48000); WebSocket only; one listener for the whole server, a second gets `audio_busy` |
 | `audio_unsubscribe` | — | — |
 | `waterfall_unsubscribe` | — | — |

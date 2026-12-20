@@ -2381,7 +2381,9 @@ const ALC_TITLE =
 // Pause after the last keystroke in the power field before it is sent.
 const SPEED_KEY = "remoteg90ctl.waterfallSpeed";
 const LEVELS_KEY = "remoteg90ctl.waterfallLevels";
-const DEFAULT_LEVELS = "3"; // 1.4 dB: a quarter less data, no visible difference
+// 3.8 dB: nearly half the data, no difference seen at the station (owner's
+// decision 2026-12-20).
+const DEFAULT_LEVELS = "8";
 const VIEW_REST_MS = 400;
 // Connection dot: one blink per second for every KBPS_PER_HZ kbit/s received,
 // kept between a slow pulse and three blinks a second, the most WCAG allows.
