@@ -15,312 +15,161 @@ section 11:
 
 ## [Unreleased]
 
+## [0.14.0rc1] — 2026-12-20
+
+A release candidate after 0.13.0rc4: every part of the program was reviewed
+and what the reviews found was repaired. The guard now has a system user of
+its own, a radio that does not answer is left alone while it starts, and an
+update that does not work goes back by itself.
+
+**When you update:**
+
+- **Use the `curl` command** (docs/install.md, section 0).
+  `sudo ~/remoteG90ctl/install.sh` of 0.13.0rc4 and earlier does not update.
+  Have the radio in SSB: the restart keys it for an instant.
+- **Reload every open page**, on the phone too (server protocol version 2).
+- Reading the TX log now needs `sudo`.
+- On a computer with a desktop run `sudo remoteg90ctl setup` once more: it
+  keeps the system's sound off the radio's sound card.
+- If you moved a station with an earlier release, take `tx.jsonl` from the old
+  backup before you delete it: the restore left it there (docs/install.md 8.4).
+- Going back to an older release means no transmitting for 10 minutes once
+  (it cannot read the new duty history).
+
+**Tried on the radio** (one G90, remote station): the update itself, FT8, FT4
+and JS8, voice and antenna tuning. **Not tried on the radio yet:** **radio is
+on** after switching the radio off and on, JS8 stopped by a hidden page, the
+callsign stamp on SSTV pictures, and a `config.toml` uploaded from the page.
+
 ### Safety
 
-- **A hidden page transmits no JS8** (decisions.md D68, owner's decision):
-  another browser tab or a locked phone stops a JS8 message under way and
-  clears HB and AUTO, as FT8/FT4, RTTY and SSTV already stopped. Until now
-  heartbeats and automatic replies could go on for up to 6 minutes.
-- **The end of a transmission no longer holds the server up** (from the final
-  review): the server waits for the sound card beside its other work, not
-  instead of it. A card that did not answer stopped everything, the receive
-  audio included, for a second. PTT is released as before, after the tail of
-  the last word and at the latest after about a second.
-- **Server protocol version 2** (docs/server-protocol.md): a page that was open
-  before this update has to be **reloaded**; it says so instead of failing on
-  the first PTT.
-- A `config.toml` from the page may not change `cluster.socket_path`
-  (decisions.md D72), and no two sockets may have the same path: the DX
-  cluster's link could have taken the server's place at the guard.
-- **A flood from the DX cluster no longer holds back a transmission's
-  messages** (from a review of the network services): answers and the events
-  of a lease go to the page before spots and System log lines, which have a
-  limit while they wait. On a slow link the answer to PTT could come seconds
-  late, and the lease ended without a renewal. Solar reports are written to
-  disk at most once a minute, not each one at once, which could stop the
-  server for almost a second.
-- **A radio that does not answer is left alone** (decisions.md D74): after five
-  questions in a row without an answer the server sends it nothing more, since
-  CI-V traffic while the G90 boots is said to hang it, and refuses to transmit
-  or tune. When the radio has finished starting, click **radio is on** on the
-  page or run `remoteg90ctl radio-on`.
-- **The guard has a user of its own** (decisions.md D73, owner's decision
-  after a review of the deployment): the server can no longer write the
-  guard's lockout, duty history or TX log, nor signal the guard, and the guard
-  serves connections of the server's user only. Until now any program of the
-  operator's account could connect to the guard while the server was down. The
-  installer moves an existing station over: it adds the user
-  `remoteg90ctl-guard`, changes `guard.socket_path` in `config.toml`, and
-  goes back by itself if the services do not come up. Reading the TX log now
-  needs `sudo`.
-- A `config.toml` is taken only from the server itself, no longer from any
-  program of the operator's account, and a file from the page may not change
-  `radio.ptt_line`, `radio.identity`, `server.listen` or
-  `server.allowed_hosts` either.
+The guard:
+
+- **The guard has a user of its own** (decisions.md D73): the server can no
+  longer write the guard's lockout, duty history or TX log, nor signal it, and
+  the guard serves the server's user only. Until now any program of the
+  operator's account could connect to it while the server was down. The
+  installer moves an existing station over and goes back by itself if the
+  services do not come up.
+- **The duty history survives a step of the wall clock** (D31;
+  `tx_history.json` format 2): a clock stepped forward, followed by a restart
+  of the guard, could forget the window and allow more than 420 s in 600 s.
+- **Antenna tuning** (D43): refused when the duty history cannot be saved;
+  until now it still went out. A guard restart during a tuning blocks
+  transmitting, changes of the radio and the next tuning until the end of its
+  30 s, not for a whole window. (Both found by ALIGN-Tony in a fork; fixed
+  here with our own code.) The lockout after a tuning longer than 30 s, the 10 s
+  between tunings and the end of an interrupted tuning in the TX log survive a
+  restart or a failed write; a tuning no longer drops earlier transmissions
+  from the history.
 - After repeated failures the guard's restarts come ever less often (2 s to
-  60 s, with systemd 254 or newer): every start keys the radio for an instant.
-- Both services may use only the system calls an ordinary service needs.
-- **The setup leaves no program running with transmitting on** (decisions.md
-  D56, from a review of the deployment): after the test transmissions the
-  services are stopped, however that part ends — done, left out, Ctrl+C or a
-  lost SSH session. Until now an interrupted setup wrote transmitting off into
-  the file while the guard went on with it switched on.
-- `remoteg90ctl setup`, which runs as root, no longer writes through links
-  that a service or a user may have put in its own directories: the
-  checklist's result, the moved TX log and the WirePlumber rules.
-- **A restored backup brings the TX log, and never transmitting switched on**
-  (AGENTS.md rule 7, from a review of the deployment): `deploy/restore.sh`
-  left the TX log in the archive although it said it had restored it. **If you
-  moved a station with an earlier release, do not delete the old archive
-  before taking `tx.jsonl` from it** (docs/install.md 8.4). Transmitting and
-  antenna tuning are now off after every restore and the hardware checklist's
-  result stays behind, since it was made on another computer. The installer
-  checks the archive before it stops the services (`restore.sh --check`), and
-  starts them again if the restore fails.
-- **Only the administrator changes a QTH locator** (decisions.md D54, owner's
-  decision after a review of the data): the locator sets an account's ITU
-  region and so the bands it may transmit in. The administrator sets it for
-  any account in the Account window or with `remoteg90ctl user locator
-  CALLSIGN LOCATOR`; another account's settings import leaves its locator as
-  it is. `remoteg90ctl user passwd --password` warns that the password shows
-  in `ps` and the shell's history (better typed when asked).
-- **A config.toml from the page cannot move the state or switch
-  transmitting on** (decisions.md D72, owner's decision after a review of
-  the data): it may not change where the guard and the server keep their
-  state and logs, the radio's port and backend, or the tailnet identity
-  check, and may turn `allow_transmit` and `allow_atu_tune` off but not on.
-  These are changed by hand over SSH. The guard and the server refuse to
-  start with their state or the TX log in memory or under `/tmp` or `/run`,
-  where a restart would forget the lockout, the duty history and the
-  accounts.
-- **The page never keeps a lease without a signal** (from a review of the
-  page): a microphone that goes away during PTT (a Bluetooth headset) ends
-  the transmission with a message, and the next PTT opens it again; before,
-  every later PTT keyed the radio without sound until the page was reloaded.
-  An unexpected error while an FT8/FT4, JS8, RTTY or SSTV transmission starts
-  now stops it and gives the lease back.
-- **Security headers on every answer** (decisions.md D34, from a review of
-  the page): a Content Security Policy (only the server's own scripts,
-  styles and connections, plus PSK Reporter's feed for "Heard by"; no
-  frames), `X-Content-Type-Options: nosniff` and `Referrer-Policy:
-  no-referrer`. A future mistake that put received text into the page as HTML
-  could not run a script, and no other site can show the page in a frame.
-- **PTT from the keyboard only outside text fields** (from a review of the
-  page): left Ctrl + left Alt no longer transmits while you type in a field
-  or an open dialog (on Windows that pair is AltGr for Polish letters), and
-  any other key pressed while they are held ends the transmission. The
-  operator watchdog counts only real clicks and key presses, not a key held
-  down and repeating.
-- **Antenna tuning without a saved duty history is refused** (rule 4,
-  decisions.md D43): the guard saves the longest tuning (30 s) before asking
-  the radio to tune; when that save failed, the tuning still went out. Now
-  nothing goes to the radio and the TX log gets `atu_tune_end` with `reason`
-  `history_not_saved`.
-- A guard restart during a tuning now blocks transmitting until the end of
-  that tuning's 30 s, which still count in full, instead of for the whole
-  600 s window as if the clock had gone back.
-- Both found by ALIGN-Tony in a fork; fixed here with our own code.
-- From a review of the guard (D43): after a restart during a tuning the guard
-  also refuses changes of the radio (frequency, mode, power) and the next
-  tuning until the tuning's longest end, and `status` shows it as tuning. The
-  lockout after a tuning longer than 30 s survives a restart even when
-  `lockout.json` cannot be written (the run marker carries it, as for the
-  180 s limit). A tuning frame whose write fails counts as a tuning, since it
-  may have reached the radio. The TX log gets the end of a tuning interrupted
-  by a stop or a crash. A tuning no longer drops earlier transmissions still
-  in the duty window from the history, and state files are written in full
-  even when the system writes them in parts.
-- **The band check sees where the radio really is** (decisions.md D54, from a
-  review of the server): a change of frequency, mode, VFO or split already
-  under way when a transmission or an antenna tuning starts (from another page
-  of the same account, the CLI, or the restore after login) now reaches the
-  radio before the band check reads it. Until now it could land after the
-  check: a tuning could go out outside the band, and a transmission keyed for
-  a moment before the check after the grant ended it. A page that is closing
-  can no longer start a transmission.
-- **Failures while transmitting end the transmission** (from a review of the
-  server): an error in the generator of an RTTY, SSTV, FT8/FT4 or JS8 signal
-  now ends the lease at once (`…_playback_failed`) instead of keeping the
-  radio keyed without sound until the operator watchdog or the 180 s limit. A
-  sound card that fails to open with any error refuses the transmission as
-  `audio_unavailable`; before, some errors left the page without answers. A
-  page's transmit requests check that its login session still lives, rather
-  than every 30 s. When the guard has released PTT, what the card still
-  buffers is dropped. A grant from the guard without its limits is given
-  back at once.
-- **No sound server takes the radio's sound card** (AGENTS.md section 3, from
-  a review of the deployment): the udev rules of the two cards now keep
-  PipeWire and PulseAudio off them for every account and on the login screen,
-  not only WirePlumber of one account. On a desktop run `sudo remoteg90ctl
-  setup` once more; the installer says so.
-- **PipeWire leaves the DE-19's sound card alone** (AGENTS.md section 3, from
-  a review of the server): on a computer with a desktop, `remoteg90ctl setup`
-  now writes a WirePlumber rule for the DE-19's card too, not only for the
-  I/Q card, so no sound of the system or of another program reaches the
-  radio's audio input, and PipeWire cannot hold the card the server opens.
-  Run `remoteg90ctl setup` again, or copy
-  `deploy/wireplumber/51-remoteg90ctl-radio.*` (docs/install.md). Not needed
-  on DietPi without a desktop.
-- **The server stamps the callsign on every SSTV picture** (decisions.md D66,
-  owner's decision after a review of the server): the account's callsign, in
-  white on a small black box in the top right corner, besides the page's own
-  "de <callsign>". The page draws the same stamp in its preview, so the
-  preview is still what goes out. The operator watchdog and the JS8 HB and
-  AUTO checkboxes are kept by the page, and decisions D53 and D68 now say so.
-- **A browser's lease says what it is for** (decisions.md D53, owner's
-  decision after a review of the server): `tx_request` from a page names its
-  `purpose`, `voice` or `digital`. A voice lease plays the page's audio and
-  none of the server's signals; a digital lease plays only the FT8/FT4, JS8,
-  RTTY and SSTV signals the server makes. The page's audio can no longer
-  carry a ready-made digital signal past the server's clock and tone checks.
-  Reload open pages after the update: an older page's request is refused.
-- **The duty history survives a step of the wall clock** (decisions.md D31):
-  `tx_history.json` (format version 2) also keeps the time in the monotonic
-  clock of the boot that wrote it, and a restart in the same boot uses that.
-  Until now a clock stepped forward (chrony correcting a wrong clock) followed
-  by a guard restart could forget the window and allow more than 420 s in
-  600 s. After a reboot the wall clock is used, as before. Each interval also
-  says whether it is a transmission or a tuning, so the 10 s between tunings
-  survive a restart. The older format is still read; going back to an older
-  release reads the new file as unreadable, which means no transmitting for
-  10 minutes once.
-- A microphone that cannot be opened (no permission) says so, and PTT is
-  not left held.
-- The FT8/FT4 TX tone and level are kept within their limits also when they
-  come from stored or imported settings.
-- Importing a large ADIF file no longer holds the server up for seconds, so
-  that a transmission in another tab of the account goes on being renewed,
-  also when a QSO is saved meanwhile. It is written in parts: an import that
-  breaks off leaves the QSOs added so far, and the same file again skips them.
-- `radio.port` must name a device in `/dev/serial/by-id/` itself: `..` or a
-  subdirectory, which could lead to a numbered device, is refused.
-- **A restored backup brings back no login session** (from the final review):
-  one ended since the copy was made, by a new password or a logout, was valid
-  again. Everybody logs in again after a restore. The passwords are those of
-  the copy; the restore says so.
-- The refusal to start with the state in memory or under `/tmp` sees links
-  and `..` that lead there as well.
+  60 s, systemd 254 or newer): every start keys the radio for an instant.
+
+Transmitting:
+
+- **A radio that does not answer is left alone** (D74): after five questions in
+  a row without an answer the server sends it nothing more and refuses to
+  transmit or tune, since CI-V traffic while the G90 starts can upset it. When
+  the radio has started, click **radio is on** on the page or run
+  `remoteg90ctl radio-on`.
+- **The band check sees where the radio really is** (D54): a change of
+  frequency, mode, VFO or split under way when a transmission or tuning starts
+  now reaches the radio first. A tuning could go out outside the band.
+- **A hidden page transmits no JS8** (D68): another browser tab or a locked
+  phone stops a message under way and clears HB and AUTO, as the other modes
+  already stopped.
+- **A lease says what it is for** (D53): voice or digital. The page's audio
+  cannot carry a ready-made digital signal past the server's checks of the
+  clock and the tone.
+- **A failure ends the transmission** instead of keeping the radio keyed
+  without sound: an error in a signal's generator, a sound card that does not
+  open, a microphone that goes away, an error while a transmission starts. A
+  login session that has ended cannot transmit.
+- **The server stamps the callsign on every SSTV picture** (D66), in the top
+  right corner; the preview shows it.
+- **PTT from the keyboard only outside text fields** and dialogs (left Ctrl +
+  left Alt is AltGr in Windows); another key pressed meanwhile ends the
+  transmission. The operator watchdog counts only real clicks and key presses.
+- **Nothing holds back a renewal of the lease:** not a flood from the DX
+  cluster, a large ADIF import, a QSO saved during one, or a sound card that
+  does not answer.
+- **No sound server takes the radio's sound cards** (PipeWire, PulseAudio), so
+  that no sound of the system can reach the radio.
+- The FT8/FT4 TX tone and level stay within their limits also when they come
+  from stored or imported settings.
+
+Accounts, configuration and installation:
+
+- **Only the administrator changes a QTH locator** (D54), which sets the bands
+  an account may transmit in: in the Account window or with `remoteg90ctl user
+  locator CALLSIGN LOCATOR`.
+- **A `config.toml` from the page** (D72) cannot switch transmitting or tuning
+  on, only off, nor change the radio's port, PTT line, identity and backend,
+  where the state, logs and sockets are, or who may reach the page. It is taken
+  only from the server itself.
+- The guard and the server refuse to start with their state in memory or under
+  `/tmp` or `/run`, also through a link, and with two equal socket paths.
+  `radio.port` must name a device in `/dev/serial/by-id/` itself.
+- **A restored backup brings the TX log, and never transmitting switched on.**
+  It said it had restored the log, and had not. The checklist's result and the
+  login sessions stay behind; the passwords are those of the copy.
+- **The setup leaves no program running with transmitting on**, however its
+  test transmissions end, and as root follows no links.
+- **Security headers on every answer** (D34): only the server's own scripts
+  run, and no other site can show the page in a frame.
+- The services may use only the system calls an ordinary service needs.
 
 ### Added
 
-- **withdraw consent** beside "Heard by" in the Propagation window
-  (decisions.md D70): ends the connection to PSK Reporter and forgets that
-  the account agreed to it; the next Start of FT8/FT4 asks again. Until now a
-  consent once given could not be taken back.
-- **An update that does not work goes back by itself** (from a review of the
-  deployment): when the new version refuses the configuration, or the guard
-  and the server do not run with it, the installer puts the earlier version
-  back from a copy on the disk and starts it, so that a remote station is not
-  left without a program.
+- **An update that does not work goes back by itself:** when the new version
+  refuses the configuration, or the guard and the server do not run with it,
+  the installer puts the earlier version back. The restart and the check go on
+  when the SSH session breaks; the result is in `~/remoteg90ctl-install.log`.
+- **withdraw consent** beside "Heard by" (D70): ends the connection to PSK
+  Reporter and forgets the account's consent. A settings file no longer
+  carries it.
 
 ### Changed
 
-- The ADIF export holds ASCII only, as the ADIF specification asks of an
-  `.adi` file: Polish and other letters lose their marks ("Łódź" → "Lodz")
-  (decisions.md D30). An ADIF import reads a file that is not UTF-8 as
-  CP1250 instead of cutting fields short.
+- **Server protocol version 2** (docs/server-protocol.md): a lease's purpose,
+  and the locator set by the administrator only. An older page is told to
+  reload.
+- The ADIF export holds ASCII only, as the specification asks ("Łódź" →
+  "Lodz", D30). An import reads a file that is not UTF-8 as CP1250. An import
+  that breaks off keeps the QSOs added so far; the same file again skips them.
 
 ### Fixed
 
-- A broken sample from the browser's audio decoder is played as silence. It
-  would have silenced RTTY and CW reading and the listening until they were
-  started again; it has never been seen to happen.
-- **Documentation** (from a review of it): the README said that the
-  configuration caps the power. It caps what the program sets; the power set
-  on the radio itself goes on the air. The README and the install guide say
-  that they describe `main`, not the newest release; the Polish guide gives
-  the names as they are on the page; wrong section numbers and a few
-  tooltips are corrected.
-- **What the page shows** (from a review of the interface):
-  - after a refused change split and ATU go back to what the radio has;
-  - FT8/FT4 decodes of the band just left no longer appear under the new one,
-    where a click would have called the station on the wrong band;
-  - a refused deletion of a QSO says so, and the open log is read again after
-    the connection comes back;
-  - clicks on the CW and DX cluster lists are no longer lost while the list
-    is drawn anew;
-  - the FT8 and beacon scans count a band only once the radio has reported
-    its frequency, and stop if it does not within 15 s;
-  - `/R` (a rover) is no longer taken for European Russia;
-  - the band list and the memory of each band use the bands of the account's
-    ITU region (160, 80 and 40 m are wider in Regions 2 and 3); in Region 1,
-    and in where the page may transmit, nothing has changed;
-  - the error window gives UTC, the connection dot blinks at most three times
-    a second, and controls without a name have one for screen readers.
-- **Decoders in the browser** (from a review of the interface):
-  - the CW window lists a strong station once; until now it could take up to
-    seven of the eight places;
-  - FT8, FT4 and JS8 go on at once after the station's clock was set back,
-    instead of staying silent until it caught up;
-  - FT8 and FT4 filter the audio before they bring it to the decoder's rate,
-    as JS8 does, so that noise above 6 kHz does not fold onto weak signals;
-  - the JS8 decoder starts again after it could not be loaded, and "no
-    receive audio" no longer shows right after Start;
-  - the text kept for a CW signal and the JS8 list of stations heard (300)
-    have a limit.
-- **Logging in to a DX cluster** (from a review of the network services): a
-  welcome that ends in "call" or "login" no longer drops the connection, a
-  cluster that asks for a password is shown as a failed login instead of
-  "connected", and after the station's clock was set back the solar figures
-  are asked for again within an hour. The cluster's service may use only the
-  system calls an ordinary service needs, as the other two.
-- **A DX cluster that sends far too much** (from a review of the network
-  services): it is read at most 100 lines a second on average, one line made
-  for it no longer keeps the cluster process busy for half a second, its
-  service has a limit of processor time and memory, and the page draws new
-  spots at most once a second and keeps the newest 2000, as the server does.
-- **A dropped SSH session no longer breaks off an update**: the restart, the
-  check that the services run and the way back to the earlier version run in a
-  session of their own (the result: `~/remoteg90ctl-install.log`), and an update
-  stopped earlier puts the earlier version back to the end.
-- The installer no longer takes a Debian without a desktop (DietPi) for a
-  computer with one, and no longer warns there about the computer's own sound.
-- The server starts also when the guard fails its first start, and connects
-  when the guard is up; until now it stayed off.
 - **An open page no longer floods the server and the radio when the radio does
-  not answer**: every failed read made the page ask for seven more, so with
-  the radio off or unplugged the requests multiplied without end, the server
-  ran at full load and its memory grew by the minute. The page now reads the
-  radio again only after a change the radio refused, and the server closes a
-  page with more than 300 requests waiting. Reload open pages after the
-  update.
-- The setup checks that ModemManager really leaves the radio's port alone, not
-  only that the udev rule's file is there.
-- The uninstaller removes a package it once added only when nothing else
-  needs it: before, programs installed since could go with it, without a
-  question. It leaves your own `tailscale serve` entries and a checkout with
-  changes of yours alone, goes on when the account it was installed for is
-  gone, and removes Tailscale last, since the connection may run over it.
-- **`sudo ~/remoteG90ctl/install.sh` updates the program** (from a review of
-  the deployment): it installed the code it already had and called it up to
-  date, and ignored `REMOTEG90CTL_RELEASE` and `REMOTEG90CTL_BRANCH`. **From
-  releases up to 0.13.0rc4 update with the `curl` command** (docs/install.md),
-  which worked all along. A checkout you cloned yourself is installed as it
-  is, and says so.
-- `/opt/remoteg90ctl` gets exactly the commit that is being installed; it
-  used to take it from the directory of the first installation.
-- An update keeps the udev rules the setup wrote for this computer's sound
-  cards.
-- An update waits for a transmission to end before it restarts the services,
-  and warns when the radio is not in SSB (a restart keys it for an instant).
-- The installer runs git in your checkout as you, not as root, and builds the
-  program with exact versions of the build tools.
-- The setup no longer stops with an error when the user has no group of the
-  same name, and leaves no directories of root's in `~/.config`.
-- Failed logins sent at once count as failures before the password is
-  checked, so they can no longer all slip past the growing delay together.
-- An account's page settings together stay small enough to be imported
-  again from an exported file.
-- A config.toml uploaded from the page is written whole or not at all: on a
-  nearly full disk the file and its copy could be cut short before.
-- Text that is not valid Unicode in a password or an uploaded config.toml is
-  refused (`invalid_value`) instead of failing with an error 500.
-- Importing settings no longer carries the consent to connect to PSK
-  Reporter for "Heard by" (decisions.md D70).
-- SSTV no longer stays "starting…" when the browser cannot draw the picture.
-- A request on which the server fails gets the error `internal_error`, and
-  the page's or the CLI's later requests are still answered. FT8/FT4 and
-  JS8 signals are made off the server's event loop.
+  not answer:** each failed read asked for seven more, without end.
+- **Decoders:** the CW window lists a strong station once, not up to seven
+  times; FT8, FT4 and JS8 go on at once after the station's clock was set back;
+  FT8/FT4 audio is filtered before decoding, as JS8 was; the JS8 decoder starts
+  again after it could not be loaded.
+- **The page:** split and ATU go back to what the radio has after a refusal;
+  FT8/FT4 decodes of the band just left no longer appear under the new one;
+  clicks on the CW and DX cluster lists are not lost; a refused deletion of a
+  QSO says so; the band scans count a band only once the radio is there, and
+  stop if it does not report it within 15 s; `/R` is no longer European Russia;
+  the band list follows the account's ITU region; the error window gives UTC.
+- **DX cluster:** a welcome ending in "call" no longer drops the login, a
+  request for a password is shown as a failed login, and a cluster that sends
+  too much is read slowly.
+- **`sudo ~/remoteG90ctl/install.sh` updates the program**, installs exactly
+  the chosen version, keeps the sound cards' rules, and waits for a
+  transmission to end. It runs git as you, not as root.
+- The uninstaller leaves programs, `tailscale serve` entries and changed
+  checkouts of yours alone.
+- The server starts also when the guard fails its first start.
+- A request on which the server fails gets an error answer (`internal_error`),
+  and later ones are still answered. Text that is not valid Unicode is refused
+  instead of failing.
+- A `config.toml` from the page is written whole or not at all, also on a
+  nearly full disk.
+- Failed logins sent at once no longer slip past the growing delay.
+- **Documentation:** the README said that the configuration caps the power. It
+  caps what the program sets; the power set on the radio itself goes on the
+  air.
 
 ## [0.13.0rc4] — 2026-12-17
 
