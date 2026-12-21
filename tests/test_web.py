@@ -287,6 +287,51 @@ async def test_subscribed_browser_receives_lines(
     await ws.close()
 
 
+async def lines_within(ws: Any, seconds: float) -> int:
+    """Waterfall lines received in ``seconds``, answers and events skipped."""
+    lines = 0
+    end = asyncio.get_running_loop().time() + seconds
+    while (left := end - asyncio.get_running_loop().time()) > 0:
+        try:
+            message = await ws.receive(timeout=left)
+        except TimeoutError:
+            break
+        if message.type is WSMsgType.BINARY and message.data[0] == 0x01:
+            lines += 1
+    return lines
+
+
+@pytest.mark.parametrize("pause_tx", [True, False])
+async def test_pause_on_tx_sends_no_lines_while_transmitting(
+    web: tuple[System, TestClient[Any, Any]], pause_tx: bool
+) -> None:
+    """Owner's decision 2026-12-21: the I/Q output shows nothing useful then."""
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    answer = await ask(ws, "waterfall_subscribe", bins=256, pause_tx=pause_tx)
+    assert answer["pause_tx"] is pause_tx
+    assert await lines_within(ws, 0.3) > 0
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
+    await lines_within(ws, 0.1)  # lines already on their way
+    during = await lines_within(ws, 0.4)
+    assert (during == 0) is pause_tx
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    assert await lines_within(ws, 0.4) > 0  # back by itself
+    await ws.close()
+
+
+@pytest.mark.parametrize("pause_tx", [1, "true", None])
+async def test_bad_pause_tx_is_refused(
+    web: tuple[System, TestClient[Any, Any]], pause_tx: object
+) -> None:
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    answer = await ask(ws, "waterfall_subscribe", bins=256, pause_tx=pause_tx)
+    assert answer["error"] == "invalid_value"
+    await ws.close()
+
+
 @pytest.mark.parametrize(("speed", "every"), list(SPEEDS.items()))
 async def test_speed_lowers_the_line_rate(
     web: tuple[System, TestClient[Any, Any]], speed: str, every: int

@@ -1030,6 +1030,8 @@ class Connection {
         // The step between the levels sent, in the server's 0.47 dB units: a coarser
         // one compresses better (owner's decision 2026-12-20).
         this.levelsSelect = el("waterfall-levels");
+        // No lines while transmitting (owner's decision 2026-12-21); off by default.
+        this.pauseTx = el("waterfall-pause-tx");
         this.bins = 0; // points per line last asked for; 0: none
         this.fftSize = null; // the most the server can send
         // Connects only while logged in (decisions.md D48): the server refuses /ws
@@ -1066,6 +1068,11 @@ class Connection {
             this.levelsSelect.value = DEFAULT_LEVELS;
         this.levelsSelect.addEventListener("change", () => {
             saveSetting(LEVELS_KEY, this.levelsSelect.value);
+            this.subscribe();
+        });
+        this.pauseTx.checked = loadSetting(PAUSE_TX_KEY) === "1";
+        this.pauseTx.addEventListener("change", () => {
+            saveSetting(PAUSE_TX_KEY, this.pauseTx.checked ? "1" : "0");
             this.subscribe();
         });
         // Once the gesture has come to rest, not at every step of it.
@@ -1119,7 +1126,12 @@ class Connection {
         }
         this.bins = this.wantedBins();
         const level_step = Number(this.levelsSelect.value);
-        this.send("waterfall_subscribe", { bins: this.bins, speed: this.speedSelect.value, level_step });
+        this.send("waterfall_subscribe", {
+            bins: this.bins,
+            speed: this.speedSelect.value,
+            level_step,
+            pause_tx: this.pauseTx.checked,
+        });
     }
     wantedBins() {
         return waterfallBins({
@@ -2201,6 +2213,7 @@ const ALC_TITLE = "ALC (CI-V 15 13), read every 0.5 s while transmitting, as the
 // Pause after the last keystroke in the power field before it is sent.
 const SPEED_KEY = "remoteg90ctl.waterfallSpeed";
 const LEVELS_KEY = "remoteg90ctl.waterfallLevels";
+const PAUSE_TX_KEY = "remoteg90ctl.waterfallPauseTx";
 // 3.8 dB: nearly half the data, no difference seen at the station (owner's
 // decision 2026-12-20).
 const DEFAULT_LEVELS = "8";

@@ -1004,6 +1004,10 @@ class _WebClient:
         self._session = session
         self._outgoing = outgoing
         self._subscriber: Subscriber | None = None
+        # No waterfall lines while transmitting or tuning (the page's "pause on
+        # TX", owner's decision 2026-12-21): the I/Q output does not carry the
+        # transmitted signal (g90-measurements.md item 3).
+        self._pause_tx = False
         self._listener: Listener | None = None
         self._gaps_logged_at: float | None = None  # the last audio_gaps logged
         self._monitor: asyncio.Task[None] | None = None
@@ -1185,15 +1189,20 @@ class _WebClient:
         if type(level_step) is not int or level_step not in LEVEL_STEPS:
             steps = ", ".join(map(str, LEVEL_STEPS))
             return error(request.id, INVALID_VALUE, f"'level_step' must be one of {steps}")
+        pause_tx = request.fields.get("pause_tx", False)
+        if not isinstance(pause_tx, bool):
+            return error(request.id, INVALID_VALUE, "'pause_tx' must be true or false")
         every = SPEEDS[speed]
         self._unsubscribe()
         self._subscriber = hub.subscribe(bins, every, level_step)
+        self._pause_tx = pause_tx
         self._tasks.append(asyncio.create_task(self._send_lines(self._subscriber)))
         return ok(
             request.id,
             bins=bins,
             speed=speed,
             level_step=level_step,
+            pause_tx=pause_tx,
             line_rate=iq.config.line_rate / every,
         )
 
@@ -1373,6 +1382,8 @@ class _WebClient:
     async def _send_lines(self, subscriber: Subscriber) -> None:
         while self._subscriber is subscriber:
             frame = await subscriber.queue.get()
+            if self._pause_tx and self._core.transmitting:
+                continue
             self._count("waterfall", len(frame))
             try:
                 await asyncio.wait_for(self._ws.send_bytes(frame), SEND_TIMEOUT_S)
