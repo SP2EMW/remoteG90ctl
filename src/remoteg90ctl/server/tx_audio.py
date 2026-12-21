@@ -37,8 +37,9 @@ FRAME_SAMPLES = AUDIO_SAMPLE_RATE * FRAME_MS // 1000
 # MARGIN_MIN_MS, grows by a frame after each time the queue ran dry, up to
 # [audio] tx_jitter_ms, and shrinks by a frame after MARGIN_SHRINK_S without
 # one. Frames beyond the margin plus TRIM_SLACK are dropped, the oldest first,
-# so a burst after a stall does not add delay.
-MARGIN_MIN_MS = 80
+# so a burst after a stall does not add delay. 160 ms (owner's decision
+# 2026-12-21, was 80): over LTE the voice was held back 100-160 ms at a time.
+MARGIN_MIN_MS = 160
 MARGIN_SHRINK_S = 60.0
 TRIM_SLACK = 3
 QUEUE_FRAMES = 10  # room above the largest margin
