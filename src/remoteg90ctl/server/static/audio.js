@@ -388,8 +388,16 @@ export class RxAudio {
     }
 }
 export const FRAME_TX_AUDIO = 0x03;
-const TX_BACKLOG_FRAMES = 5; // 100 ms
 const TX_BACKLOG_SLACK = 512; // the page's small requests on the same connection
+// Voice may wait in the browser up to the transmit buffer's most, never less
+// than 100 ms (owner's decision 2026-12-21; was always 100 ms): the server
+// waits that long for late voice, and trims a burst after a stall itself.
+export const TX_BACKLOG_MIN_MS = 100;
+// Whether a new frame is skipped: over `limitMs` of voice waiting to be sent.
+export function overBacklog(backlogBytes, frameBytes, limitMs) {
+    const frames = Math.ceil(Math.max(TX_BACKLOG_MIN_MS, limitMs) / 20);
+    return backlogBytes > frames * frameBytes + TX_BACKLOG_SLACK;
+}
 const CODEC_OPUS = 1;
 const TX_HEADER_BYTES = 8;
 // Voice to the radio (stage 4). The microphone is open once prepared, but a
@@ -436,9 +444,11 @@ export class TxAudio {
         // Set by the page: sends a binary frame to the server.
         this.send = () => { };
         // Bytes the browser has not sent yet on the connection (WebSocket
-        // bufferedAmount): over TX_BACKLOG_FRAMES of voice waiting, new frames are
+        // bufferedAmount): over backlogLimitMs of voice waiting, new frames are
         // skipped rather than sent late in a burst (latency budget, 2026-11-21).
         this.backlog = () => 0;
+        // The transmit buffer's most, ms (the page's "buffer").
+        this.backlogLimitMs = TX_BACKLOG_MIN_MS;
         this.skipped = 0;
         this.frameBytes = 0;
         // Peak level of the microphone in dBFS, for the meter.
@@ -705,7 +715,7 @@ export class TxAudio {
         this.frameBytes = frame.byteLength;
         if (!this.sending)
             return;
-        if (this.backlog() > TX_BACKLOG_FRAMES * frame.byteLength + TX_BACKLOG_SLACK) {
+        if (overBacklog(this.backlog(), frame.byteLength, this.backlogLimitMs)) {
             this.skipped++;
             return;
         }

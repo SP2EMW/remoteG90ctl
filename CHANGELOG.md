@@ -38,6 +38,10 @@ section 11:
 
 - RTTY reception gets the audio at 48 kbit/s, as FT8/FT4 and JS8: at -5 dB
   about half the wrong characters of 24 kbit/s (measured on test signals).
+- Voice from the browser: frames waiting to be sent are skipped only past the
+  transmit "buffer"'s most (default 200 ms, at least 100), no longer past a
+  fixed 100 ms, so after a short stall of the link the voice the server waits
+  for is not lost in the browser.
 - Voice from the browser: the server's margin starts at 160 ms (was 80): over
   LTE the voice was held back 100-160 ms at a time and had gaps on the air. It
   still grows after a gap up to `[audio] tx_jitter_ms` (200 by default); the

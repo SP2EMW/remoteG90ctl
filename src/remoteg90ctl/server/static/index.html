@@ -669,7 +669,7 @@
           <option value="raw">raw</option>
         </select>
       </label>
-      <span class="buffer-pair" title="The server's buffer of your voice before it goes to the radio, ms: it starts at the first value (0-500) and grows after each gap up to the second (up to 500); after a minute without gaps it shrinks back. Larger: fewer gaps on the air over a poor link, more delay. Taken from your next transmission. Default 160-200 (the server's configuration).">buffer
+      <span class="buffer-pair" title="The server's buffer of your voice before it goes to the radio, ms: it starts at the first value (0-500) and grows after each gap up to the second (up to 500); after a minute without gaps it shrinks back. Larger: fewer gaps on the air over a poor link, more delay. Taken from your next transmission; this browser holds voice not yet sent up to the second value (at least 100 ms) before it skips frames. Default 160-200 (the server's configuration).">buffer
         <input type="number" class="num" id="tx-buffer-start" enterkeyhint="done" min="0" max="500" step="20" value="160" aria-label="transmit buffer start, ms">–<input type="number" class="num" id="tx-buffer-max" enterkeyhint="done" min="0" max="500" step="20" value="200" aria-label="transmit buffer most, ms"> ms</span>
       <span id="tx-recorder" title="Record your call (processed, at most 15 s), play it back here to judge the settings, or send it on the air again and again with a pause between calls">
         <button id="rec-record" type="button" title="Record from the microphone, through the processing below (at most 15 s)">● Rec</button>
