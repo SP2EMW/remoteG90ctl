@@ -267,7 +267,7 @@ here:
 
 | Type | Fields | Response fields |
 |---|---|---|
-| `waterfall_subscribe` | `bins`: power of two from 256 to `iq.fft_size`; optional `speed`: `fast` (default), `medium`, `slow`, `slower` or `slowest`; optional `level_step`: 1 (default), 2, 3, 4, 6, 8, 12, 16 or 24 | `bins`, `speed`, `level_step`, `line_rate` (lines per second actually sent); binary waterfall frames follow |
+| `waterfall_subscribe` | `bins`: power of two from 256 to `iq.fft_size`; optional `speed`: `fast` (default), `medium`, `slow`, `slower` or `slowest`; optional `level_step`: 1 (default), 2, 3, 4, 6, 8, 12, 16 or 24; optional `pause_tx`: `true` sends no lines while a lease is held or an antenna tuning lasts (default `false`) | `bins`, `speed`, `level_step`, `pause_tx`, `line_rate` (lines per second actually sent); binary waterfall frames follow |
 | `audio_subscribe` | `codec` (`opus` or `raw`), `bitrate` (8, 16, 24, 32 or 48 kbit/s for Opus), optional `complexity` (the Opus encoder's 0-10, default 10: lower costs the server less CPU) | `codec`, `bitrate`, `sample_rate` (48000); WebSocket only; one listener for the whole server, a second gets `audio_busy` |
 | `audio_unsubscribe` | — | — |
 | `audio_gaps` | `gaps` (1-1000), `silent_ms` (0-600000: the gaps together), `longest_ms` (0 to `silent_ms`), `buffer_ms` (0-2000: the playback buffer's target), `delay_ms` (-60000 to 60000, or null: the whole delay to the speaker) | `logged`: false when the page's last report was logged less than 5 s ago; the server writes `rx_audio_gap` to its log with the account and the waterfall's speed (`off` without one) |

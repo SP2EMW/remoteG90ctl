@@ -1112,6 +1112,11 @@ class ServerCore:
         cat.on_silent = self._on_radio_silent
         return cat
 
+    @property
+    def transmitting(self) -> bool:
+        """A lease (starting or held) or an antenna tuning the guard has not ended."""
+        return self._tx is not None or self._tx_starting or self._tuning
+
     def _may_fall_silent(self) -> bool:
         """Not during a lease or a tuning: the guard ends a tuning on the power
         meter readings this server asks for (D43, D74)."""

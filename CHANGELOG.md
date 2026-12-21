@@ -17,6 +17,9 @@ section 11:
 
 ### Added
 
+- Waterfall: "pause on TX" (off by default) sends no lines while transmitting
+  or tuning, so the link carries less then; the radio's I/Q output does not
+  show the transmitted signal anyway.
 - Waterfall: "levels" sets the step between the levels (colours), from 0.5 to
   11.3 dB; a coarser step uses less data. From 7.5 dB the noise looks coarser
   and seek can miss a weak station.

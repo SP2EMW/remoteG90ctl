@@ -1216,6 +1216,8 @@ class Connection {
   // The step between the levels sent, in the server's 0.47 dB units: a coarser
   // one compresses better (owner's decision 2026-12-20).
   private readonly levelsSelect = el<HTMLSelectElement>("waterfall-levels");
+  // No lines while transmitting (owner's decision 2026-12-21); off by default.
+  private readonly pauseTx = el<HTMLInputElement>("waterfall-pause-tx");
   private bins = 0; // points per line last asked for; 0: none
   private fftSize: number | null = null; // the most the server can send
   private viewTimer: number | undefined;
@@ -1236,6 +1238,11 @@ class Connection {
     if (this.levelsSelect.value === "") this.levelsSelect.value = DEFAULT_LEVELS;
     this.levelsSelect.addEventListener("change", () => {
       saveSetting(LEVELS_KEY, this.levelsSelect.value);
+      this.subscribe();
+    });
+    this.pauseTx.checked = loadSetting(PAUSE_TX_KEY) === "1";
+    this.pauseTx.addEventListener("change", () => {
+      saveSetting(PAUSE_TX_KEY, this.pauseTx.checked ? "1" : "0");
       this.subscribe();
     });
     // Once the gesture has come to rest, not at every step of it.
@@ -1307,7 +1314,12 @@ class Connection {
     }
     this.bins = this.wantedBins();
     const level_step = Number(this.levelsSelect.value);
-    this.send("waterfall_subscribe", { bins: this.bins, speed: this.speedSelect.value, level_step });
+    this.send("waterfall_subscribe", {
+      bins: this.bins,
+      speed: this.speedSelect.value,
+      level_step,
+      pause_tx: this.pauseTx.checked,
+    });
   }
 
   private wantedBins(): number {
@@ -2381,6 +2393,7 @@ const ALC_TITLE =
 // Pause after the last keystroke in the power field before it is sent.
 const SPEED_KEY = "remoteg90ctl.waterfallSpeed";
 const LEVELS_KEY = "remoteg90ctl.waterfallLevels";
+const PAUSE_TX_KEY = "remoteg90ctl.waterfallPauseTx";
 // 3.8 dB: nearly half the data, no difference seen at the station (owner's
 // decision 2026-12-20).
 const DEFAULT_LEVELS = "8";
