@@ -28,11 +28,13 @@ from remoteg90ctl.server.audio_service import (
     CODEC_OPUS,
     CODEC_RAW,
     FRAME_AUDIO,
+    FRAME_BUNDLE,
     FRAME_CLOCK,
     FRAME_SAMPLES,
     HEADER,
     AudioBusyError,
     AudioService,
+    encode_bundle,
 )
 from remoteg90ctl.server.clock import (
     MAX_ERROR_S,
@@ -427,4 +429,58 @@ async def test_a_wrong_gap_report_is_refused_and_not_logged(
     caplog.set_level(logging.INFO, logger="remoteg90ctl.server.web")
     assert (await ask(ws, "audio_gaps", **{**GAPS, **wrong}))["error"] == "invalid_value"
     assert not [r for r in caplog.records if r.getMessage() == "rx_audio_gap"]
+    await ws.close()
+
+
+def unbundle(data: bytes) -> list[bytes]:
+    assert data[0] == FRAME_BUNDLE
+    count, at, parts = data[1], 4, []
+    for _ in range(count):
+        length = int.from_bytes(data[at : at + 2], "little")
+        parts.append(data[at + 2 : at + 2 + length])
+        at += 2 + length
+    assert at == len(data)
+    return parts
+
+
+def test_a_bundle_keeps_its_frames_and_their_order() -> None:
+    frames = [b"\x04" + bytes(15), b"\x02abc", b"\x02" + bytes(300)]
+    assert unbundle(encode_bundle(frames)) == frames
+
+
+async def test_fewer_packets_sends_three_audio_frames_per_message(
+    web: tuple[System, TestClient[Any, Any]],
+) -> None:
+    """Owner's decision 2026-12-21: 3 frames of 20 ms in one message on LTE."""
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    answer = await ask(ws, "audio_subscribe", codec="raw", frames=3)
+    assert answer["frames"] == 3
+    seqs: list[int] = []
+    clocks = messages = 0
+    while len(seqs) < 60:
+        message = await ws.receive(timeout=5)
+        if message.type is not WSMsgType.BINARY or message.data[0] == 0x01:
+            continue  # answers, events, waterfall lines
+        parts = unbundle(message.data)
+        messages += 1
+        audio = [p for p in parts if p[0] == FRAME_AUDIO]
+        clocks += sum(p[0] == FRAME_CLOCK for p in parts)
+        assert len(audio) <= 3
+        seqs += [HEADER.unpack_from(p)[3] for p in audio]
+    assert seqs == list(range(seqs[0], seqs[0] + len(seqs)))  # none lost, in order
+    assert clocks >= 1
+    assert messages <= len(seqs) / 2  # mostly 3 a message
+    await ws.close()
+
+
+@pytest.mark.parametrize("frames", [0, 2, 4, True, "3", None])
+async def test_other_frame_counts_are_refused(
+    web: tuple[System, TestClient[Any, Any]], frames: object
+) -> None:
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "audio_subscribe", codec="raw", frames=frames))[
+        "error"
+    ] == "invalid_value"
     await ws.close()

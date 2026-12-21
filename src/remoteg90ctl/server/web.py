@@ -56,7 +56,13 @@ from remoteg90ctl.server.accounts import (
     AccountStore,
 )
 from remoteg90ctl.server.audio_gaps import REPORT_EVERY_S, GapReportError, parse_gap_report
-from remoteg90ctl.server.audio_service import AudioBusyError, Listener
+from remoteg90ctl.server.audio_service import (
+    BUNDLE_FRAMES,
+    FRAME_AUDIO,
+    AudioBusyError,
+    Listener,
+    encode_bundle,
+)
 from remoteg90ctl.server.core import ClientContext, Message, ServerCore, Session
 from remoteg90ctl.server.emcomm import EmcommLog
 from remoteg90ctl.server.js8_mailbox import Mailbox
@@ -101,6 +107,9 @@ STATIC_DIR = Path(str(files("remoteg90ctl.server") / "static"))
 # mime.types knows the extension, and browsers want this type.
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 SEND_TIMEOUT_S = 2.0
+# A bundle of receive audio waits at most this long for its next frames: when
+# the card stops, what came is sent.
+BUNDLE_WAIT_S = 0.1
 HEARTBEAT_S = 10.0
 COOKIE = "remoteg90ctl_session"
 # Added by `tailscale serve` for tailnet users, removed from what clients send.
@@ -1009,6 +1018,7 @@ class _WebClient:
         # transmitted signal (g90-measurements.md item 3).
         self._pause_tx = False
         self._listener: Listener | None = None
+        self._frames = 1  # audio frames per message (BUNDLE_FRAMES)
         self._gaps_logged_at: float | None = None  # the last audio_gaps logged
         self._monitor: asyncio.Task[None] | None = None
         self._log_listener: Callable[[str], None] | None = None
@@ -1224,6 +1234,10 @@ class _WebClient:
             isinstance(complexity, bool) or not isinstance(complexity, int)
         ):
             return error(request.id, INVALID_VALUE, "'complexity' must be an integer 0 to 10")
+        frames = request.fields.get("frames", 1)
+        if type(frames) is not int or frames not in BUNDLE_FRAMES:
+            choices = " or ".join(map(str, BUNDLE_FRAMES))
+            return error(request.id, INVALID_VALUE, f"'frames' must be {choices}")
         # A wrong request is refused before it ends the listening it would
         # replace (audit 2026-11-15, A3).
         try:
@@ -1248,8 +1262,31 @@ class _WebClient:
         except OpusUnavailableError as exc:
             return error(request.id, AUDIO_UNAVAILABLE, str(exc))
         self._listener = listener
+        self._frames = frames
         self._tasks.append(asyncio.create_task(self._send_audio(listener)))
-        return ok(request.id, codec=codec, bitrate=bitrate, sample_rate=AUDIO_SAMPLE_RATE)
+        return ok(
+            request.id,
+            codec=codec,
+            bitrate=bitrate,
+            sample_rate=AUDIO_SAMPLE_RATE,
+            frames=frames,
+        )
+
+    async def _bundle(self, listener: Listener, first: bytes) -> list[bytes]:
+        """``first`` and what follows it up to ``self._frames`` audio frames;
+        what came within BUNDLE_WAIT_S when the audio stops."""
+        frames = [first]
+        audio = int(first[0] == FRAME_AUDIO)
+        deadline = asyncio.get_running_loop().time() + BUNDLE_WAIT_S
+        while audio < self._frames:
+            left = deadline - asyncio.get_running_loop().time()
+            try:
+                frame = await asyncio.wait_for(listener.queue.get(), max(0.0, left))
+            except TimeoutError:
+                break
+            frames.append(frame)
+            audio += frame[0] == FRAME_AUDIO
+        return frames
 
     def _log_gaps(self, request: Request) -> Message:
         try:
@@ -1287,6 +1324,8 @@ class _WebClient:
     async def _send_audio(self, listener: Listener) -> None:
         while self._listener is listener:
             frame = await listener.queue.get()
+            if self._frames > 1:
+                frame = encode_bundle(await self._bundle(listener, frame))
             self._count("audio", len(frame))
             try:
                 await asyncio.wait_for(self._ws.send_bytes(frame), SEND_TIMEOUT_S)

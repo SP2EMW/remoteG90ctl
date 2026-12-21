@@ -268,7 +268,7 @@ here:
 | Type | Fields | Response fields |
 |---|---|---|
 | `waterfall_subscribe` | `bins`: power of two from 256 to `iq.fft_size`; optional `speed`: `fast` (default), `medium`, `slow`, `slower` or `slowest`; optional `level_step`: 1 (default), 2, 3, 4, 6, 8, 12, 16 or 24; optional `pause_tx`: `true` sends no lines while a lease is held or an antenna tuning lasts (default `false`) | `bins`, `speed`, `level_step`, `pause_tx`, `line_rate` (lines per second actually sent); binary waterfall frames follow |
-| `audio_subscribe` | `codec` (`opus` or `raw`), `bitrate` (8, 16, 24, 32 or 48 kbit/s for Opus), optional `complexity` (the Opus encoder's 0-10, default 10: lower costs the server less CPU) | `codec`, `bitrate`, `sample_rate` (48000); WebSocket only; one listener for the whole server, a second gets `audio_busy` |
+| `audio_subscribe` | `codec` (`opus` or `raw`), `bitrate` (8, 16, 24, 32 or 48 kbit/s for Opus), optional `complexity` (the Opus encoder's 0-10, default 10: lower costs the server less CPU), optional `frames`: 1 (default) or 3 audio frames per message (bundles, below) | `codec`, `bitrate`, `sample_rate` (48000), `frames`; WebSocket only; one listener for the whole server, a second gets `audio_busy` |
 | `audio_unsubscribe` | — | — |
 | `audio_gaps` | `gaps` (1-1000), `silent_ms` (0-600000: the gaps together), `longest_ms` (0 to `silent_ms`), `buffer_ms` (0-2000: the playback buffer's target), `delay_ms` (-60000 to 60000, or null: the whole delay to the speaker) | `logged`: false when the page's last report was logged less than 5 s ago; the server writes `rx_audio_gap` to its log with the account and the waterfall's speed (`off` without one) |
 | `waterfall_unsubscribe` | — | — |
@@ -551,6 +551,17 @@ same flag, checked once a minute. It comes from chrony first
 from `timedatectl`, and without D-Bus from the file systemd-timesyncd creates
 after its first synchronisation; `null` when none of them answers.
 `ft8_transmit` is refused (`clock_not_synchronized`) unless it is `true`.
+
+With `frames` = 3 the audio and clock frames come in **bundles**, one
+message per 3 audio frames (60 ms), in their order; when the audio stops, a
+bundle waits at most 0.1 s and goes with what it has:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8 | frame type, `0x05` = bundle |
+| 1 | u8 | frames in it |
+| 2 | u16 | 0 |
+| 4 | — | per frame: u16 length, then the frame (audio or clock, as above) |
 
 The listener's queue holds 0.5 s and drops the oldest frame when full. Errors:
 `audio_busy` (another browser listens), `audio_unavailable` (no `[audio]`

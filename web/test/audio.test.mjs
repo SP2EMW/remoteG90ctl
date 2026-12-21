@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { CwChannel } from "../../src/remoteg90ctl/server/static/cw.js";
-import { FrameNumbers, silenceBad } from "../../src/remoteg90ctl/server/static/audio.js";
+import { FRAME_BUNDLE, FrameNumbers, silenceBad, unbundle } from "../../src/remoteg90ctl/server/static/audio.js";
 import {
   CLOCK_BYTES,
   CycleCollector,
@@ -120,4 +120,33 @@ test("what the Opus decoder gives is checked before anything hears it", () => {
   const checked = output.indexOf("silenceBad(samples)");
   assert.ok(checked > output.indexOf("data.copyTo(samples"));
   assert.ok(checked < output.indexOf("this.tap(seq, samples)"));
+});
+
+function bundle(frames, count = frames.length) {
+  const size = 4 + frames.reduce((n, f) => n + 2 + f.length, 0);
+  const bytes = new Uint8Array(size);
+  const view = new DataView(bytes.buffer);
+  view.setUint8(0, FRAME_BUNDLE);
+  view.setUint8(1, count);
+  let at = 4;
+  for (const f of frames) {
+    view.setUint16(at, f.length, true);
+    bytes.set(f, at + 2);
+    at += 2 + f.length;
+  }
+  return bytes.buffer;
+}
+
+test("a bundle of frames is taken apart in order (\"fewer packets\")", () => {
+  const frames = [new Uint8Array([4, 1, 2]), new Uint8Array([2, 9]), new Uint8Array(300).fill(2)];
+  const parts = unbundle(bundle(frames)).map((b) => [...new Uint8Array(b)]);
+  assert.deepEqual(parts, frames.map((f) => [...f]));
+});
+
+test("a malformed bundle gives the frames before the fault, nothing more", () => {
+  const whole = bundle([new Uint8Array([2, 1]), new Uint8Array([2, 2])]);
+  assert.equal(unbundle(whole.slice(0, whole.byteLength - 1)).length, 1); // cut short
+  assert.equal(unbundle(bundle([new Uint8Array([2, 1])], 5)).length, 1); // count too high
+  assert.deepEqual(unbundle(new Uint8Array([2, 0, 0, 0]).buffer), []); // not a bundle
+  assert.deepEqual(unbundle(new ArrayBuffer(2)), []);
 });
