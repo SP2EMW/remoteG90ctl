@@ -3453,6 +3453,7 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
     state.textContent = `${delay} · ${buffer}${underruns ? ` · ${underruns} drop` : ""}`;
   };
   connection.onAudio = (frame) => audio.handle(frame);
+  audio.onGaps = (report) => connection.send("audio_gaps", { ...report });
   connection.onOpen = () => {
     if (audio.running) subscribe();
   };

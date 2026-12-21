@@ -36,6 +36,11 @@ section 11:
   (`tx_audio_resumed`: `silent_ms`, how much of it the network held the voice
   back, `late_ms`, and how many frames then came at once), to choose the
   margin for a link with gaps.
+- The server's log also has the gaps in what is heard (`rx_audio_gap`): the
+  page tells the server, at most every 5 s, how many gaps there were, how long
+  they lasted together and the longest, the playback buffer and the delay; the
+  log adds the waterfall's speed. The server itself cannot see a stalled link:
+  tailscaled takes the audio at once and holds it.
 - FT8/FT4 and JS8: while they receive, the waterfall has 4096 points per line
   (was 2048 on most screens), so their 3.2 kHz of the band are sharper, for
   about 2 kB/s more.

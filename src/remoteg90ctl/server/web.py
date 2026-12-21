@@ -55,6 +55,7 @@ from remoteg90ctl.server.accounts import (
     AccountsError,
     AccountStore,
 )
+from remoteg90ctl.server.audio_gaps import REPORT_EVERY_S, GapReportError, parse_gap_report
 from remoteg90ctl.server.audio_service import AudioBusyError, Listener
 from remoteg90ctl.server.core import ClientContext, Message, ServerCore, Session
 from remoteg90ctl.server.emcomm import EmcommLog
@@ -1004,6 +1005,7 @@ class _WebClient:
         self._outgoing = outgoing
         self._subscriber: Subscriber | None = None
         self._listener: Listener | None = None
+        self._gaps_logged_at: float | None = None  # the last audio_gaps logged
         self._monitor: asyncio.Task[None] | None = None
         self._log_listener: Callable[[str], None] | None = None
         self._tasks: list[asyncio.Task[None]] = []
@@ -1138,6 +1140,8 @@ class _WebClient:
             case "audio_unsubscribe":
                 self._stop_listening()
                 return ok(request.id)
+            case "audio_gaps":
+                return self._log_gaps(request)
             case "system_subscribe":
                 self._stop_monitor()
                 self._monitor = asyncio.create_task(self._send_stats())
@@ -1237,6 +1241,34 @@ class _WebClient:
         self._listener = listener
         self._tasks.append(asyncio.create_task(self._send_audio(listener)))
         return ok(request.id, codec=codec, bitrate=bitrate, sample_rate=AUDIO_SAMPLE_RATE)
+
+    def _log_gaps(self, request: Request) -> Message:
+        try:
+            report = parse_gap_report(request.fields)
+        except GapReportError as exc:
+            return error(request.id, INVALID_VALUE, str(exc))
+        now = time.monotonic()
+        if self._gaps_logged_at is not None and now - self._gaps_logged_at < REPORT_EVERY_S:
+            return ok(request.id, logged=False)  # a page sending too often: not logged
+        self._gaps_logged_at = now
+        subscriber = self._subscriber
+        waterfall = "off"
+        if subscriber is not None:
+            waterfall = next((s for s, n in SPEEDS.items() if n == subscriber.every), "on")
+        logger.info(
+            "rx_audio_gap",
+            extra=kv(
+                account=self._session.context.account,
+                source=self._session.context.source,
+                gaps=report.gaps,
+                silent_ms=report.silent_ms,
+                longest_ms=report.longest_ms,
+                buffer_ms=report.buffer_ms,
+                delay_ms=report.delay_ms,
+                waterfall=waterfall,
+            ),
+        )
+        return ok(request.id, logged=True)
 
     def _stop_listening(self) -> None:
         if self._listener is not None and self._core.audio is not None:
