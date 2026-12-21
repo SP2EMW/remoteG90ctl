@@ -23,6 +23,10 @@ section 11:
 - Receive audio: "fewer packets" (off by default) sends 3 frames of 20 ms in
   one message, about 17 packets a second instead of 50, for a mobile network;
   up to 40 ms more delay.
+- "buffer" under Receive audio and under Transmit audio: the operator sets
+  where each buffer starts and how far it may grow after gaps, to suit the
+  link (receive 60-250 up to 500 ms, default 100-250; transmit 0-500 ms,
+  default 160-200). Kept on the account; transmit from the next transmission.
 - Waterfall: "levels" sets the step between the levels (colours), from 0.5 to
   11.3 dB; a coarser step uses less data. From 7.5 dB the noise looks coarser
   and seek can miss a weak station.

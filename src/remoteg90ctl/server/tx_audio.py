@@ -43,6 +43,9 @@ MARGIN_MIN_MS = 160
 MARGIN_SHRINK_S = 60.0
 TRIM_SLACK = 3
 QUEUE_FRAMES = 10  # room above the largest margin
+# The page's "buffer" of the transmit audio (owner's decision 2026-12-21): its
+# start and its most, ms, each 0 to this; the start not above the most.
+MAX_BUFFER_MS = 500
 RELEASE = 0.05  # limiter gain recovery per frame (attack is immediate)
 POLL_S = 0.02  # how often the playing thread looks for the stop event
 JOIN_S = 1.0  # at most this long the end of a lease waits for a card that does not answer
@@ -177,8 +180,8 @@ class TxAudio:
         self._sink: PlaybackSink | None = None
         # Browser audio waits for `_margin` frames before it plays, and again
         # after the queue ran dry (note #189): late frames leave no gaps.
-        self._margin_max = round(config.tx_jitter_ms / FRAME_MS)
-        self._margin_min = min(self._margin_max, MARGIN_MIN_MS // FRAME_MS)
+        self._default_margins = self._margins(None)
+        self._margin_min, self._margin_max = self._default_margins
         self._margin = self._margin_min
         self._server_audio = False
         self._queue: FrameQueue = queue.Queue(QUEUE_FRAMES + self._margin_max)
@@ -198,8 +201,18 @@ class TxAudio:
     def active(self) -> bool:
         return self._owner is not None
 
-    def start(self, owner: object) -> None:
-        """A lease started for ``owner`` (a session): open the card for playback."""
+    def _margins(self, buffer_ms: tuple[int, int] | None) -> tuple[int, int]:
+        """The margin's start and most in frames: the page's, else the defaults."""
+        if buffer_ms is None:
+            most = round(self.config.tx_jitter_ms / FRAME_MS)
+            return min(most, MARGIN_MIN_MS // FRAME_MS), most
+        start_ms, most_ms = buffer_ms
+        most = round(most_ms / FRAME_MS)
+        return min(most, round(start_ms / FRAME_MS)), most
+
+    def start(self, owner: object, buffer_ms: tuple[int, int] | None = None) -> None:
+        """A lease started for ``owner`` (a session): open the card for playback.
+        ``buffer_ms``: the page's margin, start and most (MAX_BUFFER_MS)."""
         self.stop()
         try:
             sink = self._sink_factory(self.config)
@@ -217,6 +230,11 @@ class TxAudio:
         latency = getattr(sink, "latency_ms", None)
         self._card_ms = latency if isinstance(latency, int | float) else None
         self._limiter = Limiter(self.config.tx_peak_dbfs)
+        # The margin learnt in earlier leases stays; other margins start anew.
+        margins = self._margins(buffer_ms) if buffer_ms is not None else self._default_margins
+        if margins != (self._margin_min, self._margin_max):
+            self._margin_min, self._margin_max = margins
+            self._margin = self._margin_min
         self._queue = queue.Queue(QUEUE_FRAMES + self._margin_max)
         self._server_audio = False
         self._stop_event = threading.Event()

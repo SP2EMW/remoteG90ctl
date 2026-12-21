@@ -283,6 +283,8 @@ def test_every_request_type_needs_a_permission() -> None:
         "port_open",
         # The sound card's output drives the radio (owner's decision 2026-11-14).
         "set_tx_output",
+        # The margin of the page's voice to the radio (owner's decision 2026-12-21).
+        "tx_buffer",
     }
 
 

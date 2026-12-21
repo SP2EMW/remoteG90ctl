@@ -14,6 +14,7 @@ const CAPACITY = 2 * 48000;
 // a step after CALM_QUANTA without one. Up to TARGET_SLOW it grows by
 // TARGET_STEP, above it by TARGET_STEP_SLOW (owner's choice 2026-11-23: in the
 // evenings the buffer sat at 190-215/200 ms and the audio kept running out).
+// The page's "buffer" sets both (owner's decision 2026-12-21); these until then.
 const TARGET_MIN = 4800; // 100 ms at 48 kHz (owner's choice 2026-11-21, was 80)
 const TARGET_MAX = 12000; // 250 ms (owner's choice 2026-11-23, was 200)
 const TARGET_SLOW = 9600; // 200 ms
@@ -30,10 +31,10 @@ const LIMIT_ABOVE_TARGET = 1920; // never closer to the target than 40 ms
 const SKIP_ABOVE_TARGET = 960; // 20 ms: one audio frame, as they arrive
 const REPORT_EVERY = 64; // quanta of 128 samples: about 0.17 s
 // The target after an underrun: TARGET_STEP up to TARGET_SLOW, then
-// TARGET_STEP_SLOW, never above TARGET_MAX.
-export function nextTarget(target) {
+// TARGET_STEP_SLOW, never above the most (TARGET_MAX unless the page set one).
+export function nextTarget(target, most = TARGET_MAX) {
     const step = target < TARGET_SLOW ? TARGET_STEP : TARGET_STEP_SLOW;
-    return Math.min(TARGET_MAX, target + step);
+    return Math.max(target, Math.min(most, target + step));
 }
 class RxPlayer extends AudioWorkletProcessor {
     constructor() {
@@ -47,6 +48,8 @@ class RxPlayer extends AudioWorkletProcessor {
         this.underruns = 0;
         this.catchUps = 0;
         this.target = TARGET_MIN;
+        this.targetMin = TARGET_MIN;
+        this.targetMax = TARGET_MAX;
         this.limit = LIMIT_DEFAULT;
         this.calm = 0;
         // Samples played since the start, and where the last underrun began: the
@@ -56,7 +59,13 @@ class RxPlayer extends AudioWorkletProcessor {
         this.gaps = [];
         this.port.onmessage = (e) => {
             const data = e.data;
-            if (data.type === "limit" && typeof data.limit === "number") {
+            if (data.type === "buffer" && typeof data.min === "number" && typeof data.max === "number") {
+                // A new buffer starts anew at its start.
+                this.targetMin = Math.max(0, Math.min(CAPACITY / 2, Math.round(data.min)));
+                this.targetMax = Math.max(this.targetMin, Math.min(CAPACITY / 2, Math.round(data.max)));
+                this.target = this.targetMin;
+            }
+            else if (data.type === "limit" && typeof data.limit === "number") {
                 this.limit = Math.max(0, Math.min(CAPACITY, Math.round(data.limit)));
             }
             else if (data.type === "flush") {
@@ -103,8 +112,8 @@ class RxPlayer extends AudioWorkletProcessor {
                 this.gaps.push(((this.played - this.gapFrom) / sampleRate) * 1000);
             this.gapFrom = null;
         }
-        if (++this.calm > CALM_QUANTA && this.target > TARGET_MIN) {
-            this.target = Math.max(TARGET_MIN, this.target - TARGET_STEP / 2);
+        if (++this.calm > CALM_QUANTA && this.target > this.targetMin) {
+            this.target = Math.max(this.targetMin, this.target - TARGET_STEP / 2);
             this.calm = 0;
         }
         const catchUp = Math.max(this.limit, this.target + LIMIT_ABOVE_TARGET);
@@ -125,7 +134,7 @@ class RxPlayer extends AudioWorkletProcessor {
                     this.playing = false; // underrun: wait for the buffer to fill again
                     this.underruns++;
                     this.gapFrom = this.played + i;
-                    this.target = nextTarget(this.target);
+                    this.target = nextTarget(this.target, this.targetMax);
                     this.calm = 0;
                     out.fill(0, i);
                     break;

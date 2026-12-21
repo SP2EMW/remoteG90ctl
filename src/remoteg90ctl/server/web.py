@@ -89,6 +89,7 @@ from remoteg90ctl.server.protocol import (
 )
 from remoteg90ctl.server.sstv_tx import SstvError, parse_picture
 from remoteg90ctl.server.sysmon import INTERVAL_S, SystemMonitor, find_process
+from remoteg90ctl.server.tx_audio import MAX_BUFFER_MS as TX_MAX_BUFFER_MS
 from remoteg90ctl.server.waterfall import (
     DEFAULT_LEVEL_STEP,
     DEFAULT_SPEED,
@@ -1154,6 +1155,8 @@ class _WebClient:
             case "audio_unsubscribe":
                 self._stop_listening()
                 return ok(request.id)
+            case "tx_buffer":
+                return self._tx_buffer(request)
             case "audio_gaps":
                 return self._log_gaps(request)
             case "system_subscribe":
@@ -1315,6 +1318,23 @@ class _WebClient:
             ),
         )
         return ok(request.id, logged=True)
+
+    def _tx_buffer(self, request: Request) -> Message:
+        """The page's margin for its voice, from its next lease on."""
+        start, most = request.fields.get("start_ms"), request.fields.get("max_ms")
+        if (
+            type(start) is not int
+            or type(most) is not int
+            or not 0 <= start <= most <= TX_MAX_BUFFER_MS
+        ):
+            return error(
+                request.id,
+                INVALID_VALUE,
+                f"'start_ms' and 'max_ms' must be integers, 0 <= start_ms <= max_ms <= "
+                f"{TX_MAX_BUFFER_MS}",
+            )
+        self._session.tx_buffer_ms = (start, most)
+        return ok(request.id, start_ms=start, max_ms=most)
 
     def _stop_listening(self) -> None:
         if self._listener is not None and self._core.audio is not None:

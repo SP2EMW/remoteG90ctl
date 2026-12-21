@@ -113,6 +113,8 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "waterfall_unsubscribe": frozenset(),
     "audio_subscribe": frozenset({"codec", "bitrate", "complexity", "frames"}),
     "audio_unsubscribe": frozenset(),
+    # WebSocket only: the page's transmit audio buffer (tx_audio.py).
+    "tx_buffer": frozenset({"start_ms", "max_ms"}),
     # The page's gaps in the receive audio, for the server's log (audio_gaps.py).
     "audio_gaps": frozenset({"gaps", "silent_ms", "longest_ms", "buffer_ms", "delay_ms"}),
     # WebSocket only: the resource window (CPU and memory of the radio processes).
@@ -252,6 +254,7 @@ REQUEST_PERMISSIONS: dict[str, Permission] = {
     "waterfall_unsubscribe": Permission.RECEIVE,
     "audio_subscribe": Permission.RECEIVE,
     "audio_unsubscribe": Permission.RECEIVE,
+    "tx_buffer": Permission.TRANSMIT,
     "audio_gaps": Permission.RECEIVE,
     "system_subscribe": Permission.RECEIVE,
     "system_unsubscribe": Permission.RECEIVE,

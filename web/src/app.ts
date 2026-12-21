@@ -10,6 +10,7 @@
 // docs/third-party.md. No code is copied.
 
 import { BANDS, bandOf, inBandOfAnyRegion, modeForRetune, stillUnkept, type Unkept, useRegion, voiceMode } from "./bandmode.js";
+import { type Buffer, type BufferRange, formatBuffer, orderBuffer, parseBuffer, RX_BUFFER, TX_BUFFER } from "./audio-buffers.js";
 import { FRAME_AUDIO, FRAME_BUNDLE, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio, unbundle } from "./audio.js";
 import {
   CYCLE_MS,
@@ -3278,6 +3279,8 @@ const AUDIO_BACKGROUND_KEY = "remoteg90ctl.audioBackground";
 const AUDIO_FEWER_PACKETS_KEY = "remoteg90ctl.audioFewerPackets";
 // "fewer packets": audio frames of 20 ms per message (owner's decision 2026-12-21).
 const FEWER_PACKETS_FRAMES = 3;
+const RX_BUFFER_KEY = "remoteg90ctl.rxBuffer";
+const TX_BUFFER_KEY = "remoteg90ctl.txBuffer";
 // The Opus encoder's complexity on the server (owner's request 2026-11-15).
 const AUDIO_COMPLEXITY_KEY = "remoteg90ctl.audioComplexity";
 // FT8/FT4 reception: full quality for weak signals (owner's decision 2026-11-12).
@@ -3480,6 +3483,7 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
     state.textContent = `${delay} · ${buffer}${underruns ? ` · ${underruns} drop` : ""}`;
   };
   connection.onAudio = (frame) => audio.handle(frame);
+  installBuffer(RX_BUFFER, RX_BUFFER_KEY, "rx-buffer", (b) => audio.setBuffer(b.startMs, b.maxMs));
   audio.onGaps = (report) => connection.send("audio_gaps", { ...report });
   connection.onOpen = () => {
     if (audio.running) subscribe();
@@ -3915,6 +3919,28 @@ const CALL_WATCHDOG_MS = 2 * 60 * 1000; // AGENTS.md rule 4: the lease is renewe
 // "Transmit": push to talk, held (owner's decision). The page asks once per
 // session before transmitting on the antenna (D46); the server allows it only
 // in U-D/L-D, and the guard enforces the lease and every limit.
+// A buffer's two fields ("buffer [start]–[most] ms"), kept in order and on
+// the account; apply() at once and on every change.
+function installBuffer(range: BufferRange, key: string, id: string, apply: (buffer: Buffer) => void): void {
+  const start = el<HTMLInputElement>(`${id}-start`);
+  const most = el<HTMLInputElement>(`${id}-max`);
+  let buffer = parseBuffer(range, loadSetting(key));
+  const show = (): void => {
+    start.value = String(buffer.startMs);
+    most.value = String(buffer.maxMs);
+  };
+  const set = (next: Buffer, changed: "start" | "max"): void => {
+    buffer = orderBuffer(range, next, changed);
+    show();
+    saveSetting(key, formatBuffer(buffer));
+    apply(buffer);
+  };
+  show();
+  apply(buffer);
+  numberField(start, (v) => set({ ...buffer, startMs: v }, "start"));
+  numberField(most, (v) => set({ ...buffer, maxMs: v }, "max"));
+}
+
 function installTxControls(connection: Connection): void {
   const button = el<HTMLButtonElement>("ptt");
   const level = el<HTMLElement>("tx-level");
@@ -3923,6 +3949,20 @@ function installTxControls(connection: Connection): void {
   bitrate.addEventListener("change", () => saveSetting(TX_BITRATE_KEY, bitrate.value));
   const tx = new TxAudio();
   installTxDsp(tx);
+  // The server takes it from the next voice lease; sent again on every connection.
+  let txBuffer: Buffer | null = null;
+  const sendTxBuffer = (): void => {
+    if (txBuffer !== null) connection.send("tx_buffer", { start_ms: txBuffer.startMs, max_ms: txBuffer.maxMs });
+  };
+  installBuffer(TX_BUFFER, TX_BUFFER_KEY, "tx-buffer", (b) => {
+    txBuffer = b;
+    sendTxBuffer();
+  });
+  const opened = connection.onOpen;
+  connection.onOpen = () => {
+    opened();
+    sendTxBuffer();
+  };
   tx.send = (frame) => connection.sendBinary(frame);
   tx.backlog = () => connection.bufferedAmount;
   const gain = el<HTMLInputElement>("tx-gain");
