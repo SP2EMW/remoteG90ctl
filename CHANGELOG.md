@@ -17,6 +17,9 @@ section 11:
 
 ### Added
 
+- RTTY window: "zoom" shows the radio's passband (3.2 kHz beside the dial) on
+  the waterfall, as for FT8/FT4, with 4096 points per line; again: the view
+  from before. Closing the window ends it.
 - Waterfall: "pause on TX" (off by default) sends no lines while transmitting
   or tuning, so the link carries less then; the radio's I/Q output does not
   show the transmitted signal anyway.
@@ -33,6 +36,8 @@ section 11:
 
 ### Changed
 
+- RTTY reception gets the audio at 48 kbit/s, as FT8/FT4 and JS8: at -5 dB
+  about half the wrong characters of 24 kbit/s (measured on test signals).
 - Voice from the browser: the server's margin starts at 160 ms (was 80): over
   LTE the voice was held back 100-160 ms at a time and had gaps on the air. It
   still grows after a gap up to `[audio] tx_jitter_ms` (200 by default); the
