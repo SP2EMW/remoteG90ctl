@@ -115,3 +115,18 @@ test("each gap's length goes to the page once, a retune is no gap", () => {
   for (let i = 0; i < 128; i++) play();
   assert.equal(sent.flatMap((m) => m.gaps).length, 1);
 });
+
+test("the page's buffer sets the start and the most of the target", () => {
+  assert.equal(nextTarget(9600, 9700), 9700); // stops at the most
+  assert.equal(nextTarget(4800, 24000), 5760);
+  const { p, push, play } = player();
+  p.port.onmessage({ data: { type: "buffer", min: 9600, max: 9600 } }); // 200-200 ms
+  push(new Float32Array(9000).fill(0.1)); // 188 ms: not yet
+  play();
+  assert.equal(p.playing, false);
+  push(new Float32Array(1000).fill(0.1));
+  play();
+  assert.equal(p.playing, true);
+  for (let i = 0; i < 100; i++) play(); // runs out: the target cannot grow
+  assert.equal(p.target, 9600);
+});

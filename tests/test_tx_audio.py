@@ -364,6 +364,28 @@ def test_a_limit_below_the_first_margin_is_the_margin() -> None:
     tx.stop()
 
 
+def test_the_pages_buffer_sets_the_margin_for_its_lease() -> None:
+    """Owner's decision 2026-12-21: the operator sets the start and the most."""
+    sink = FakeSink()
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    tx.start(owner, (60, 80))
+    assert tx.margin_ms == 60
+    for _ in range(3):
+        for _ in range(tx.margin_ms // 20):  # just the margin: it plays, then runs dry
+            tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+        wait_for(lambda: tx._queue.qsize() == 0)
+        time.sleep(0.06)
+    assert tx.margin_ms == 80  # no more than the page's most
+    tx.start(owner, (300, 500))
+    assert tx.margin_ms == 300  # the next lease, a larger start
+    tx.start(owner)
+    assert tx.margin_ms == 160  # without one: 160 up to tx_jitter_ms
+    tx.start(owner, (0, 0))
+    assert tx.margin_ms == 0
+    tx.stop()
+
+
 def test_server_audio_is_not_delayed() -> None:
     """FT8/FT4 is paced on the server: a margin would move its timing."""
     sink = FakeSink()
@@ -555,4 +577,39 @@ async def test_a_cancelled_release_still_tells_the_guard(
     with pytest.raises(asyncio.CancelledError):
         await release
     await async_wait_for(lambda: not system.ptt_active)
+    await ws.close()
+
+
+async def test_the_page_sends_its_buffer_and_the_next_lease_uses_it(
+    web: tuple[System, TestClient[Any, Any], FakeSink],
+) -> None:
+    system, client, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    answer = await ask(ws, "tx_buffer", start_ms=240, max_ms=400)
+    assert (answer["start_ms"], answer["max_ms"]) == (240, 400)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
+    assert system.core.tx_audio is not None
+    assert system.core.tx_audio.margin_ms == 240
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await ws.close()
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"start_ms": 100},
+        {"start_ms": 300, "max_ms": 200},
+        {"start_ms": -20, "max_ms": 200},
+        {"start_ms": 100, "max_ms": 520},
+        {"start_ms": 100.0, "max_ms": 200},
+        {"start_ms": True, "max_ms": 200},
+    ],
+)
+async def test_a_wrong_buffer_is_refused(
+    web: tuple[System, TestClient[Any, Any], FakeSink], fields: dict[str, object]
+) -> None:
+    _, client, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "tx_buffer", **fields))["error"] == "invalid_value"
     await ws.close()

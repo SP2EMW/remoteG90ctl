@@ -254,6 +254,9 @@ class Session:
     context: ClientContext
     send: Callable[[Message], None]
     closed: bool = False
+    # The page's transmit audio buffer, start and most in ms (tx_buffer); None:
+    # the configuration's.
+    tx_buffer_ms: tuple[int, int] | None = None
 
 
 @dataclass(eq=False)
@@ -481,7 +484,7 @@ class ServerCore:
         if tx is None:
             self.tx_audio.end()  # _end_tx has already played a tail, if any
         elif tx.session.context.kind == "web":
-            self.tx_audio.start(tx.session)
+            self.tx_audio.start(tx.session, tx.session.tx_buffer_ms)
             if not self.tx_audio.active:
                 # The card did not open: a lease without sound would key the
                 # radio for nothing (code review 2026-11-10, point 10e).

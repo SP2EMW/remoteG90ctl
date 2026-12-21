@@ -76,7 +76,9 @@ FrameNumbers.MAX_PENDING = 50; // 1 s of frames: more means the decoder lost som
 // (owner's decision 2026-11-21: 250 ms; 2026-11-23: 350 ms, with the playback
 // buffer allowed up to 250 ms); the link's usual delay is its smallest in the
 // last AGE_WINDOW_MS.
-const LATENCY_BUDGET_MS = 350;
+// With the page's "buffer" (owner's decision 2026-12-21) the budget is its most
+// plus BUDGET_ABOVE_BUFFER_MS (350 for the default 250).
+const BUDGET_ABOVE_BUFFER_MS = 100;
 const AGE_WINDOW_MS = 5000;
 // Samples that are no sound (not a number, infinite or absurdly large) become
 // silence. The filters of RTTY, CW and the listening keep their last results:
@@ -119,6 +121,8 @@ export class RxAudio {
         // The gaps in the audio, at most every GAP_REPORT_EVERY_MS, for the server's log.
         this.onGaps = () => { };
         this.gapLog = new GapLog();
+        // The playback buffer's start and most, ms (the page's "buffer").
+        this.buffer = { startMs: 100, maxMs: 250 };
         // Latency budget (2026-11-21): the age of each frame on arrival, from the
         // server's clock frames (both clocks set by NTP: tens of ms of error).
         this.clock = null;
@@ -200,6 +204,7 @@ export class RxAudio {
         decoder.configure({ codec: "opus", sampleRate: SAMPLE_RATE, numberOfChannels: 1 });
         this.context = context;
         this.node = node;
+        this.sendBuffer();
         this.gain = gain;
         this.decoder = decoder;
         this.apply();
@@ -323,7 +328,7 @@ export class RxAudio {
         if (this.lastAgeMs !== null && this.ages.length > 0) {
             latencyMs = this.lastAgeMs + bufferedMs + outMs;
             const usual = Math.min(...this.ages.map((a) => a.ms));
-            const limitMs = LATENCY_BUDGET_MS - Math.max(0, usual) - outMs;
+            const limitMs = this.buffer.maxMs + BUDGET_ABOVE_BUFFER_MS - Math.max(0, usual) - outMs;
             this.node?.port.postMessage({ type: "limit", limit: (Math.max(0, limitMs) / 1000) * SAMPLE_RATE });
         }
         this.onStats({ bufferedMs, targetMs, underruns, latencyMs });
@@ -338,6 +343,15 @@ export class RxAudio {
             return 0;
         const out = context.outputLatency ?? 0;
         return (context.baseLatency + out) * 1000;
+    }
+    // The playback buffer's start and most, ms; at once while listening.
+    setBuffer(startMs, maxMs) {
+        this.buffer = { startMs, maxMs };
+        this.sendBuffer();
+    }
+    sendBuffer() {
+        const samples = (ms) => (ms / 1000) * SAMPLE_RATE;
+        this.node?.port.postMessage({ type: "buffer", min: samples(this.buffer.startMs), max: samples(this.buffer.maxMs) });
     }
     // Forget buffered audio (after retuning, so the old frequency is not heard).
     flush() {
