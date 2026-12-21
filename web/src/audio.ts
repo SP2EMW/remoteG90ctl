@@ -16,6 +16,24 @@ import { EQ_BANDS, EQ_Q, TX_DSP_DEFAULTS, type TxDspSettings, txDspLatencyMs } f
 const WORKLET_URL = (): string => `/static/audio-worklet.js?t=${Date.now()}`;
 
 export const FRAME_AUDIO = 0x02;
+// Several frames in one message ("fewer packets", owner's decision 2026-12-21):
+// u8 type, u8 count, u16 0, then per frame a u16 length (little-endian) and
+// the frame. A malformed one yields the frames before the fault.
+export const FRAME_BUNDLE = 0x05;
+const BUNDLE_HEADER_BYTES = 4;
+export function unbundle(buffer: ArrayBuffer): ArrayBuffer[] {
+  const view = new DataView(buffer);
+  if (buffer.byteLength < BUNDLE_HEADER_BYTES || view.getUint8(0) !== FRAME_BUNDLE) return [];
+  const frames: ArrayBuffer[] = [];
+  let at = BUNDLE_HEADER_BYTES;
+  for (let i = view.getUint8(1); i > 0 && at + 2 <= buffer.byteLength; i--) {
+    const length = view.getUint16(at, true);
+    if (at + 2 + length > buffer.byteLength) break;
+    frames.push(buffer.slice(at + 2, at + 2 + length));
+    at += 2 + length;
+  }
+  return frames;
+}
 const HEADER_BYTES = 8;
 const CODEC_RAW = 0;
 const SAMPLE_RATE = 48000;

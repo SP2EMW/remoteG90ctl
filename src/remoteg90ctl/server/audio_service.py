@@ -57,6 +57,12 @@ CLOCK = struct.Struct("<BBHId")
 CLOCK_SYNCHRONIZED = 0x01
 CLOCK_UNKNOWN = 0x02
 CLOCK_EVERY_FRAMES = 50  # once a second
+# Several frames in one message (the page's "fewer packets", owner's decision
+# 2026-12-21): fewer packets on LTE. Each part: u16 length, then the frame.
+FRAME_BUNDLE = 0x05
+BUNDLE_HEADER = struct.Struct("<BBH")
+PART_LENGTH = struct.Struct("<H")
+BUNDLE_FRAMES = (1, 3)  # audio frames per message a page may ask for
 # A measured start further than this from the running one restarts the count
 # (a gap in the card's audio); smaller differences are smoothed out.
 CLOCK_JUMP_S = 0.1
@@ -99,6 +105,14 @@ class Listener:
 
 def encode_frame(codec: int, seq: int, payload: bytes, samples: int = FRAME_SAMPLES) -> bytes:
     return HEADER.pack(FRAME_AUDIO, codec, samples, seq & 0xFFFFFFFF) + payload
+
+
+def encode_bundle(frames: list[bytes]) -> bytes:
+    """Frames (audio and clock) in one message, in their order."""
+    parts = [BUNDLE_HEADER.pack(FRAME_BUNDLE, len(frames), 0)]
+    for frame in frames:
+        parts += [PART_LENGTH.pack(len(frame)), frame]
+    return b"".join(parts)
 
 
 def encode_clock(seq: int, utc_s: float, synchronized: bool | None) -> bytes:

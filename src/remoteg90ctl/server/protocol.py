@@ -111,7 +111,7 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     # WebSocket only (docs/server-protocol.md): binary waterfall lines.
     "waterfall_subscribe": frozenset({"bins", "speed", "level_step", "pause_tx"}),
     "waterfall_unsubscribe": frozenset(),
-    "audio_subscribe": frozenset({"codec", "bitrate", "complexity"}),
+    "audio_subscribe": frozenset({"codec", "bitrate", "complexity", "frames"}),
     "audio_unsubscribe": frozenset(),
     # The page's gaps in the receive audio, for the server's log (audio_gaps.py).
     "audio_gaps": frozenset({"gaps", "silent_ms", "longest_ms", "buffer_ms", "delay_ms"}),

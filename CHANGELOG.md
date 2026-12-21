@@ -20,6 +20,9 @@ section 11:
 - Waterfall: "pause on TX" (off by default) sends no lines while transmitting
   or tuning, so the link carries less then; the radio's I/Q output does not
   show the transmitted signal anyway.
+- Receive audio: "fewer packets" (off by default) sends 3 frames of 20 ms in
+  one message, about 17 packets a second instead of 50, for a mobile network;
+  up to 40 ms more delay.
 - Waterfall: "levels" sets the step between the levels (colours), from 0.5 to
   11.3 dB; a coarser step uses less data. From 7.5 dB the noise looks coarser
   and seek can miss a weak station.

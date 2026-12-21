@@ -10,7 +10,7 @@
 // docs/third-party.md. No code is copied.
 
 import { BANDS, bandOf, inBandOfAnyRegion, modeForRetune, stillUnkept, type Unkept, useRegion, voiceMode } from "./bandmode.js";
-import { FRAME_AUDIO, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio } from "./audio.js";
+import { FRAME_AUDIO, FRAME_BUNDLE, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio, unbundle } from "./audio.js";
 import {
   CYCLE_MS,
   type Cycle,
@@ -1382,6 +1382,10 @@ class Connection {
         const type = new DataView(e.data).getUint8(0);
         if (type === FRAME_AUDIO || type === FRAME_CLOCK) {
           this.onAudio(e.data);
+          return;
+        }
+        if (type === FRAME_BUNDLE) {
+          for (const frame of unbundle(e.data)) this.onAudio(frame);
           return;
         }
         const line = parseLine(e.data);
@@ -3271,6 +3275,9 @@ el<HTMLButtonElement>("errors-close").addEventListener("click", () => errorBox.c
 
 const AUDIO_BITRATE_KEY = "remoteg90ctl.audioBitrate";
 const AUDIO_BACKGROUND_KEY = "remoteg90ctl.audioBackground";
+const AUDIO_FEWER_PACKETS_KEY = "remoteg90ctl.audioFewerPackets";
+// "fewer packets": audio frames of 20 ms per message (owner's decision 2026-12-21).
+const FEWER_PACKETS_FRAMES = 3;
 // The Opus encoder's complexity on the server (owner's request 2026-11-15).
 const AUDIO_COMPLEXITY_KEY = "remoteg90ctl.audioComplexity";
 // FT8/FT4 reception: full quality for weak signals (owner's decision 2026-11-12).
@@ -3302,6 +3309,8 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
   const volume = el<HTMLInputElement>("audio-volume");
   const state = el<HTMLElement>("audio-state");
   const background = el<HTMLInputElement>("audio-background");
+  const fewerPackets = el<HTMLInputElement>("audio-fewer-packets");
+  fewerPackets.checked = loadSetting(AUDIO_FEWER_PACKETS_KEY) === "1";
   const audio = new RxAudio();
   installRxDsp(audio, radio);
   bitrate.value = loadSetting(AUDIO_BITRATE_KEY) ?? "24";
@@ -3321,9 +3330,10 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
     const raw = chosen === "raw";
     audio.newStream();
     const level = override !== null ? FT8_COMPLEXITY : Number(complexity.value);
+    const frames = fewerPackets.checked ? FEWER_PACKETS_FRAMES : 1;
     connection.send(
       "audio_subscribe",
-      raw ? { codec: "raw" } : { codec: "opus", bitrate: Number(chosen), complexity: level },
+      raw ? { codec: "raw", frames } : { codec: "opus", bitrate: Number(chosen), complexity: level, frames },
     );
   };
   // Background test (owner's decision 2026-12-02): a media player notification
@@ -3434,6 +3444,10 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
       return;
     }
     void listen();
+  });
+  fewerPackets.addEventListener("change", () => {
+    saveSetting(AUDIO_FEWER_PACKETS_KEY, fewerPackets.checked ? "1" : "0");
+    if (audio.running) subscribe(); // the same audio, packed differently: no flush
   });
   bitrate.addEventListener("change", () => {
     saveSetting(AUDIO_BITRATE_KEY, bitrate.value);
