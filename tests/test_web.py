@@ -682,6 +682,7 @@ async def test_subscriptions_need_the_receive_permission(
     for kind, fields in (
         ("waterfall_subscribe", {"bins": 256}),
         ("audio_subscribe", {"codec": "raw"}),
+        ("audio_gaps", {"gaps": 1, "silent_ms": 20, "longest_ms": 20, "buffer_ms": 100}),
         ("system_subscribe", {}),
         ("log_subscribe", {}),
     ):

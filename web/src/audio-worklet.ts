@@ -58,6 +58,11 @@ class RxPlayer extends AudioWorkletProcessor {
   private target = TARGET_MIN;
   private limit = LIMIT_DEFAULT;
   private calm = 0;
+  // Samples played since the start, and where the last underrun began: the
+  // gaps ended since the last report, in ms, go to the page (rx_audio_gap).
+  private played = 0;
+  private gapFrom: number | null = null;
+  private gaps: number[] = [];
 
   constructor() {
     super();
@@ -68,6 +73,7 @@ class RxPlayer extends AudioWorkletProcessor {
       } else if (data.type === "flush") {
         this.read = this.write = this.buffered = 0;
         this.playing = false;
+        this.gapFrom = null; // a retune is no gap
       } else if (data.type === "push" && data.samples !== undefined) {
         this.push(data.samples);
       }
@@ -104,7 +110,11 @@ class RxPlayer extends AudioWorkletProcessor {
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const out = outputs[0][0];
-    if (!this.playing && this.buffered >= this.target) this.playing = true;
+    if (!this.playing && this.buffered >= this.target) {
+      this.playing = true;
+      if (this.gapFrom !== null) this.gaps.push(((this.played - this.gapFrom) / sampleRate) * 1000);
+      this.gapFrom = null;
+    }
     if (++this.calm > CALM_QUANTA && this.target > TARGET_MIN) {
       this.target = Math.max(TARGET_MIN, this.target - TARGET_STEP / 2);
       this.calm = 0;
@@ -125,6 +135,7 @@ class RxPlayer extends AudioWorkletProcessor {
         if (this.buffered === 0) {
           this.playing = false; // underrun: wait for the buffer to fill again
           this.underruns++;
+          this.gapFrom = this.played + i;
           this.target = nextTarget(this.target);
           this.calm = 0;
           out.fill(0, i);
@@ -140,12 +151,15 @@ class RxPlayer extends AudioWorkletProcessor {
       out.fill(0);
     }
     for (let ch = 1; ch < outputs[0].length; ch++) outputs[0][ch].set(out);
+    this.played += out.length;
     if (++this.quanta % REPORT_EVERY === 0) {
       this.port.postMessage({
         bufferedMs: (this.buffered / sampleRate) * 1000,
         underruns: this.underruns,
         targetMs: (this.target / sampleRate) * 1000,
+        gaps: this.gaps,
       });
+      this.gaps = [];
     }
     return true;
   }

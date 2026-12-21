@@ -97,3 +97,21 @@ test("after an underrun the target grows by 20 ms up to 200 ms, then by 5 ms up 
   assert.ok(steps.filter(([a]) => a >= 200).every(([a, b]) => b - a === 5));
   assert.equal(nextTarget(9600), 9840); // 200 ms -> 205 ms
 });
+
+test("each gap's length goes to the page once, a retune is no gap", () => {
+  const { p, push, play } = player();
+  const sent = [];
+  p.port.postMessage = (m) => sent.push(m);
+  push(new Float32Array(4800).fill(0.1)); // the first target: playback starts
+  for (let i = 0; i < 4800 / QUANTUM + 1; i++) play(); // runs out
+  for (let i = 0; i < 10; i++) play(); // silence
+  push(new Float32Array(9600).fill(0.1)); // back, above the grown target
+  for (let i = 0; i < 64; i++) play();
+  const gaps = sent.flatMap((m) => m.gaps);
+  assert.equal(gaps.length, 1);
+  assert.ok(gaps[0] > 10 * QUANTUM / 48 && gaps[0] < 12 * QUANTUM / 48, `gap ${gaps[0]} ms`);
+  p.port.onmessage({ data: { type: "flush" } });
+  push(new Float32Array(9600).fill(0.1));
+  for (let i = 0; i < 128; i++) play();
+  assert.equal(sent.flatMap((m) => m.gaps).length, 1);
+});

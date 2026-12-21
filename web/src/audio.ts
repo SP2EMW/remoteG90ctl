@@ -5,6 +5,7 @@
 // browser's WebCodecs (owner's choice: no WebAssembly decoder), played by the
 // "rx-player" AudioWorklet with a 150 ms buffer.
 
+import { GapLog, type GapReport } from "./audio-gaps.js";
 import { type ClockFrame, FRAME_CLOCK, parseClock } from "./ft8.js";
 import { type RxDspSettings, rxDspLatency } from "./rxdsp.js";
 import { EQ_BANDS, EQ_Q, TX_DSP_DEFAULTS, type TxDspSettings, txDspLatencyMs } from "./txdsp.js";
@@ -119,6 +120,9 @@ export class RxAudio {
   // the whole delay from the radio to the speaker (null until the server's
   // clock frames date the audio).
   onStats: (stats: RxStats) => void = () => {};
+  // The gaps in the audio, at most every GAP_REPORT_EVERY_MS, for the server's log.
+  onGaps: (report: GapReport) => void = () => {};
+  private readonly gapLog = new GapLog();
   // Latency budget (2026-11-21): the age of each frame on arrival, from the
   // server's clock frames (both clocks set by NTP: tens of ms of error).
   private clock: ClockFrame | null = null;
@@ -145,8 +149,8 @@ export class RxAudio {
     await context.audioWorklet.addModule(WORKLET_URL());
     const node = new AudioWorkletNode(context, "rx-player", { outputChannelCount: [1] });
     node.port.onmessage = (e: MessageEvent) => {
-      const data = e.data as { bufferedMs: number; underruns: number; targetMs: number };
-      this.report(data.bufferedMs, data.underruns, data.targetMs);
+      const data = e.data as { bufferedMs: number; underruns: number; targetMs: number; gaps: number[] };
+      this.report(data.bufferedMs, data.underruns, data.targetMs, data.gaps);
     };
     const gain = context.createGain();
     gain.gain.value = this.volume;
@@ -311,7 +315,7 @@ export class RxAudio {
 
   // The stats for the page, and the worklet's limit: the buffer may hold what
   // is left of the 250 ms after the link's usual delay and the output's.
-  private report(bufferedMs: number, underruns: number, targetMs: number): void {
+  private report(bufferedMs: number, underruns: number, targetMs: number, gaps: number[]): void {
     const outMs = this.outputLatencyMs();
     let latencyMs: number | null = null;
     if (this.lastAgeMs !== null && this.ages.length > 0) {
@@ -321,6 +325,9 @@ export class RxAudio {
       this.node?.port.postMessage({ type: "limit", limit: (Math.max(0, limitMs) / 1000) * SAMPLE_RATE });
     }
     this.onStats({ bufferedMs, targetMs, underruns, latencyMs });
+    this.gapLog.add(gaps, targetMs, latencyMs);
+    const gapReport = this.gapLog.take(performance.now());
+    if (gapReport !== null) this.onGaps(gapReport);
   }
 
   private outputLatencyMs(): number {

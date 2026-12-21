@@ -6,6 +6,7 @@ The source is synthetic; no test opens a sound card (AGENTS.md rule 9).
 
 import asyncio
 import copy
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
@@ -369,3 +370,61 @@ def test_the_page_chooses_the_complexity_and_8_kbit_s() -> None:
         with pytest.raises(ValueError, match="complexity"):
             service.subscribe("opus", 16, bad)
     assert service.listener is None
+
+
+GAPS = {"gaps": 3, "silent_ms": 420, "longest_ms": 260, "buffer_ms": 140, "delay_ms": 310}
+
+
+async def test_the_pages_gaps_in_the_audio_are_logged_at_most_every_5_s(
+    web: tuple[System, TestClient[Any, Any]],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The server cannot see a stalled link behind tailscaled; the page can."""
+    from remoteg90ctl.server import web as web_module  # noqa: PLC0415
+
+    now = [1000.0]
+    monkeypatch.setattr(web_module.time, "monotonic", lambda: now[0])
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "waterfall_subscribe", bins=256, speed="slow"))["ok"]
+    caplog.set_level(logging.INFO, logger="remoteg90ctl.server.web")
+    assert (await ask(ws, "audio_gaps", **GAPS))["logged"] is True
+    now[0] += 4.9
+    assert (await ask(ws, "audio_gaps", **GAPS))["logged"] is False
+    now[0] += 0.2
+    assert (await ask(ws, "audio_gaps", **{**GAPS, "delay_ms": None}))["logged"] is True
+    records = [r for r in caplog.records if r.getMessage() == "rx_audio_gap"]
+    assert len(records) == 2
+    fields = records[0].kv_fields  # type: ignore[attr-defined]
+    assert {k: fields[k] for k in GAPS} == GAPS
+    assert fields["waterfall"] == "slow"
+    assert fields["account"]
+    assert records[1].kv_fields["delay_ms"] is None  # type: ignore[attr-defined]
+    await ws.close()
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"gaps": 0},
+        {"gaps": True},
+        {"silent_ms": -1},
+        {"longest_ms": 421},
+        {"buffer_ms": 2001},
+        {"buffer_ms": 1.5},
+        {"delay_ms": "310"},
+        {"delay_ms": 60_001},
+    ],
+)
+async def test_a_wrong_gap_report_is_refused_and_not_logged(
+    web: tuple[System, TestClient[Any, Any]],
+    caplog: pytest.LogCaptureFixture,
+    wrong: dict[str, object],
+) -> None:
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    caplog.set_level(logging.INFO, logger="remoteg90ctl.server.web")
+    assert (await ask(ws, "audio_gaps", **{**GAPS, **wrong}))["error"] == "invalid_value"
+    assert not [r for r in caplog.records if r.getMessage() == "rx_audio_gap"]
+    await ws.close()
