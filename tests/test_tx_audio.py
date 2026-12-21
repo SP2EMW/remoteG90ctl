@@ -112,14 +112,14 @@ async def test_browser_audio_plays_during_its_lease_only(
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
     lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
     assert sink.is_open
-    for seq in range(6):  # more than the first margin (4), less than margin + slack
+    for seq in range(10):  # more than the first margin (8), less than margin + slack
         await ws.send_bytes(tx_frame(seq))
-    await async_wait_for(lambda: len(sink.frames) == 6)
+    await async_wait_for(lambda: len(sink.frames) == 10)
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     assert not sink.is_open
     await ws.send_bytes(tx_frame(99))  # after the lease: dropped
     assert (await ask(ws, "status"))["ok"]
-    assert len(sink.frames) == 6
+    assert len(sink.frames) == 10
     await ws.close()
 
 
@@ -268,26 +268,26 @@ def test_a_card_that_does_not_answer_gets_nothing_after_the_lease() -> None:
 
 
 def test_the_margin_starts_small_and_grows_after_running_dry() -> None:
-    """Latency budget (2026-11-21): 80 ms (4 frames) first, a frame more after
-    each time the voice ran dry, up to tx_jitter_ms."""
+    """Latency budget (2026-11-21): 160 ms (8 frames) first (2026-12-21), a
+    frame more after each time the voice ran dry, up to tx_jitter_ms."""
     sink = FakeSink()
     tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
     owner = object()
     tx.start(owner)
-    assert tx.margin_ms == 80
-    for _ in range(3):
+    assert tx.margin_ms == 160
+    for _ in range(7):
         assert tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
     time.sleep(0.1)
     assert sink.frames == []  # still collecting
     assert tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
-    wait_for(lambda: len(sink.frames) == 4)
-    wait_for(lambda: tx.margin_ms == 100)  # ran dry
-    for _ in range(4):
+    wait_for(lambda: len(sink.frames) == 8)
+    wait_for(lambda: tx.margin_ms == 180)  # ran dry
+    for _ in range(8):
         assert tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
     time.sleep(0.1)
-    assert len(sink.frames) == 4  # collecting the larger margin
+    assert len(sink.frames) == 8  # collecting the larger margin
     tx.stop(play_tail=True)  # a release: what is queued is played
-    assert len(sink.frames) == 8
+    assert len(sink.frames) == 16
 
 
 def test_a_gap_in_the_voice_is_logged_with_its_length(caplog: pytest.LogCaptureFixture) -> None:
@@ -298,20 +298,20 @@ def test_a_gap_in_the_voice_is_logged_with_its_length(caplog: pytest.LogCaptureF
     tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
     owner = object()
     tx.start(owner)
-    for _ in range(4):
+    for _ in range(8):
         tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
-    wait_for(lambda: tx.margin_ms == 100)  # played, then ran dry
+    wait_for(lambda: tx.margin_ms == 180)  # played, then ran dry
     time.sleep(0.2)  # the network holds the voice back
-    for _ in range(12):  # then it comes at once
+    for _ in range(20):  # then it comes at once
         tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
     wait_for(lambda: any(r.msg == "tx_audio_resumed" for r in caplog.records))
     record = next(r for r in caplog.records if r.msg == "tx_audio_resumed")
     fields = record.kv_fields  # type: ignore[attr-defined]
     assert 200 <= fields["late_ms"] <= fields["silent_ms"] < 1000
-    # Playing starts once the margin (100 ms) is in, maybe before all 12 are.
-    assert 5 <= fields["arrived"] <= 12
-    assert fields["trimmed"] == max(0, fields["arrived"] - (5 + 3))  # beyond margin + slack
-    assert fields["margin_ms"] == 100
+    # Playing starts once the margin (180 ms) is in, maybe before all 20 are.
+    assert 9 <= fields["arrived"] <= 20
+    assert fields["trimmed"] == max(0, fields["arrived"] - (9 + 3))  # beyond margin + slack
+    assert fields["margin_ms"] == 180
     tx.stop()
     assert [r.msg for r in caplog.records].count("tx_audio_resumed") == 1
 
@@ -322,30 +322,30 @@ def test_a_lease_ending_in_a_gap_logs_no_resumption(caplog: pytest.LogCaptureFix
     tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
     owner = object()
     tx.start(owner)
-    for _ in range(4):
+    for _ in range(8):
         tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
-    wait_for(lambda: tx.margin_ms == 100)
+    wait_for(lambda: tx.margin_ms == 180)
     tx.stop(play_tail=True)
     assert "tx_audio_resumed" not in [r.msg for r in caplog.records]
 
 
 def test_a_burst_after_a_stall_keeps_the_delay_small() -> None:
-    """The oldest frames beyond the margin go: the voice stays about 80 ms late."""
+    """The oldest frames beyond the margin go: the voice stays about 160 ms late."""
     sink = SlowSink()
     tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
     owner = object()
     tx.start(owner)
-    for _ in range(14):  # a stall's worth arriving at once
+    for _ in range(22):  # a stall's worth arriving at once
         tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
     wait_for(lambda: tx._queue.qsize() == 0)
-    assert len(sink.frames) <= 4 + 3 + 1  # margin + slack (+ one being written)
+    assert len(sink.frames) <= 8 + 3 + 1  # margin + slack (+ one being written)
     assert tx.dropped >= 6
     tx.stop()
 
 
 def test_the_margin_never_exceeds_the_configured_limit() -> None:
     sink = FakeSink()
-    tx = TxAudio(replace(CONFIG, tx_jitter_ms=100.0), sink_factory=lambda _c: sink)
+    tx = TxAudio(replace(CONFIG, tx_jitter_ms=200.0), sink_factory=lambda _c: sink)
     owner = object()
     tx.start(owner)
     for _ in range(4):
@@ -353,6 +353,13 @@ def test_the_margin_never_exceeds_the_configured_limit() -> None:
             tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
         wait_for(lambda: tx._queue.qsize() == 0)
         time.sleep(0.06)
+    assert tx.margin_ms == 200  # 160, 180, 200, then no more
+    tx.stop()
+
+
+def test_a_limit_below_the_first_margin_is_the_margin() -> None:
+    tx = TxAudio(replace(CONFIG, tx_jitter_ms=100.0), sink_factory=lambda _c: FakeSink())
+    tx.start(object())
     assert tx.margin_ms == 100
     tx.stop()
 
@@ -386,13 +393,13 @@ async def test_a_renewal_tells_the_page_about_its_voice_path(
     ws = await client.ws_connect("/ws", headers=OURS)
     assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
     lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]
-    for seq in range(5):
+    for seq in range(9):
         await ws.send_bytes(tx_frame(seq))
-    await async_wait_for(lambda: len(sink.frames) == 5)
+    await async_wait_for(lambda: len(sink.frames) == 9)
     answer = await ask(ws, "tx_renew", lease=lease)
     audio = answer["audio"]
-    assert audio["margin_ms"] >= 80
-    assert audio["played"] == 5
+    assert audio["margin_ms"] >= 160
+    assert audio["played"] == 9
     assert set(audio) == {"margin_ms", "queued_ms", "card_ms", "ran_dry", "dropped", "played"}
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     lease = (await ask(ws, "tx_request", purpose="voice"))["lease"]

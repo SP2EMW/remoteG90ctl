@@ -208,7 +208,7 @@ capture_gain_db = 14
 tx_peak_dbfs = -6
 # The largest margin of browser voice collected before it is played to the
 # radio, ms (0 to 500): late frames over a slow link (LTE, a relay) leave no
-# gaps on the air. The margin starts at 80 ms and grows by 20 ms each time the
+# gaps on the air. The margin starts at 160 ms and grows by 20 ms each time the
 # voice ran dry, up to this; it shrinks again on a steady link. FT8/FT4 (made
 # on the server) is not delayed.
 tx_jitter_ms = 200

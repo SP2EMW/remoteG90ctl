@@ -185,7 +185,7 @@ class AudioConfig:
     # in dBFS; tuned on the radio so that ALC is not overdriven.
     tx_peak_dbfs: float = -6.0
     # The largest margin of browser voice collected before it is played to the
-    # radio (note #189, 2026-11-18; adaptive from 80 ms since 2026-11-21): late
+    # radio (note #189, 2026-11-18; adaptive since 2026-11-21, from 160 ms since 2026-12-21): late
     # frames over LTE left gaps on the air. 0 = off.
     tx_jitter_ms: float = 200.0
 

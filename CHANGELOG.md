@@ -23,6 +23,10 @@ section 11:
 
 ### Changed
 
+- Voice from the browser: the server's margin starts at 160 ms (was 80): over
+  LTE the voice was held back 100-160 ms at a time and had gaps on the air. It
+  still grows after a gap up to `[audio] tx_jitter_ms` (200 by default); the
+  voice reaches the radio about 80 ms later.
 - The waterfall uses less data: the levels are sent in steps of 3.8 dB (was
   0.5 dB; "levels" brings it back), nearly half less, and a screen at most
   a quarter wider than 1024 or 2048 pixels takes that many points instead of
