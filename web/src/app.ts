@@ -3972,6 +3972,7 @@ function installTxControls(connection: Connection): void {
   };
   installBuffer(TX_BUFFER, TX_BUFFER_KEY, "tx-buffer", (b) => {
     txBuffer = b;
+    tx.backlogLimitMs = b.maxMs; // the browser holds voice as long as the server waits
     sendTxBuffer();
   });
   const opened = connection.onOpen;

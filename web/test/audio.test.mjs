@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { CwChannel } from "../../src/remoteg90ctl/server/static/cw.js";
-import { FRAME_BUNDLE, FrameNumbers, silenceBad, unbundle } from "../../src/remoteg90ctl/server/static/audio.js";
+import { FRAME_BUNDLE, FrameNumbers, overBacklog, silenceBad, unbundle } from "../../src/remoteg90ctl/server/static/audio.js";
 import {
   CLOCK_BYTES,
   CycleCollector,
@@ -149,4 +149,14 @@ test("a malformed bundle gives the frames before the fault, nothing more", () =>
   assert.equal(unbundle(bundle([new Uint8Array([2, 1])], 5)).length, 1); // count too high
   assert.deepEqual(unbundle(new Uint8Array([2, 0, 0, 0]).buffer), []); // not a bundle
   assert.deepEqual(unbundle(new ArrayBuffer(2)), []);
+});
+
+test("voice waits in the browser up to the transmit buffer's most, at least 100 ms", () => {
+  const frame = 60; // bytes of one 20 ms frame
+  const waiting = (ms) => (ms / 20) * frame;
+  assert.equal(overBacklog(waiting(100), frame, 0), false); // never under 100 ms
+  assert.equal(overBacklog(waiting(100) + 512 + 1, frame, 0), true);
+  assert.equal(overBacklog(waiting(380), frame, 400), false); // the buffer's most: 400 ms
+  assert.equal(overBacklog(waiting(400) + 512 + 1, frame, 400), true);
+  assert.equal(overBacklog(waiting(120), frame, 200), false); // the default buffer, 160-200
 });
