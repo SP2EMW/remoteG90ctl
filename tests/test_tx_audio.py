@@ -6,6 +6,7 @@ sink is a fake; no test opens a sound card (rule 9).
 """
 
 import asyncio
+import logging
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
@@ -287,6 +288,45 @@ def test_the_margin_starts_small_and_grows_after_running_dry() -> None:
     assert len(sink.frames) == 4  # collecting the larger margin
     tx.stop(play_tail=True)  # a release: what is queued is played
     assert len(sink.frames) == 8
+
+
+def test_a_gap_in_the_voice_is_logged_with_its_length(caplog: pytest.LogCaptureFixture) -> None:
+    """How long the radio got no voice, and what came after (owner's request
+    2026-12-20: gaps over LTE, to choose the margin)."""
+    caplog.set_level(logging.INFO, logger="remoteg90ctl.server.tx_audio")
+    sink = FakeSink()
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    tx.start(owner)
+    for _ in range(4):
+        tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+    wait_for(lambda: tx.margin_ms == 100)  # played, then ran dry
+    time.sleep(0.2)  # the network holds the voice back
+    for _ in range(12):  # then it comes at once
+        tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+    wait_for(lambda: any(r.msg == "tx_audio_resumed" for r in caplog.records))
+    record = next(r for r in caplog.records if r.msg == "tx_audio_resumed")
+    fields = record.kv_fields  # type: ignore[attr-defined]
+    assert 200 <= fields["late_ms"] <= fields["silent_ms"] < 1000
+    # Playing starts once the margin (100 ms) is in, maybe before all 12 are.
+    assert 5 <= fields["arrived"] <= 12
+    assert fields["trimmed"] == max(0, fields["arrived"] - (5 + 3))  # beyond margin + slack
+    assert fields["margin_ms"] == 100
+    tx.stop()
+    assert [r.msg for r in caplog.records].count("tx_audio_resumed") == 1
+
+
+def test_a_lease_ending_in_a_gap_logs_no_resumption(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="remoteg90ctl.server.tx_audio")
+    sink = FakeSink()
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    tx.start(owner)
+    for _ in range(4):
+        tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+    wait_for(lambda: tx.margin_ms == 100)
+    tx.stop(play_tail=True)
+    assert "tx_audio_resumed" not in [r.msg for r in caplog.records]
 
 
 def test_a_burst_after_a_stall_keeps_the_delay_small() -> None:

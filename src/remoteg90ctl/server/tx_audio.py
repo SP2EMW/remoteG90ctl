@@ -362,6 +362,44 @@ class TxAudio:
             "played": self.played,
         }
 
+    def _ran_dry(self) -> float | None:
+        """No voice to play: a larger margin from now on, collected again. When it
+        ran dry; None for the server's own signals, which have no margin."""
+        if self._server_audio:
+            return None
+        self._margin = min(self._margin_max, self._margin + 1)
+        self.ran_dry += 1
+        logger.info("tx_audio_ran_dry", extra=kv(margin_ms=self.margin_ms))
+        return time.monotonic()
+
+    def _trim(self, frames: FrameQueue, margin: int) -> int:
+        """More than the margin waiting (a burst): drop the oldest; how many."""
+        trimmed = 0
+        while frames.qsize() > margin + TRIM_SLACK:
+            with contextlib.suppress(queue.Empty):
+                frames.get_nowait()
+                self.dropped += 1
+                trimmed += 1
+        return trimmed
+
+    def _log_resumed(
+        self, dry_at: float, back_at: float | None, arrived: int, trimmed: int
+    ) -> None:
+        """The voice goes on after running dry (owner's request 2026-12-20): how long
+        the radio got none, how much of that the network held it back, and what
+        came in one go then."""
+        now = time.monotonic()
+        logger.info(
+            "tx_audio_resumed",
+            extra=kv(
+                silent_ms=round((now - dry_at) * 1000),
+                late_ms=round(((back_at or now) - dry_at) * 1000),
+                arrived=arrived,
+                trimmed=trimmed,
+                margin_ms=self.margin_ms,
+            ),
+        )
+
     def _play(
         self,
         sink: PlaybackSink,
@@ -371,36 +409,38 @@ class TxAudio:
     ) -> None:
         primed = False
         calm_since = time.monotonic()
+        # The last time the voice ran dry: when, and when a frame came again.
+        dry_at: float | None = None
+        back_at: float | None = None
         try:
             while True:
                 margin = 0 if self._server_audio else self._margin
                 if not primed and frames.qsize() < margin and not stop.is_set():
+                    if dry_at is not None and back_at is None and frames.qsize():
+                        back_at = time.monotonic()
                     stop.wait(POLL_S)  # collecting the margin; wakes at once on stop
                     continue
                 primed = True
+                waiting = frames.qsize()
+                trimmed = 0
                 if not self._server_audio and not stop.is_set():
-                    # More than the margin waiting (a burst): drop the oldest.
-                    while frames.qsize() > margin + TRIM_SLACK:
-                        with contextlib.suppress(queue.Empty):
-                            frames.get_nowait()
-                            self.dropped += 1
+                    trimmed = self._trim(frames, margin)
                     if (
                         time.monotonic() - calm_since > MARGIN_SHRINK_S
                         and self._margin > self._margin_min
                     ):
                         self._margin -= 1
                         calm_since = time.monotonic()
+                if dry_at is not None and not stop.is_set():
+                    self._log_resumed(dry_at, back_at, waiting, trimmed)
+                dry_at = back_at = None
                 try:
                     frame = frames.get(timeout=POLL_S)
                 except queue.Empty:
                     if stop.is_set():
                         return  # everything queued has been played
-                    if not self._server_audio:
-                        # Ran dry: a larger margin from now on, collected again.
-                        self._margin = min(self._margin_max, self._margin + 1)
-                        self.ran_dry += 1
-                        calm_since = time.monotonic()
-                        logger.info("tx_audio_ran_dry", extra=kv(margin_ms=self.margin_ms))
+                    dry_at, back_at = self._ran_dry(), None
+                    calm_since = dry_at or calm_since
                     primed = False
                     continue
                 try:
