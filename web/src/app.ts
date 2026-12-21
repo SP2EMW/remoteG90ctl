@@ -1289,6 +1289,16 @@ class Connection {
   // own choice comes back when they stop; "off" stays off.
   private slowHolders = new Set<string>();
 
+  // 4096 points per line without slowing the waterfall: RTTY's "zoom" (owner's
+  // decision 2026-12-21).
+  private sharpHolders = new Set<string>();
+
+  sharpWaterfall(who: string, on: boolean): void {
+    if (on) this.sharpHolders.add(who);
+    else this.sharpHolders.delete(who);
+    this.adaptBins();
+  }
+
   slowWaterfall(who: string, on: boolean): void {
     const before = this.slowHolders.size > 0;
     if (on) this.slowHolders.add(who);
@@ -1327,7 +1337,7 @@ class Connection {
     return waterfallBins({
       width: el<HTMLCanvasElement>("waterfall").width,
       zoomedOut: this.view.zoomedOut,
-      decoding: this.slowHolders.has("ft8") || this.slowHolders.has("js8"),
+      decoding: this.slowHolders.has("ft8") || this.slowHolders.has("js8") || this.sharpHolders.size > 0,
       fftSize: this.fftSize,
     });
   }
@@ -3297,8 +3307,10 @@ interface AudioControl {
   audio: RxAudio;
   // Starts listening if it is off; must run from a click.
   ensureListening(): Promise<boolean>;
-  // A bitrate that wins over the "Quality" choice (null: the choice again).
-  setBitrateOverride(bitrate: string | null): void;
+  // A bitrate that wins over the "Quality" choice (null: the choice again),
+  // held per window (`who`): FT8/FT4, JS8 and the band scan share "digital";
+  // RTTY may run beside them (owner's decision 2026-12-21: RTTY at 48 kbit/s).
+  setBitrateOverride(bitrate: string | null, who?: string): void;
   // Stops listening; true if it was on (to start it again when going on).
   pause(): boolean;
   // Starts listening again; must run from a click.
@@ -3328,6 +3340,7 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
     return null;
   }
   let override: string | null = null;
+  const overrides = new Map<string, string>();
   const subscribe = (): void => {
     const chosen = override ?? bitrate.value;
     const raw = chosen === "raw";
@@ -3512,12 +3525,15 @@ function installAudioControls(connection: Connection, radio: Radio): AudioContro
     async resume() {
       if (!audio.running) await listen();
     },
-    setBitrateOverride(value) {
+    setBitrateOverride(held, who = "digital") {
+      if (held === null) overrides.delete(who);
+      else overrides.set(who, held);
+      const value = overrides.values().next().value ?? null;
       if (value === override) return;
       override = value;
       bitrate.disabled = value !== null;
       complexity.disabled = value !== null || bitrate.value === "raw";
-      bitrate.title = value === null ? "" : `${value} kbit/s while FT8/FT4 is on`;
+      bitrate.title = value === null ? "" : `${value} kbit/s while a decoder (FT8/FT4, JS8, RTTY) is on`;
       if (audio.running) {
         audio.flush();
         subscribe();
@@ -7563,9 +7579,16 @@ interface RttyStored {
   macros: Macro[];
 }
 
+// RTTY's "zoom": the audio passband beside the dial, as FT8/FT4's view.
+const RTTY_VIEW_HZ = 3200;
+
 class RttyReceiver {
   private readonly box = el<HTMLElement>("rtty");
   private readonly openButton = el<HTMLButtonElement>("rtty-open");
+  // "zoom" (owner's decision 2026-12-21): the waterfall shows the radio's
+  // passband, as for FT8/FT4, with 4096 points per line.
+  private readonly zoomButton = el<HTMLButtonElement>("rtty-zoom");
+  private zoomed = false;
   private readonly markInput = el<HTMLInputElement>("rtty-mark");
   private readonly reverseBox = el<HTMLInputElement>("rtty-reverse");
   private readonly afcBox = el<HTMLInputElement>("rtty-afc");
@@ -7693,6 +7716,7 @@ class RttyReceiver {
     modeWindows.set("rtty", () => this.stop());
     this.openButton.addEventListener("click", () => void this.start());
     el<HTMLButtonElement>("rtty-close").addEventListener("click", () => this.stop());
+    this.zoomButton.addEventListener("click", () => this.setZoom(!this.zoomed));
     el<HTMLButtonElement>("rtty-clear").addEventListener("click", () => {
       this.text.replaceChildren();
       this.rxTail = null;
@@ -7852,7 +7876,10 @@ class RttyReceiver {
       this.state.textContent = "receive audio does not work in this browser";
       return;
     }
+    // 48 kbit/s: half the errors of 24 at -5 dB (audio review 2026-12-20).
+    this.listening.setBitrateOverride(FT8_BITRATE, "rtty");
     if (!(await this.listening.ensureListening())) {
+      this.listening.setBitrateOverride(null, "rtty");
       this.state.textContent = "listening could not start";
       return;
     }
@@ -7875,12 +7902,29 @@ class RttyReceiver {
     if (this.listening !== null) {
       this.listening.audio.onRttyPcm = null;
       this.listening.audio.holdAnfOff("rtty", false);
+      this.listening.setBitrateOverride(null, "rtty");
     }
+    this.setZoom(false);
     this.running = false;
     this.openButton.classList.remove("active");
     window.clearInterval(this.timer);
     if (!this.digital.receiving) this.view.setMarks([]);
     this.state.textContent = "";
+  }
+
+  private setZoom(on: boolean): void {
+    if (on) {
+      const dial = this.radio.frequencyHz;
+      if (dial === null) return;
+      const sideband = this.sideband() ?? -1; // RTTY is L-D
+      const [low, high] = sideband === 1 ? [dial, dial + RTTY_VIEW_HZ] : [dial - RTTY_VIEW_HZ, dial];
+      this.view.showRange(low, high, dial);
+    } else if (this.zoomed) {
+      this.view.releaseRange();
+    }
+    this.zoomed = on;
+    this.zoomButton.classList.toggle("active", on);
+    this.connection.sharpWaterfall("rtty", on);
   }
 
   // Once a second: the mode hint and the marks (the dial may have moved).
