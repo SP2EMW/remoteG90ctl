@@ -15,6 +15,23 @@ section 11:
 
 ## [Unreleased]
 
+## [0.14.0rc2] — 2026-12-22
+
+A release candidate after 0.14.0rc1, for a link with gaps (LTE, a VPN):
+the operator sets the audio buffers, the waterfall uses less data and can
+pause while transmitting, and the server's log says how long the gaps in the
+audio were.
+
+**When you update:**
+
+- Use the `curl` command (docs/install.md, section 0); have the radio in SSB:
+  the restart keys it for an instant.
+- **Reload every open page**, on the phone too.
+
+**Tried on the radio** (one G90, remote station): the gap entries in the
+server's log (`tx_audio_resumed`, `rx_audio_gap`). The rest was checked only
+on the simulator.
+
 ### Added
 
 - RTTY window: "zoom" shows the radio's passband (3.2 kHz beside the dial) on
@@ -70,7 +87,6 @@ section 11:
 - FT8/FT4 and JS8: while they receive, the waterfall has 4096 points per line
   (was 2048 on most screens), so their 3.2 kHz of the band are sharper, for
   about 2 kB/s more.
-
 - FT8/FT4: "CQ in" (1st/2nd) changed while CQ is being called takes effect from
   the next CQ; it needed another press of CQ. At least one cycle is listened to
   between the last CQ in the old cycles and the first in the new ones. A QSO

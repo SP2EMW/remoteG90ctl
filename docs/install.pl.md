@@ -66,7 +66,7 @@ ostatniego wydania bez sufiksu). Gałąź zamiast wydań:
 śledząca gałąź śledzi ją przy kolejnych uruchomieniach. Zmienne wpisuje
 się **po** `sudo` (ustawione przed nim giną):
 ```sh
-curl -fsSL https://raw.githubusercontent.com/SP2EMW/remoteG90ctl/main/install.sh | sudo REMOTEG90CTL_RELEASE=v0.14.0rc1 bash
+curl -fsSL https://raw.githubusercontent.com/SP2EMW/remoteG90ctl/main/install.sh | sudo REMOTEG90CTL_RELEASE=v0.14.0rc2 bash
 ```
 
 **Log instalacji:** `~/remoteg90ctl-install.log` (Twoje konto, prawa 0600) —
