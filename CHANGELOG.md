@@ -36,6 +36,9 @@ section 11:
 
 ### Changed
 
+- "step" moved from the Waterfall block to the Radio block, with ◀ and ▶
+  beside it that tune down and up by the step; it is there without the I/Q
+  input too.
 - RTTY reception gets the audio at 48 kbit/s, as FT8/FT4 and JS8: at -5 dB
   about half the wrong characters of 24 kbit/s (measured on test signals).
 - Voice from the browser: frames waiting to be sent are skipped only past the
@@ -75,6 +78,13 @@ section 11:
 - DX cluster window: WSPR is a mode of its own in the filter, no longer part of
   DIGI: spots with "WSPR" in the comment, and spots without a mode of the same
   station within 1 kHz. Where DIGI was hidden, WSPR starts hidden too.
+
+### Fixed
+
+- Without the I/Q input (`[iq] source = "none"`) the setting blocks no longer
+  leave an empty column where the hidden Waterfall block was: Radio, Receive
+  audio and Transmit audio close up into three columns, with their own widths
+  set by the bars between them.
 
 ## [0.14.0rc1] — 2026-12-20
 

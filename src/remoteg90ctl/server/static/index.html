@@ -514,6 +514,19 @@
       <span id="freq-field"><input type="text" id="freq-input" enterkeyhint="done" inputmode="decimal" size="11" aria-label="Frequency" title="Type the frequency in the unit chosen beside it and press Enter"><select id="freq-unit" aria-label="Unit of the frequency" title="The unit the frequency is typed and shown in"></select></span>
       <button id="seek-down" type="button" title="Seek down: the next station below, found in the waterfall (10 dB over the noise, 200 Hz wide); with none in view the radio moves 40 kHz and looks again, also outside the bands. Press again to stop. Off during FT8/FT4 reception and while paused. Keys: &lt; (,) or Alt + PgDn">◀ seek</button>
       <button id="seek-up" type="button" title="Seek up: the next station above, found in the waterfall (10 dB over the noise, 200 Hz wide); with none in view the radio moves 40 kHz and looks again, also outside the bands. Press again to stop. Off during FT8/FT4 reception and while paused. Keys: &gt; (.) or Alt + PgUp">seek ▶</button>
+      <span id="tune-step-group">
+        <button id="tune-down" type="button" title="Tune down by the step: to the next point of its grid below">◀</button>
+        <label title="Tuning grid for the buttons beside it, the arrow keys and clicks on the waterfall; auto: 10 Hz in CW, 100 Hz in the other modes">step
+          <select id="tune-step">
+            <option value="auto">auto</option>
+            <option value="10">10 Hz</option>
+            <option value="100">100 Hz</option>
+            <option value="500">500 Hz</option>
+            <option value="1000">1 kHz</option>
+          </select>
+        </label>
+        <button id="tune-up" type="button" title="Tune up by the step: to the next point of its grid above">▶</button>
+      </span>
       <label title="Band: switches to the last frequency used on it in this browser, or to its middle">band <select id="band"></select></label>
       <label>mode <select id="mode-select"></select></label>
       <button id="vfo-switch" type="button" title="Select the other VFO (each VFO keeps its own frequency and mode); not while transmitting">A&gt;B</button>
@@ -552,15 +565,6 @@
     <div class="col-handle" data-bar="0" role="separator" aria-orientation="vertical" title="Drag to change the widths of the blocks beside it; double-click: default widths"></div>
     <fieldset id="waterfall-settings">
       <legend>Waterfall</legend>
-      <label title="Tuning grid for clicks on the waterfall">step
-        <select id="tune-step">
-          <option value="auto">auto</option>
-          <option value="10">10 Hz</option>
-          <option value="100">100 Hz</option>
-          <option value="500">500 Hz</option>
-          <option value="1000">1 kHz</option>
-        </select>
-      </label>
       <label title="Waterfall lines per second; a slower speed uses less data (e.g. on a mobile network), “off” uses none">speed
         <select id="waterfall-speed">
           <option value="fast">20 lines/s</option>

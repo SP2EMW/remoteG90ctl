@@ -54,7 +54,14 @@ import {
   toCustom,
   withPreset,
 } from "./txdsp.js";
-import { DEFAULT_COLUMNS, columnTemplate, dragColumns, parseColumns } from "./columns.js";
+import {
+  DEFAULT_COLUMNS,
+  DEFAULT_COLUMNS_NO_IQ,
+  MIN_COLUMN_PX,
+  columnTemplate,
+  dragColumns,
+  parseColumns,
+} from "./columns.js";
 import {
   DEFAULT_MACROS,
   expandMacro,
@@ -1638,6 +1645,8 @@ class Radio {
     });
     this.stepSelect.value = loadSetting(STEP_KEY) ?? "auto";
     this.stepSelect.addEventListener("change", () => saveSetting(STEP_KEY, this.stepSelect.value));
+    el<HTMLButtonElement>("tune-down").addEventListener("click", () => this.tuneBy(-1, null));
+    el<HTMLButtonElement>("tune-up").addEventListener("click", () => this.tuneBy(1, null));
     this.atuOn.addEventListener("change", () => this.send("set_atu", { on: this.atuOn.checked }));
     this.vfoSwitch.addEventListener("click", () => {
       if (this.vfo !== null) this.send("set_vfo", { vfo: this.vfo === "A" ? "B" : "A" });
@@ -2627,32 +2636,61 @@ function installResizeHandle(): void {
 }
 
 const COLUMNS_KEY = "remoteg90ctl.controlColumns";
+const COLUMNS_NO_IQ_KEY = "remoteg90ctl.controlColumnsNoIq";
 const COLUMN_BAR_PX = 12;
 
 // The bars between the setting blocks (columns.ts): dragging one changes the
 // widths of its two neighbours; a double click restores the defaults. On a
 // narrow window the blocks wrap as before and the bars are hidden (style.css).
+// Without the I/Q input the waterfall block and the bar after it are hidden
+// (body.scale-only) and three columns with their own widths remain.
 function installColumnHandles(): void {
   const controls = el<HTMLElement>("controls");
-  const blocks = ["radio-block", "waterfall-settings", "rx-dsp", "tx-dsp"].map((id) => el<HTMLElement>(id));
-  let fractions = parseColumns(loadLayout(COLUMNS_KEY)) ?? [...DEFAULT_COLUMNS];
+  const allBlocks = ["radio-block", "waterfall-settings", "rx-dsp", "tx-dsp"].map((id) => el<HTMLElement>(id));
+  const allBars = Array.from(controls.querySelectorAll<HTMLElement>(".col-handle"));
+  const layout = (): { key: string; defaults: number[]; blocks: HTMLElement[]; bars: HTMLElement[] } => {
+    if (!document.body.classList.contains("scale-only")) {
+      return { key: COLUMNS_KEY, defaults: DEFAULT_COLUMNS, blocks: allBlocks, bars: allBars };
+    }
+    return {
+      key: COLUMNS_NO_IQ_KEY,
+      defaults: DEFAULT_COLUMNS_NO_IQ,
+      blocks: allBlocks.filter((b) => b.id !== "waterfall-settings"),
+      bars: allBars.filter((b) => b.dataset.bar !== "1"),
+    };
+  };
+  let current = layout();
+  let fractions: number[] = [];
+  const load = (): void => {
+    current = layout();
+    fractions = parseColumns(loadLayout(current.key), current.defaults) ?? [...current.defaults];
+  };
   const apply = (): void => {
     controls.style.gridTemplateColumns = columnTemplate(fractions, COLUMN_BAR_PX);
   };
+  load();
   apply();
-  for (const bar of Array.from(controls.querySelectorAll<HTMLElement>(".col-handle"))) {
-    const index = Number(bar.dataset.bar);
+  // The waterfall page learns from the server whether there is an I/Q input.
+  new MutationObserver(() => {
+    if (layout().key === current.key) return;
+    load();
+    apply();
+  }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  for (const bar of allBars) {
     let startX = 0;
     let widths: number[] | null = null;
+    let index = 0;
     bar.addEventListener("pointerdown", (e) => {
+      index = current.bars.indexOf(bar);
+      if (index < 0) return;
       bar.setPointerCapture(e.pointerId);
       bar.classList.add("dragging");
       startX = e.clientX;
-      widths = blocks.map((b) => b.getBoundingClientRect().width);
+      widths = current.blocks.map((b) => b.getBoundingClientRect().width);
     });
     bar.addEventListener("pointermove", (e) => {
       if (widths === null || !bar.hasPointerCapture(e.pointerId)) return;
-      fractions = dragColumns(widths, index, e.clientX - startX);
+      fractions = dragColumns(widths, index, e.clientX - startX, MIN_COLUMN_PX, current.defaults);
       apply();
     });
     const end = (e: PointerEvent): void => {
@@ -2660,14 +2698,14 @@ function installColumnHandles(): void {
       widths = null;
       bar.classList.remove("dragging");
       if (bar.hasPointerCapture(e.pointerId)) bar.releasePointerCapture(e.pointerId);
-      saveLayout(COLUMNS_KEY, JSON.stringify(fractions));
+      saveLayout(current.key, JSON.stringify(fractions));
     };
     bar.addEventListener("pointerup", end);
     bar.addEventListener("pointercancel", end);
     bar.addEventListener("dblclick", () => {
-      fractions = [...DEFAULT_COLUMNS];
+      fractions = [...current.defaults];
       apply();
-      saveLayout(COLUMNS_KEY, JSON.stringify(fractions));
+      saveLayout(current.key, JSON.stringify(fractions));
     });
   }
 }
