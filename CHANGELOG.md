@@ -76,6 +76,13 @@ section 11:
   DIGI: spots with "WSPR" in the comment, and spots without a mode of the same
   station within 1 kHz. Where DIGI was hidden, WSPR starts hidden too.
 
+### Fixed
+
+- Without the I/Q input (`[iq] source = "none"`) the setting blocks no longer
+  leave an empty column where the hidden Waterfall block was: Radio, Receive
+  audio and Transmit audio close up into three columns, with their own widths
+  set by the bars between them.
+
 ## [0.14.0rc1] — 2026-12-20
 
 A release candidate after 0.13.0rc4: every part of the program was reviewed

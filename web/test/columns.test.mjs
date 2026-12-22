@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 import {
   DEFAULT_COLUMNS,
+  DEFAULT_COLUMNS_NO_IQ,
   columnTemplate,
   dragColumns,
   parseColumns,
@@ -56,4 +57,17 @@ test("the template keeps each block at least as wide as its content", () => {
     "minmax(min-content, 1.0000fr) 12px minmax(min-content, 2.0000fr) 12px " +
       "minmax(min-content, 3.0000fr) 12px minmax(min-content, 4.0000fr)",
   );
+});
+
+test("without the waterfall block three columns keep their own total", () => {
+  const total = DEFAULT_COLUMNS_NO_IQ.reduce((a, b) => a + b, 0);
+  const next = dragColumns([300, 400, 500], 1, -50, 120, DEFAULT_COLUMNS_NO_IQ);
+  assert.equal(next.length, 3);
+  close(sum(next), total);
+  close(next[0], (300 * total) / 1200);
+  const saved = parseColumns(JSON.stringify([1, 1, 1]), DEFAULT_COLUMNS_NO_IQ);
+  assert.ok(saved !== null);
+  close(sum(saved), total);
+  assert.equal(parseColumns(JSON.stringify([1, 1, 1, 1]), DEFAULT_COLUMNS_NO_IQ), null);
+  assert.equal(parseColumns(JSON.stringify([1, 1, 1])), null);
 });

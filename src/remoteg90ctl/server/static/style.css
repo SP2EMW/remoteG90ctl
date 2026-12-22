@@ -92,6 +92,15 @@ body.scale-only #scale { height: 34px; }
 #waterfall-settings { grid-column: 3; }
 #rx-dsp { grid-column: 5; }
 #tx-dsp { grid-column: 7; }
+.col-handle[data-bar="0"] { grid-column: 2; }
+.col-handle[data-bar="1"] { grid-column: 4; }
+.col-handle[data-bar="2"] { grid-column: 6; }
+/* No I/Q input: the waterfall block and the bar after it are hidden, the
+   other blocks close up into three columns (app.ts sets their widths). */
+body.scale-only .col-handle[data-bar="1"] { display: none; }
+body.scale-only #rx-dsp { grid-column: 3; }
+body.scale-only .col-handle[data-bar="2"] { grid-column: 4; }
+body.scale-only #tx-dsp { grid-column: 5; }
 /* A 2 px bar with a wider invisible grip, so it can be caught with a finger. */
 .col-handle { grid-row: 2; position: relative; width: 2px; justify-self: center; background: #2c3a50; cursor: ew-resize; touch-action: none; }
 .col-handle::before { content: ""; position: absolute; top: 0; bottom: 0; left: -5px; right: -5px; }
