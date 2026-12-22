@@ -36,6 +36,9 @@ section 11:
 
 ### Changed
 
+- "step" moved from the Waterfall block to the Radio block, with ◀ and ▶
+  beside it that tune down and up by the step; it is there without the I/Q
+  input too.
 - RTTY reception gets the audio at 48 kbit/s, as FT8/FT4 and JS8: at -5 dB
   about half the wrong characters of 24 kbit/s (measured on test signals).
 - Voice from the browser: frames waiting to be sent are skipped only past the

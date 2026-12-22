@@ -25,7 +25,7 @@ const key = (code, extra = {}) => ({
   ...extra,
 });
 
-test("arrows tune by the waterfall's step, Alt by 10 Hz, Shift by 100 Hz", () => {
+test("arrows tune by the chosen step, Alt by 10 Hz, Shift by 100 Hz", () => {
   assert.deepEqual(actionFor(key("ArrowRight")), { kind: "tune", direction: 1, stepHz: null });
   assert.deepEqual(actionFor(key("ArrowLeft")), { kind: "tune", direction: -1, stepHz: null });
   assert.deepEqual(actionFor(key("ArrowLeft", { altKey: true })), { kind: "tune", direction: -1, stepHz: 10 });

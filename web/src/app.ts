@@ -1645,6 +1645,8 @@ class Radio {
     });
     this.stepSelect.value = loadSetting(STEP_KEY) ?? "auto";
     this.stepSelect.addEventListener("change", () => saveSetting(STEP_KEY, this.stepSelect.value));
+    el<HTMLButtonElement>("tune-down").addEventListener("click", () => this.tuneBy(-1, null));
+    el<HTMLButtonElement>("tune-up").addEventListener("click", () => this.tuneBy(1, null));
     this.atuOn.addEventListener("change", () => this.send("set_atu", { on: this.atuOn.checked }));
     this.vfoSwitch.addEventListener("click", () => {
       if (this.vfo !== null) this.send("set_vfo", { vfo: this.vfo === "A" ? "B" : "A" });

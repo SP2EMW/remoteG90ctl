@@ -7,7 +7,7 @@
 // browser (zoom, copy, tabs).
 
 export type Action =
-  | { kind: "tune"; direction: 1 | -1; stepHz: number | null } // null: the waterfall's step
+  | { kind: "tune"; direction: 1 | -1; stepHz: number | null } // null: the step chosen in the Radio block
   | { kind: "band"; direction: 1 | -1 }
   | { kind: "digital"; mode: "FT8" | "FT4" }
   | { kind: "log" }
@@ -29,7 +29,7 @@ export interface KeyLike {
 // Shortcuts shown in the about window, in the order of the owner's request.
 export const SHORTCUTS: readonly (readonly [string, string])[] = [
   ["Left Ctrl + left Alt (hold)", "PTT: transmit voice while both are held; also stops FT8/FT4 transmission"],
-  ["← →", "tune down / up by the waterfall's step"],
+  ["← →", "tune down / up by the step (Radio)"],
   ["Alt + ← →", "tune by 10 Hz"],
   ["Shift + ← →", "tune by 100 Hz"],
   ["Alt + ↑ ↓", "next band up / down"],
