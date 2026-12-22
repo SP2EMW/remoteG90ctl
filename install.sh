@@ -25,7 +25,7 @@
 # real G90; while there is none, the newest candidate (vX.Y.ZrcN). A checkout
 # that follows a branch keeps following it.
 #
-# Environment (after sudo: ... | sudo REMOTEG90CTL_RELEASE=v0.14.0rc1 bash):
+# Environment (after sudo: ... | sudo REMOTEG90CTL_RELEASE=v0.14.0rc2 bash):
 #   REMOTEG90CTL_REPO     where to clone from (default below; a private copy
 #                         needs an SSH key or a token in the address)
 #   REMOTEG90CTL_RELEASE  a release to install instead of the newest (a tag)

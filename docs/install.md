@@ -66,7 +66,7 @@ than the newest release without a suffix). A branch instead of releases:
 installation that follows a branch keeps following it on later runs. They go
 **after** `sudo` (which drops the variables set before it):
 ```sh
-curl -fsSL https://raw.githubusercontent.com/SP2EMW/remoteG90ctl/main/install.sh | sudo REMOTEG90CTL_RELEASE=v0.14.0rc1 bash
+curl -fsSL https://raw.githubusercontent.com/SP2EMW/remoteG90ctl/main/install.sh | sudo REMOTEG90CTL_RELEASE=v0.14.0rc2 bash
 ```
 
 **Installation log:** `~/remoteg90ctl-install.log` (your account, mode
