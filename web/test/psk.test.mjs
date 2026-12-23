@@ -28,7 +28,7 @@ function bits(text, idle = 40) {
 
 // Audio of the bits at `hz`: a 0 reverses the phase, the amplitude following
 // a cosine through zero across the symbol; a 1 keeps it.
-function signal(text, { hz = 1000, speed = 31, rate = RATE, amplitude = 0.3 } = {}) {
+function signal(text, { hz = 1000, speed = 31, rate = RATE, amplitude = 0.3, drift = 0 } = {}) {
   const b = bits(text);
   const perSymbol = rate / PSK_BAUD[speed];
   const out = new Float32Array(Math.ceil(b.length * perSymbol) + rate / 2);
@@ -40,7 +40,7 @@ function signal(text, { hz = 1000, speed = 31, rate = RATE, amplitude = 0.3 } = 
     for (let i = start; i < end; i++) {
       const t = (i - start) / (end - start);
       const envelope = reverse ? sign * Math.cos(Math.PI * t) : sign;
-      out[i] = amplitude * envelope * Math.cos((2 * Math.PI * hz * i) / rate);
+      out[i] = amplitude * envelope * Math.cos((2 * Math.PI * (hz + (drift * i) / rate / 2) * i) / rate);
     }
     if (reverse) sign = -sign;
   }
@@ -124,6 +124,79 @@ for (const speed of [31, 63]) {
     assert.ok(Math.abs(decoder.toneNow - (1500 + off)) < 1, String(decoder.toneNow));
   });
 }
+
+// The whole range, each from two moments of the search (review 2026-12-23, Z2:
+// from 5 to 11 Hz off the start of the text was lost in every second try).
+for (const [speed, offsets] of [
+  [31, [-29, -15.625, -8, 3, 5, 7, 9, 11, 13, 15.625, 17, 22, 29]],
+  [63, [-58, -31.25, -14, 6, 10, 14, 20, 26, 31.25, 35, 45, 58]],
+]) {
+  test(`PSK${speed}: read from the first word anywhere within the AFC's range`, () => {
+    for (const off of offsets) {
+      for (const pause of [0.5, 0.68]) {
+        const s = signal("cq de SP2EMW SP2EMW k", { hz: 1000 + off, speed });
+        const samples = new Float32Array(s.length + pause * RATE);
+        samples.set(s, pause * RATE);
+        const { text } = decode(addNoise(samples, 0.2, 3), (d) => (d.speed = speed));
+        assert.ok(text.includes("cq de SP2EMW SP2EMW k"), `${off} Hz, ${pause} s: ${JSON.stringify(text)}`);
+      }
+    }
+  });
+}
+
+test("the AFC goes no farther than its range from the set tone", () => {
+  for (const [speed, range] of [[31, 30], [63, 60]]) {
+    const { text, decoder } = decode(signal(TEXT, { hz: 1000 + range + 12, speed }), (d) => (d.speed = speed));
+    assert.ok(Math.abs(decoder.toneNow - 1000) <= range, String(decoder.toneNow));
+    assert.ok(!text.includes("SP2EMW"), JSON.stringify(text));
+  }
+});
+
+test("a sender that drifts out of the range is not followed out of it", () => {
+  const { decoder } = decode(signal(`${TEXT} ${TEXT}`, { drift: 1.2 }));
+  assert.ok(decoder.toneNow > 1025 && decoder.toneNow <= 1030, String(decoder.toneNow));
+});
+
+test("a station half the speed off, right after another, is not taken for a carrier", () => {
+  // There its reversals look like a clean signal without any reversal.
+  for (const speed of [31, 63]) {
+    for (const off of [-PSK_BAUD[speed] / 2, PSK_BAUD[speed] / 2]) {
+      const [one, two] = [1000, 1000 + off].map((hz) => signal(TEXT, { hz, speed }).subarray(0, -RATE / 2));
+      const samples = new Float32Array(one.length + two.length + RATE);
+      samples.set(one);
+      samples.set(two, one.length);
+      const { text } = decode(samples, (d) => (d.speed = speed));
+      assert.equal(text.split("cq de SP2EMW SP2EMW pse k").length - 1, 2, `PSK${speed} ${off}: ${JSON.stringify(text)}`);
+    }
+  }
+});
+
+test("a drifting sender is followed", () => {
+  const long = signal(TEXT, { drift: 0.8 });
+  const { text, decoder } = decode(long);
+  assert.ok(text.includes(TEXT), JSON.stringify(text));
+  assert.ok(decoder.toneNow > 1010, String(decoder.toneNow));
+});
+
+test("a stronger station farther off does not take the AFC away", () => {
+  for (const [speed, away] of [[31, 62.5], [63, 125]]) {
+    for (const pause of [0.1, 0.21, 0.3]) {
+      const samples = signal(TEXT, { speed, amplitude: 0.1 });
+      const other = signal(`vvv ${TEXT}`, { speed, hz: 1000 + away, amplitude: 0.3 });
+      const from = Math.round(pause * RATE);
+      for (let i = from; i < samples.length; i++) samples[i] += other[i - from];
+      const { text } = decode(addNoise(samples, 0.03), (d) => (d.speed = speed));
+      assert.ok(text.includes("SP2EMW SP2EMW pse k"), `PSK${speed}, ${pause} s: ${JSON.stringify(text)}`);
+    }
+  }
+});
+
+test("a sender's clock far off is followed through a long text", () => {
+  // 0.2 %: over 3 symbols by the end.
+  const long = `${TEXT} ${TEXT} `.repeat(2);
+  const { text } = decode(signal(long, { rate: RATE * 1.002 }));
+  assert.ok(text.endsWith(long) || text.includes(long.trimEnd()), JSON.stringify(text));
+});
 
 test("a sender whose sample clock differs a little is followed", () => {
   // 0.03% fast: about a third of a symbol over the text.

@@ -55,6 +55,10 @@ section 11:
 
 ### Fixed
 
+- PSK reception: the AFC lost the beginning of the text, mostly the callsigns,
+  in up to half of the tries when the station was 5 to 11 Hz (PSK31) or about
+  14 to 31 Hz (PSK63) off the set tone; it found the same offset twice. Now
+  read from the first word anywhere within its 30 Hz (PSK31) or 60 Hz (PSK63).
 - After a transmission the S-meter shows its last reading again at once; it
   showed "TX" until the next reading, which the server sends only when the
   level changes (a steady signal kept "TX").
