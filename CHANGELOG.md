@@ -40,6 +40,9 @@ section 11:
 
 ### Fixed
 
+- After a transmission the S-meter shows its last reading again at once; it
+  showed "TX" until the next reading, which the server sends only when the
+  level changes (a steady signal kept "TX").
 - A browser that translates the page (Chrome's "Translate") leaves the radio's
   names alone: NB, ATU, AGC, RF, split, Tune, A>B, the modes, the frequency and
   its unit, the window buttons FT8, JS8, RTTY, CW, SSTV and the equaliser's
