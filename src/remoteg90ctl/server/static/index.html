@@ -18,19 +18,19 @@
 <body>
   <header>
     <span id="brand"><img src="/static/logo.svg" alt="" width="40" height="40"><strong><span class="brand-remote">remote</span><span class="brand-g90">G90</span><span class="brand-ctl">ctl</span></strong></span>
-    <span id="vfo-block">
+    <span id="vfo-block" translate="no">
       <span><span id="vfo-name" class="vfo-tag" title="Selected VFO">–</span> <span id="frequency">— MHz</span></span>
       <span id="vfo-other" title="The other VFO">—</span>
     </span>
-    <span id="mode">—</span>
+    <span id="mode" translate="no">—</span>
     <span id="power" title="Power set in the radio (CI-V 14 0A)">Power: — W</span>
     <span id="rf-gain" title="RF gain set in the radio (CI-V 14 02)">RF gain: — %</span>
-    <span id="s-meter" title="The radio's S-meter (CI-V 15 02), read every 0.5 s in receive"><span id="s-meter-text">S—</span> <span id="s-meter-scale"><span id="s-meter-bar"></span></span></span>
-    <span id="atu-badge" class="badge" data-state="unknown" title="Antenna tuner: state unknown">ATU</span>
-    <span id="front-end-badge" class="badge" data-state="unknown" title="Preamp / attenuator: state unknown">P/A</span>
-    <span id="agc-badge" class="badge" data-state="unknown" title="AGC: state unknown">AGC</span>
-    <span id="nb-badge" class="badge" data-state="unknown" title="Noise blanker: state unknown">NB</span>
-    <span id="split-badge" class="badge" data-state="unknown" title="Split: state unknown">SPLIT</span>
+    <span id="s-meter" title="The radio's S-meter (CI-V 15 02), read every 0.5 s in receive"><span id="s-meter-text" translate="no">S—</span> <span id="s-meter-scale"><span id="s-meter-bar"></span></span></span>
+    <span id="atu-badge" class="badge" translate="no" data-state="unknown" title="Antenna tuner: state unknown">ATU</span>
+    <span id="front-end-badge" class="badge" translate="no" data-state="unknown" title="Preamp / attenuator: state unknown">P/A</span>
+    <span id="agc-badge" class="badge" translate="no" data-state="unknown" title="AGC: state unknown">AGC</span>
+    <span id="nb-badge" class="badge" translate="no" data-state="unknown" title="Noise blanker: state unknown">NB</span>
+    <span id="split-badge" class="badge" translate="no" data-state="unknown" title="Split: state unknown">SPLIT</span>
     <span id="view-switch" role="group" aria-label="View"><button id="view-radio" type="button" aria-pressed="true" title="The waterfall and the radio's settings">Radio</button><button id="view-emcomm" type="button" aria-pressed="false" title="Emergency communication: the station's message log, messages in the IARU form, reading them by voice (decisions.md D69)">EmComm</button></span>
     <button id="account-open" type="button" hidden title="Your station: change the password, add accounts, log out"></button>
     <button id="pause" type="button" title="Pause: stops listening and the waterfall, so no audio or spectrum crosses the link; press again to go on. Not during FT8/FT4 reception">pause</button>
@@ -492,11 +492,11 @@
   <section id="controls">
     <div id="main-row">
       <button id="log-open" type="button" title="Station log: log a QSO, the list, ADIF import and export">Log</button>
-      <button id="ft8-open" type="button" title="FT8/FT4 reception: decodes in a list and over the waterfall">FT8</button>
-      <button id="js8-open" type="button" title="JS8: messages and the stations heard, decoded in this browser; messages sent on your click (D68)">JS8</button>
-      <button id="rtty-open" type="button" title="RTTY reception (45.45 baud, 170 Hz): the text as it is received">RTTY</button>
-      <button id="cw-open" type="button" title="CW skimmer: reads up to 8 CW signals in the passband at once (U-D/L-D)">CW</button>
-      <button id="sstv-open" type="button" title="SSTV reception: pictures as they are received (Martin, Scottie, Robot, PD, Wraase; the mode is found by itself)">SSTV</button>
+      <button id="ft8-open" type="button" translate="no" title="FT8/FT4 reception: decodes in a list and over the waterfall">FT8</button>
+      <button id="js8-open" type="button" translate="no" title="JS8: messages and the stations heard, decoded in this browser; messages sent on your click (D68)">JS8</button>
+      <button id="rtty-open" type="button" translate="no" title="RTTY reception (45.45 baud, 170 Hz): the text as it is received">RTTY</button>
+      <button id="cw-open" type="button" translate="no" title="CW skimmer: reads up to 8 CW signals in the passband at once (U-D/L-D)">CW</button>
+      <button id="sstv-open" type="button" translate="no" title="SSTV reception: pictures as they are received (Martin, Scottie, Robot, PD, Wraase; the mode is found by itself)">SSTV</button>
       <button id="cluster-open" type="button" title="DX cluster: spots with filters by band and mode; a click tunes the radio to a spot">DX cluster</button>
       <button id="propagation-open" type="button" title="Propagation: solar figures from the DX cluster's WWV/WCY reports and a map of day, night and the grey line">Propagation</button>
       <span id="ptt-group">
@@ -511,7 +511,7 @@
     </div>
     <fieldset id="radio-block">
       <legend>Radio</legend>
-      <span id="freq-field"><input type="text" id="freq-input" enterkeyhint="done" inputmode="decimal" size="11" aria-label="Frequency" title="Type the frequency in the unit chosen beside it and press Enter"><select id="freq-unit" aria-label="Unit of the frequency" title="The unit the frequency is typed and shown in"></select></span>
+      <span id="freq-field" translate="no"><input type="text" id="freq-input" enterkeyhint="done" inputmode="decimal" size="11" aria-label="Frequency" title="Type the frequency in the unit chosen beside it and press Enter"><select id="freq-unit" aria-label="Unit of the frequency" title="The unit the frequency is typed and shown in"></select></span>
       <button id="seek-down" type="button" title="Seek down: the next station below, found in the waterfall (10 dB over the noise, 200 Hz wide); with none in view the radio moves 40 kHz and looks again, also outside the bands. Press again to stop. Off during FT8/FT4 reception and while paused. Keys: &lt; (,) or Alt + PgDn">◀ seek</button>
       <button id="seek-up" type="button" title="Seek up: the next station above, found in the waterfall (10 dB over the noise, 200 Hz wide); with none in view the radio moves 40 kHz and looks again, also outside the bands. Press again to stop. Off during FT8/FT4 reception and while paused. Keys: &gt; (.) or Alt + PgUp">seek ▶</button>
       <span id="tune-step-group">
@@ -528,21 +528,21 @@
         <button id="tune-up" type="button" title="Tune up by the step: to the next point of its grid above">▶</button>
       </span>
       <label title="Band: switches to the last frequency used on it in this browser, or to its middle">band <select id="band"></select></label>
-      <label>mode <select id="mode-select"></select></label>
-      <button id="vfo-switch" type="button" title="Select the other VFO (each VFO keeps its own frequency and mode); not while transmitting">A&gt;B</button>
-      <label title="Split: receive on this VFO, transmit on the other one, in its mode; not while transmitting"><input type="checkbox" id="split-on"> split</label>
+      <label>mode <select id="mode-select" translate="no"></select></label>
+      <button id="vfo-switch" type="button" translate="no" title="Select the other VFO (each VFO keeps its own frequency and mode); not while transmitting">A&gt;B</button>
+      <label title="Split: receive on this VFO, transmit on the other one, in its mode; not while transmitting"><input type="checkbox" id="split-on"> <span translate="no">split</span></label>
       <span class="row-break" aria-hidden="true"></span>
       <label id="power-set" title="Transmit power set in the radio (at most safety.max_rf_power_w, not while transmitting)">power <input type="number" id="power-input" enterkeyhint="done" min="1" max="20" step="1" inputmode="numeric" disabled> W</label>
-      <label title="The radio's RF gain, 1-100 % (receive only); not while transmitting">RF <input type="number" id="rf-gain-input" enterkeyhint="done" min="1" max="100" step="1" inputmode="numeric"> %</label>
+      <label title="The radio's RF gain, 1-100 % (receive only); not while transmitting"><span translate="no">RF</span> <input type="number" id="rf-gain-input" enterkeyhint="done" min="1" max="100" step="1" inputmode="numeric"> %</label>
       <label title="The radio's preamp and attenuator (one button on the G90): off, preamp, or 12 dB attenuator; not while transmitting">input
-        <select id="front-end">
+        <select id="front-end" translate="no">
           <option value="" hidden>—</option>
           <option value="off">no PRE/ATT</option>
           <option value="pre">PRE</option>
           <option value="att">ATT −12 dB</option>
         </select>
       </label>
-      <label title="The radio's AGC (AGC-F, AGC-S, AGC-A on its display); not while transmitting">AGC
+      <label title="The radio's AGC (AGC-F, AGC-S, AGC-A on its display); not while transmitting"><span translate="no">AGC</span>
         <select id="agc">
           <option value="" hidden>—</option>
           <option value="off">off</option>
@@ -551,7 +551,7 @@
           <option value="auto">auto</option>
         </select>
       </label>
-      <label title="The radio's noise blanker: on / off, and its level 0-10 (its width is set only in the radio's menu); not while transmitting"><input type="checkbox" id="nb-on"> NB
+      <label title="The radio's noise blanker: on / off, and its level 0-10 (its width is set only in the radio's menu); not while transmitting"><input type="checkbox" id="nb-on"> <span translate="no">NB</span>
         <select id="nb-level" aria-label="Noise blanker level">
           <option value="" hidden>—</option>
           <option>0</option><option>1</option><option>2</option><option>3</option>
@@ -559,8 +559,8 @@
           <option>8</option><option>9</option><option>10</option>
         </select>
       </label>
-      <label title="The radio's antenna tuner: on / off"><input type="checkbox" id="atu-on"> ATU</label>
-      <button id="atu-tune" type="button" title="Tune: the radio transmits a carrier (1–1.5 s with a matched antenna, about 10 s with a poor one); the next tuning 10 s after the end of the previous one">Tune</button>
+      <label title="The radio's antenna tuner: on / off"><input type="checkbox" id="atu-on"> <span translate="no">ATU</span></label>
+      <button id="atu-tune" type="button" translate="no" title="Tune: the radio transmits a carrier (1–1.5 s with a matched antenna, about 10 s with a poor one); the next tuning 10 s after the end of the previous one">Tune</button>
     </fieldset>
     <div class="col-handle" data-bar="0" role="separator" aria-orientation="vertical" title="Drag to change the widths of the blocks beside it; double-click: default widths"></div>
     <fieldset id="waterfall-settings">
@@ -649,7 +649,7 @@
       <label title="Strength of the noise reduction">strength <input type="range" id="rx-nr-level" min="0" max="100" value="50"></label>
       <span class="eq-group">
         <span id="rx-eq" title="Graphic equaliser of what you hear, ±12 dB per band, no delay; double-click a slider to reset it"></span>
-        <button id="rx-eq-flat" type="button" title="All equaliser bands to 0 dB">flat</button>
+        <button id="rx-eq-flat" type="button" translate="no" title="All equaliser bands to 0 dB">flat</button>
       </span>
       <span id="rx-latency" title="Delay added by the processing (the playback buffer is shown next to the volume)"></span>
     </fieldset>

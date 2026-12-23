@@ -750,6 +750,37 @@ def test_the_page_refers_to_its_own_files_under_static() -> None:
         assert (STATIC_DIR / ref.removeprefix("/static/")).is_file(), ref
 
 
+def test_technical_names_are_not_translated_by_the_browser() -> None:
+    """A browser's page translation leaves the radio's names alone (owner's
+    report 2026-12-22: NB became "NÓTESE BIEN", Tune "Melodía")."""
+    page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    for element in (
+        "vfo-block",
+        "mode",
+        "atu-badge",
+        "front-end-badge",
+        "agc-badge",
+        "nb-badge",
+        "split-badge",
+        "freq-field",
+        "mode-select",
+        "front-end",
+        "vfo-switch",
+        "atu-tune",
+        "rx-eq-flat",
+        "ft8-open",
+        "js8-open",
+        "rtty-open",
+        "cw-open",
+        "sstv-open",
+    ):
+        tag = re.search(rf'<[a-z]+ id="{element}"[^>]*>', page)
+        assert tag is not None, element
+        assert 'translate="no"' in tag.group(0), element
+    for name in ("RF", "AGC", "NB", "ATU", "split"):
+        assert f'<span translate="no">{name}</span>' in page, name
+
+
 async def test_the_app_manifest_is_served_with_its_icons(
     web: tuple[System, TestClient[Any, Any]],
 ) -> None:
