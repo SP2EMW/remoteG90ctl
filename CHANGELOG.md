@@ -15,6 +15,13 @@ section 11:
 
 ## [Unreleased]
 
+### Fixed
+
+- A browser that translates the page (Chrome's "Translate") leaves the radio's
+  names alone: NB, ATU, AGC, RF, split, Tune, A>B, the modes, the frequency and
+  its unit, the window buttons FT8, JS8, RTTY, CW, SSTV and the equaliser's
+  "flat" (they became e.g. "NÓTESE BIEN", "Melodía" and "departamento").
+
 ## [0.14.0rc2] — 2026-12-22
 
 A release candidate after 0.14.0rc1, for a link with gaps (LTE, a VPN):
