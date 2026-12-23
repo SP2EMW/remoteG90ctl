@@ -364,7 +364,6 @@ class ServerCore:
     ft8_wall_clock: Callable[[], float] = staticmethod(time.time)
     ft8_monotonic: Callable[[], float] = staticmethod(time.monotonic)
     ft8_sleep: Callable[[float], Awaitable[None]] = staticmethod(asyncio.sleep)
-    # RTTY transmission being keyed (D61): its lease and its signal.
     # RTTY (D61) or PSK (D75) being keyed: the lease, the signal, "rtty" or "psk".
     _typed: "tuple[_Transmission, KeyedSignal, str] | None" = None
     _typed_task: "asyncio.Task[None] | None" = None

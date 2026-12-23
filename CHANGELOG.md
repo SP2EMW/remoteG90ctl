@@ -35,6 +35,8 @@ section 11:
   ASCII), and "To EmComm" in the PSK window for a message received. The PSK
   window can be moved and resized as the others, and its button stays in the
   EmComm view.
+- EmComm: PSK in the station's own list of frequencies; "Set radio" sets U-D
+  with the signal on the tone set in the PSK window.
 
 ### Safety
 
@@ -59,6 +61,11 @@ section 11:
   in up to half of the tries when the station was 5 to 11 Hz (PSK31) or about
   14 to 31 Hz (PSK63) off the set tone; it found the same offset twice. Now
   read from the first word anywhere within its 30 Hz (PSK31) or 60 Hz (PSK63).
+- "To EmComm" in the PSK window: a selected message in small letters went
+  into the form as one piece of text; its number, address and signature are
+  now recognised.
+- The tip on the macros in the RTTY and PSK windows said that a click during a
+  transmission adds the macro to it; it sends nothing then.
 - After a transmission the S-meter shows its last reading again at once; it
   showed "TX" until the next reading, which the server sends only when the
   level changes (a steady signal kept "TX").

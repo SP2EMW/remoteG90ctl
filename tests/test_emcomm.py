@@ -705,6 +705,10 @@ async def test_the_frequency_requests(web: Any) -> None:  # noqa: F811
     assert (listed["station"], listed["station_error"]) == ([], None)
     added = await ask(ws, "emcomm_frequency_add", **ENTRY)
     assert [e["name"] for e in added["station"]] == ["SP EmCom"]
+    psk = {**ENTRY, "name": "PSK net", "mode": "PSK", "freq_hz": 3_580_000}
+    both = await ask(ws, "emcomm_frequency_add", **psk)
+    psk_id = next(e["id"] for e in both["station"] if e["mode"] == "PSK")
+    await ask(ws, "emcomm_frequency_delete", frequency_id=psk_id)
     entry_id = added["station"][0]["id"]
     refused = await ask(ws, "emcomm_frequency_delete", frequency_id="1")
     assert refused["error"] == "invalid_value"

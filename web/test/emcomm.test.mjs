@@ -126,12 +126,13 @@ test("the log has the mode as it is on the air", () => {
 });
 
 test("Set radio sets the mode in which the page can send voice", () => {
-  const at = (freq_hz, mode) => tuneTarget({ freq_hz, mode }, 2125);
+  const at = (freq_hz, mode) => tuneTarget({ freq_hz, mode }, 2125, 1200);
   assert.deepEqual(at(3_760_000, "SSB"), { hz: 3_760_000, mode: "L-D" });
   assert.deepEqual(at(14_300_000, "SSB"), { hz: 14_300_000, mode: "U-D" });
   assert.deepEqual(at(5_357_000, "SSB"), { hz: 5_357_000, mode: "U-D" }); // 60 m: USB
   assert.deepEqual(at(7_078_000, "JS8"), { hz: 7_078_000, mode: "U-D" });
   assert.deepEqual(at(3_590_000, "RTTY"), { hz: 3_592_125, mode: "L-D" });
+  assert.deepEqual(at(3_580_000, "PSK"), { hz: 3_578_800, mode: "U-D" }); // on the tone set in its window
   assert.equal(at(7_032_000, "CW").mode, "L-D");
   assert.deepEqual([3_760_000, 14_300_000].map((freq_hz) => shownMode({ freq_hz, mode: "SSB" })), ["LSB", "USB"]);
   assert.equal(shownMode({ freq_hz: 7_078_000, mode: "JS8" }), "JS8");

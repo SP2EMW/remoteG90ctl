@@ -577,8 +577,9 @@ PSK until now; QPSK stays out.
   server makes the signal within the page's lease, through the limiter and
   the audio path to the radio. A transmission begins with about a second of
   phase reversals and ends with a short unmodulated tone, as the mode is
-  used; while the operator types slowly the server sends reversals (idle),
-  only during the lease. The same safeguards as RTTY (AGENTS.md section 10):
+  used; while the text runs out before its end is asked for, the server sends
+  reversals (idle), only during the lease. (The page asks for the end with
+  each text or macro, as for RTTY, so nothing idles on the air today.) The same safeguards as RTTY (AGENTS.md section 10):
   the lease, the operator watchdog, the duty cycle, the band check, a hidden
   page ends the transmission, the whole signal within 200–2800 Hz (the tone
   ±50 Hz for PSK31, ±100 Hz for PSK63). Macros only on the operator's click;
@@ -1261,7 +1262,8 @@ automatic change made so far is allowed):
     operator's click only, it sets the frequency and, for voice, L-D below
     10 MHz and U-D above (and on 60 m, where USB is used), because voice from
     the browser is sent only in those modes; for another mode in the
-    station's own list, the mode usual for it, as in points 3, 4 and 11. Nothing is brought back afterwards, and
+    station's own list, the mode usual for it, as in points 3, 4 and 11 (PSK: U-D,
+    with the signal on the tone set in the PSK window). Nothing is brought back afterwards, and
     nothing scans the list.
 
 Seek, tuning by a click on the waterfall and the SSB dialog's "This computer"

@@ -162,9 +162,9 @@ export const HELP = {
         },
     },
     "emcomm-own-mode": {
-        text: "SSB is voice: the radio is set to LSB below 10 MHz (on 60 m to USB) and to USB above. CW, RTTY or JS8 only if the net uses it.",
+        text: "SSB is voice: the radio is set to LSB below 10 MHz (on 60 m to USB) and to USB above. CW, RTTY, PSK or JS8 only if the net uses it.",
         polish: {
-            text: "SSB to głos: radio przełączy się na LSB poniżej 10 MHz (na 60 m na USB), a powyżej na USB. CW, RTTY albo JS8 tylko wtedy, gdy sieć ich używa.",
+            text: "SSB to głos: radio przełączy się na LSB poniżej 10 MHz (na 60 m na USB), a powyżej na USB. CW, RTTY, PSK albo JS8 tylko wtedy, gdy sieć ich używa.",
         },
     },
     "emcomm-own-name": {
