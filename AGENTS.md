@@ -31,11 +31,12 @@ private network (e.g. Tailscale), with a browser interface:
 - FT8/FT4 reception and transmission built in (no WSJT-X needed),
 - JS8 reception and transmission in its own window (decoder in the browser, signal from the server; D67, D68),
 - RTTY reception and transmission (45.45 baud, 170 Hz shift),
+- PSK31 and PSK63 reception and transmission (BPSK; D75),
 - reading CW in the browser (a skimmer: several signals at once in the U-D/L-D passband),
 - SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36),
 - DX cluster spots (telnet) in a browser window and over the waterfall; read only,
 - a Propagation window: solar figures from the cluster, a grey-line map, FT8 and NCDXF/IARU beacon band scans (receive only; the radio is put back afterwards) and who reported our signal ("Heard by", PSK Reporter, in the browser, only on the operator's consent; D70),
-- an EmComm view for emergency nets: a message log, messages in the IARU form, reading them by voice, sending them by RTTY and JS8, emergency frequencies (D69),
+- an EmComm view for emergency nets: a message log, messages in the IARU form, reading them by voice, sending them by RTTY, JS8 and PSK, emergency frequencies (D69, D75),
 - audio processing in the browser (filters, notch, noise reduction, compressor),
 - a station log per account (SQLite, ADIF); the operator uploads its ADIF export to LoTW with TQSL on their own computer.
 
@@ -127,6 +128,7 @@ browser / CLI
 | FT8/FT4 | decoder in the browser: `ft8ts` (GPL-3.0) in a Web Worker; encoder on the server: `ft8lib` (GPL-3.0-or-later) |
 | JS8 | decoder in the browser in a Web Worker: our own port of the JS8Call-improved decoder (GPL-3.0) (D67); encoder on the server, our own code with JS8Call's protocol tables (D68) |
 | RTTY | decoder in the browser, encoder on the server; our own code (models: fldigi, minimodem, GPL-3.0) |
+| PSK31/PSK63 | decoder in the browser, encoder on the server; our own code (the mode as G3PLX published it; ideas: fldigi, GPL-3.0) (D75) |
 | CW (reception) | decoder in the browser; our own code (ideas: fldigi, GPL-3.0) |
 | SSTV | decoder in the browser: our own port of the `robot36` decoder (0BSD) in a Web Worker; encoder on the server, our own code (D66) |
 | DX cluster | a separate process `remoteg90ctl-cluster` (standard library, telnet over TCP); spots to the server as JSON Lines over a Unix socket |
@@ -193,7 +195,7 @@ The hardware checklist before connecting a radio is in
 
 ## 9. Out of scope
 
-- Digital modes other than FT8, FT4, JS8, RTTY and SSTV (no PSK, WSPR…). JS8 is transmitted as D68 says: each message on the operator's click; the protocol's automations (heartbeats, heartbeat acknowledgements, automatic replies, the mailbox, relay) only each behind its own configuration key, off by default, and never without an operator at the page (section 10). SSTV modes other than Martin 1 and 2, Scottie 1 and 2 and Robot 36 need a separate decision for transmission.
+- Digital modes other than FT8, FT4, JS8, RTTY, PSK31, PSK63 and SSTV (no QPSK, WSPR…). JS8 is transmitted as D68 says: each message on the operator's click; the protocol's automations (heartbeats, heartbeat acknowledgements, automatic replies, the mailbox, relay) only each behind its own configuration key, off by default, and never without an operator at the page (section 10). SSTV modes other than Martin 1 and 2, Scottie 1 and 2 and Robot 36 need a separate decision for transmission.
 - Integration of external digital-mode programs (WSJT-X, JTDX, fldigi) or exposing the radio through `rigctld`/flrig.
 - Radios other than the G90 (abstractions only when there is a real need).
 - Windows, macOS or Android as the server platform.
@@ -212,9 +214,11 @@ FT8/FT4 reception and transmission (used on the air); JS8 (D67, D68), RTTY
 DX cluster spots (D63); the Propagation window with band scans and "Heard by"
 (D70); the EmComm view (D69).
 
+Being built: PSK31 and PSK63 reception and transmission (D75).
+
 Planned for 1.0.0: longer tests at the remote station.
 
-The requirements below apply to the features already built and remain binding.
+The requirements below apply to the features already built, and to PSK as it is built, and remain binding.
 
 ### Requirements for FT8/FT4 transmission (stage 7)
 
@@ -241,7 +245,7 @@ All rules of section 2 apply without exception, and in addition:
 - **The server generates the signal** from the frames, within the page's lease, through the limiter and the audio path to the radio; the browser never sends JS8 audio to the radio.
 - **Audio to the radio only during a lease** (section 3).
 - **Automations only by configuration:** heartbeats, heartbeat acknowledgements, automatic replies, the mailbox and relay each need their own key in `[js8]` (`heartbeat`, `hb_ack`, `auto_reply`, `mailbox`: `false` by default; `relay = "ask"` by default, `"auto"` possible); the page shows their state, and a key set to `false` cannot be overridden from the page. Heartbeats and heartbeat acknowledgements go out only while the HB checkbox in the JS8 window is ticked and JS8 reception is on (Start); the checkbox is cleared by Stop of JS8 reception (also when another decoding window stops it) and when the page is hidden (another browser tab, a locked phone), and is off after every page load. Automatic replies (to queries for this station or its groups) go out only while the AUTO checkbox in the JS8 window is ticked and JS8 reception is on, cleared in the same way; without it a reply only fills the text field. Relay may be set in the JS8 window only by the administrator, for the whole station, never above the key (`relay = "ask"` in the configuration: the window cannot choose `"auto"`). Relay and handing out other people's messages wait for the operator's approval unless relay is `"auto"`.
-- **A hidden page transmits no JS8:** a message under way stops, as with FT8/FT4, RTTY and SSTV.
+- **A hidden page transmits no JS8:** a message under way stops, as with FT8/FT4, RTTY, PSK and SSTV.
 - **No unattended mode:** nothing transmits without an open operator session.
 
 ### Requirements for RTTY transmission (D61)
@@ -253,6 +257,18 @@ All rules of section 2 apply without exception, and in addition:
 - **Duty cycle and power:** consecutive transmissions are limited by the guard's duty cycle (D31); the power is the operator's setting within `safety.max_rf_power_w`.
 - **Tone:** the whole signal (mark, space and their sidebands) must lie within 200–2800 Hz of the radio's audio passband; other values are refused.
 - **The server generates the signal** from the text, within the page's lease, through the limiter and the audio path to the radio; the browser never sends RTTY audio to the radio. Idle characters while the operator types slowly are sent only during the lease.
+- **Audio to the radio only during a lease** (section 3).
+- **No automation:** macros transmit only on the operator's click; there is no automatic answering and no CQ in a loop.
+
+### Requirements for PSK transmission (D75)
+
+All rules of section 2 apply without exception, and in addition:
+
+- **Each transmission is a separate lease**, held and renewed by the operator's browser page (rule 5). A closed tab, a sleeping phone, a dropped VPN or a hidden page ends the transmission.
+- **Operator watchdog**: after **6 minutes** without a click or key press on the page the transmission ends; it cannot be turned off.
+- **Duty cycle and power:** consecutive transmissions are limited by the guard's duty cycle (D31); the power is the operator's setting within `safety.max_rf_power_w`.
+- **Tone:** the whole signal (the tone and its sidebands: ±50 Hz for PSK31, ±100 Hz for PSK63) must lie within 200–2800 Hz of the radio's audio passband; other values are refused.
+- **The server generates the signal** from the text, within the page's lease, through the limiter and the audio path to the radio; the browser never sends PSK audio to the radio. Idle (phase reversals) while the operator types slowly is sent only during the lease.
 - **Audio to the radio only during a lease** (section 3).
 - **No automation:** macros transmit only on the operator's click; there is no automatic answering and no CQ in a loop.
 
@@ -276,7 +292,7 @@ All rules of section 2 apply without exception, also in an emergency, and in add
 
 - **The message log has no path to transmitting.** Saving, importing, exporting or printing a message must never cause a `tx_request` or change the frequency or mode.
 - **Reading by voice keys nothing:** the operator transmits with the ordinary PTT.
-- **Sending by RTTY or JS8 only on the operator's click**, after a preview of exactly what goes out; the requirements for RTTY (D61) and JS8 (D68) transmission apply in full. A message too long for one transmission or for the duty cycle is refused before it starts. No queue, no automatic repetition, no automatic answer.
+- **Sending by RTTY, JS8 or PSK only on the operator's click**, after a preview of exactly what goes out; the requirements for RTTY (D61), JS8 (D68) and PSK (D75) transmission apply in full. A message too long for one transmission or for the duty cycle is refused before it starts. No queue, no automatic repetition, no automatic answer.
 - **"Set radio" at a frequency only on the operator's click** (D64 point 12); no scanning.
 - **One log for the station**, each entry with the account that made it; an entry sent or received is never changed silently and nothing is deleted automatically.
 - **Works without internet:** forms, frequencies and texts come with the program; the server still reaches only loopback.

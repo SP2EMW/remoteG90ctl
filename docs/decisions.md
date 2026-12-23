@@ -563,6 +563,46 @@ outside. No locator or no frequency reading means refusal.
   band, and a lease could key for a moment before the check after the grant
   ended it.
 
+## D75. PSK31 and PSK63: reception in the browser, transmission from the server
+
+**Decision** (owner, 2026-12-23): BPSK at 31.25 baud (PSK31) and 62.5 baud
+(PSK63), received and transmitted, in U-D/L-D. AGENTS.md section 9 excluded
+PSK until now; QPSK stays out.
+
+- **Reception** in the browser, on the audio before the browser's processing
+  (as D52): one signal at a time, chosen by a click on the waterfall, with
+  AFC; the speed is chosen in the window. The audio comes at 48 kbit/s, as
+  for RTTY.
+- **Transmission** from the server (as D53, D61): the page sends the text, the
+  server makes the signal within the page's lease, through the limiter and
+  the audio path to the radio. A transmission begins with about a second of
+  phase reversals and ends with a short unmodulated tone, as the mode is
+  used; while the operator types slowly the server sends reversals (idle),
+  only during the lease. The same safeguards as RTTY (AGENTS.md section 10):
+  the lease, the operator watchdog, the duty cycle, the band check, a hidden
+  page ends the transmission, the whole signal within 200–2800 Hz (the tone
+  ±50 Hz for PSK31, ±100 Hz for PSK63). Macros only on the operator's click;
+  no automatic answer, no CQ in a loop.
+- **EmComm** (D69): a message is also sent by PSK, in the same way as by
+  RTTY. PSK carries all of ASCII, so the procedure's "=" and "+" go as they
+  are; letters it does not carry (Polish ones) are replaced by Latin ones,
+  visibly.
+- **The window** is called "PSK" (owner, 2026-12-23).
+
+**Code and rights:** our own code, written from the description of the mode
+published by its author, Peter Martinez G3PLX (the Varicode alphabet, the
+phase reversal for a 0 bit, the cosine shaping of the amplitude). The
+Varicode table is part of the mode's definition, needed for any station to
+read another; it is written from that description, not copied from a
+program. Ideas, not code, from fldigi (GPL-3.0-or-later): how a decoder
+finds the symbol timing and tracks the frequency. Both go into
+docs/third-party.md with the code that uses them. The transmit path is our own code (AGENTS.md section
+6).
+
+**Why:** PSK31 is still used on HF for keyboard contacts, and it needs a
+quarter of the bandwidth of RTTY. Reception and transmission fit the paths
+RTTY already has.
+
 ## D74. A radio that does not answer is left alone
 
 **Decision** (owner, 2026-12-19): reports on the internet say that CI-V
@@ -829,6 +869,9 @@ in the middle does not lose it, and its time is the server's (review
 message received is passed on in the same way, with its own preamble and text
 unchanged. "To EmComm" in the mode's window puts received text into the form of
 a message received; the operator checks it and saves it.
+
+Sending by **PSK** (D75, owner's decision 2026-12-23) goes as by RTTY, but
+"=" and "+" go as they are, since PSK carries all of ASCII.
 
 **Stations in the net** (owner's decision 2026-12-13): one list for the
 station, in the same database as the message log: callsign, place, power,
