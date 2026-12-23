@@ -124,16 +124,16 @@ function english(): Section[] {
       ],
     },
     {
-      title: "Sending by RTTY or JS8",
+      title: "Sending by RTTY, PSK or JS8",
       blocks: [
         steps(
           "Agree with the other station on the frequency and the mode.",
-          "Start the mode's window: “RTTY”, or “JS8”, its band and “Start”.",
+          "Start the mode's window: “RTTY” or “PSK”, tuned to the net's signal, or “JS8”, its band and “Start”.",
           "Open the message, type the station into “send to”, press “Send by …” and read the preview.",
           "“Transmit” sends it once. “Stop” cuts it; it then counts as interrupted.",
           "Wait for the confirmation, as by voice.",
         ),
-        text("JS8 gets through weak signals but needs minutes. RTTY takes about a minute and needs a good signal."),
+        text("JS8 gets through weak signals but needs minutes. RTTY takes about a minute and needs a good signal. PSK31 takes a little longer than RTTY and gets through weaker signals; PSK63 is twice as fast."),
         text("Received text: select it and press “To EmComm”, then check every field."),
       ],
     },
@@ -143,7 +143,7 @@ function english(): Section[] {
         list(
           "The page, the log, the frequencies and this guide work without internet, as long as your device reaches the computer at the radio.",
           "Remote access by Tailscale may stop. At the station open http://127.0.0.1:8078 on the computer at the radio.",
-          "JS8 and FT8 need the server's clock to be synchronised, or the server refuses to transmit. Use voice or RTTY then.",
+          "JS8 and FT8 need the server's clock to be synchronised, or the server refuses to transmit. Use voice, RTTY or PSK then.",
           "Save power: lower the RF power, send short messages, agree on times to listen.",
           "Print the log or save it as TXT from time to time.",
         ),
@@ -256,16 +256,16 @@ function polish(): Section[] {
       ],
     },
     {
-      title: "Wysyłanie przez RTTY albo JS8",
+      title: "Wysyłanie przez RTTY, PSK albo JS8",
       blocks: [
         steps(
           "Uzgodnij z drugą stacją częstotliwość i emisję.",
-          "Uruchom okno emisji: „RTTY” albo „JS8”, pasmo i „Start”.",
+          "Uruchom okno emisji: „RTTY” albo „PSK”, dostrojone do sygnału sieci, albo „JS8”, pasmo i „Start”.",
           "Otwórz depeszę, wpisz stację w „send to”, kliknij „Send by …” i przeczytaj podgląd.",
           "„Transmit” nadaje ją jeden raz. „Stop” przerywa; depesza liczy się wtedy jako przerwana.",
           "Poczekaj na potwierdzenie, tak jak przy łączności głosowej.",
         ),
-        text("JS8 przechodzi przy słabych sygnałach, ale trwa kilka minut. RTTY trwa około minuty i potrzebuje dobrego sygnału."),
+        text("JS8 przechodzi przy słabych sygnałach, ale trwa kilka minut. RTTY trwa około minuty i potrzebuje dobrego sygnału. PSK31 trwa trochę dłużej niż RTTY i przechodzi przy słabszych sygnałach; PSK63 jest dwa razy szybszy."),
         text("Odebrany tekst zaznacz i kliknij „To EmComm”, a potem sprawdź każde pole."),
       ],
     },
@@ -275,7 +275,7 @@ function polish(): Section[] {
         list(
           "Strona, dziennik, częstotliwości i ta ściąga działają bez internetu, dopóki Twoje urządzenie łączy się z komputerem przy radiu.",
           "Dostęp zdalny przez Tailscale może przestać działać. Na stacji otwórz http://127.0.0.1:8078 na komputerze przy radiu.",
-          "JS8 i FT8 wymagają zsynchronizowanego zegara serwera, inaczej serwer odmówi nadawania. Zostaje głos i RTTY.",
+          "JS8 i FT8 wymagają zsynchronizowanego zegara serwera, inaczej serwer odmówi nadawania. Zostaje głos, RTTY i PSK.",
           "Oszczędzaj prąd: mniejsza moc, krótkie depesze, umówione godziny nasłuchu.",
           "Co jakiś czas wydrukuj dziennik albo zapisz go jako TXT.",
         ),

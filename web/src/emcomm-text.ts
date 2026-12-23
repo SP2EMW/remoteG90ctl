@@ -5,10 +5,12 @@
 //
 // RTTY has neither "=" nor "+", the separators of the IARU procedure, so "BT"
 // and "AR" go as words on lines of their own. JS8 has both: a message goes in
-// one line, as a MSG to a station.
+// one line, as a MSG to a station. PSK (D75) goes as RTTY, but with "=" and
+// "+": it carries all of ASCII.
 
 import { missing, type Content, type Template } from "./emcomm.js";
 import { isMailGroup, withoutChecksum } from "./js8-mailbox.js";
+import { PSK_BAUD, type PskSpeed, VARICODE } from "./psk.js";
 
 // Letters and signs a mode has no code for, and what goes instead; accents
 // (ą, é, ü) are taken off by decomposition.
@@ -100,6 +102,15 @@ export function rttyMessage(c: Content, me: string, to: string): string {
   return `\n${[calls, ...exercise, ...body, ...exercise, `${calls} K`].map(wrap).join("\n")}\n`;
 }
 
+// The whole PSK transmission (D75): as RTTY, with the procedure's own "=" and "+".
+export function pskMessage(c: Content, me: string, to: string): string {
+  const calls = `${to} DE ${me}`;
+  const word = EXERCISE[c.template];
+  const exercise = c.exercise ? [`${word} ${word} ${word}`] : [];
+  const body = bodyParts(c, "=", "+");
+  return `\n${[calls, ...exercise, ...body, ...exercise, `${calls} K`].map(wrap).join("\n")}\n`;
+}
+
 // The message as JS8 sends it, after the calls: one line, the procedure's own
 // separators. An exercise says so once before and once after it (owner's
 // decision 2026-12-13): every word costs time, and MSG has a checksum.
@@ -113,7 +124,7 @@ export function js8Message(c: Content): string {
 // Not @ALLCALL and the like: nobody keeps those.
 export function wrongAddressee(to: string, js8: boolean): string {
   if (!to.startsWith("@")) return /^(?=.*[0-9A-Z])[A-Z0-9/]{1,20}$/.test(to) ? "" : "To which station? Type its callsign.";
-  if (!js8) return "RTTY has no groups: type the callsign of a station.";
+  if (!js8) return "RTTY and PSK have no groups: type the callsign of a station.";
   return isMailGroup(to) ? "" : `${to}: no station keeps a message to this group. Type a callsign, or a group such as @R1EMCOR.`;
 }
 
@@ -130,6 +141,13 @@ export function js8Clash(c: Content): string {
     if (!c.exercise && /^\s*TO:/i.test(first)) return "a text beginning with “TO:” is taken as mail for another station";
     if (c.address === "" && c.signature === "") return "";
   }
+  const alone = [c.form === "full" ? c.place : "", c.address, c.text, c.signature].some((part) => /(?:^|\s)[=+](?=\s|$)/.test(part));
+  return alone ? "“=” or “+” standing alone separates the parts of a message" : "";
+}
+
+// The same for PSK: "=" or "+" standing alone separates the parts (as JS8).
+export function pskClash(c: Content): string {
+  if (c.form === "free" && c.address === "" && c.signature === "") return "";
   const alone = [c.form === "full" ? c.place : "", c.address, c.text, c.signature].some((part) => /(?:^|\s)[=+](?=\s|$)/.test(part));
   return alone ? "“=” or “+” standing alone separates the parts of a message" : "";
 }
@@ -168,6 +186,20 @@ export function rttySeconds(text: string): number {
     }
   }
   return 0.5 + (codes * BITS) / BAUD;
+}
+
+// Seconds on the air of plain text by PSK, as the server keys it (psk_tx.py):
+// a rising symbol, about 1 s of reversals, each character's code and two 0 bits (a
+// new line is CR LF), 16 symbols of plain tone and a falling one.
+export function pskSeconds(text: string, speed: PskSpeed): number {
+  const baud = PSK_BAUD[speed];
+  let bits = 0;
+  for (const char of text) {
+    if (char === "\n") bits += VARICODE[13].length + VARICODE[10].length + 4;
+    else bits += (VARICODE[char.charCodeAt(0)] ?? "").length + 2;
+  }
+  const lead = speed === 31 ? 31 : 62; // round(1 s), as Python rounds 62.5
+  return (1 + lead + bits + 16 + 1) / baud;
 }
 
 // Why a message of ours cannot go yet, or "" when it can.

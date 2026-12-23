@@ -124,9 +124,9 @@ export const HELP = {
         },
     },
     "emcomm-mode": {
-        text: "How it went: LSB or USB for voice, CW, RTTY, JS8, FM. Taken from the radio. For another way write it in the note, for example “by phone”.",
+        text: "How it went: LSB or USB for voice, CW, RTTY, PSK, JS8, FM. Taken from the radio. For another way write it in the note, for example “by phone”.",
         polish: {
-            text: "Jaką emisją poszła: LSB albo USB dla głosu, CW, RTTY, JS8, FM. Wpisana z radia. Inną drogę opisz w polu note, na przykład „telefonicznie”.",
+            text: "Jaką emisją poszła: LSB albo USB dla głosu, CW, RTTY, PSK, JS8, FM. Wpisana z radia. Inną drogę opisz w polu note, na przykład „telefonicznie”.",
         },
     },
     "emcomm-at": {
@@ -143,10 +143,10 @@ export const HELP = {
     },
     "emcomm-send-to": {
         text: "The callsign of the station that is to write the message down, for example DL1ABC. Agree with it first that it is ready. " +
-            "It goes out with the message (RTTY: at the beginning and at the end) and is written in the log. " +
+            "It goes out with the message (RTTY and PSK: at the beginning and at the end) and is written in the log. " +
             "JS8 also takes a group, for example @R1EMCOR: for information meant for all its stations. A request for help goes to one station, which confirms it.",
         polish: {
-            text: "Znak stacji, która ma zapisać depeszę, na przykład DL1ABC. Najpierw upewnij się, że jest gotowa do odbioru. Znak idzie razem z depeszą (w RTTY na początku i na końcu) i zapisuje się w dzienniku. W JS8 możesz też wpisać grupę, na przykład @R1EMCOR: dla informacji przeznaczonej dla wszystkich jej stacji. Prośbę o pomoc wysyłaj do jednej stacji, która ją potwierdzi.",
+            text: "Znak stacji, która ma zapisać depeszę, na przykład DL1ABC. Najpierw upewnij się, że jest gotowa do odbioru. Znak idzie razem z depeszą (w RTTY i PSK na początku i na końcu) i zapisuje się w dzienniku. W JS8 możesz też wpisać grupę, na przykład @R1EMCOR: dla informacji przeznaczonej dla wszystkich jej stacji. Prośbę o pomoc wysyłaj do jednej stacji, która ją potwierdzi.",
         },
     },
     "emcomm-read-station": {
@@ -156,9 +156,9 @@ export const HELP = {
         },
     },
     "emcomm-own-khz": {
-        text: "The frequency in kHz: 3740 is 3.740 MHz. CW and RTTY: where the signal is (RTTY: the mark). JS8: the dial.",
+        text: "The frequency in kHz: 3740 is 3.740 MHz. CW, RTTY and PSK: where the signal is (RTTY: the mark). JS8: the dial.",
         polish: {
-            text: "Częstotliwość w kHz: 3740 to 3,740 MHz. CW i RTTY: miejsce sygnału (w RTTY ton mark). JS8: częstotliwość na skali radia.",
+            text: "Częstotliwość w kHz: 3740 to 3,740 MHz. CW, RTTY i PSK: miejsce sygnału (w RTTY ton mark). JS8: częstotliwość na skali radia.",
         },
     },
     "emcomm-own-mode": {

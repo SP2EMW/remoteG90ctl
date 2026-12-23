@@ -7229,7 +7229,7 @@ async function main() {
     const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const cw = new CwWindow(radio, view, listening, digital, rtty);
     // After CW: it chains the right click on the waterfall.
-    new PskWindow(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
+    const psk = new PskWindow(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
     const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator, account.admin);
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
@@ -7288,10 +7288,18 @@ async function main() {
             send: (to, text, progress) => js8.sendMessage(to, text, progress),
             stop: () => js8.stopMessage(),
         },
+        psk: {
+            notReady: () => psk.notReady,
+            hz: () => psk.onAirHz,
+            speed: () => psk.speed,
+            send: (text, progress) => psk.sendMessage(text, (sent) => progress(sent / text.length)),
+            stop: () => psk.stopMessage(),
+        },
         js8Heard: () => js8.heardStations,
     });
     rtty.onMessageReceived = (raw, hz) => emcomm.receive(raw, "RTTY", hz);
     js8.onMessageReceived = (raw, hz) => emcomm.receive(raw, "JS8", hz);
+    psk.onMessageReceived = (raw, hz) => emcomm.receive(raw, "PSK", hz);
     installResizeHandle();
     installColumnHandles();
     const paused = installPause(connection, listening, digital, js8);
@@ -7301,7 +7309,7 @@ async function main() {
     // take it to a station from before the pause).
     installShortcuts(radio, digital, new Seeker(radio, view, () => digital.receiving || paused()));
     // Movable, resizable windows; place and size kept in this browser.
-    for (const id of ["logbook", "ft8", "js8", "rtty", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about", "colors"]) {
+    for (const id of ["logbook", "ft8", "js8", "rtty", "psk", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about", "colors"]) {
         const key = `${SETTINGS_PREFIX}window.${id}`;
         makeFloating(el(id), el(`${id}-title`), () => loadLayout(key), (text) => saveLayout(key, text));
     }
@@ -8034,6 +8042,54 @@ const CW_TEXT_SHOWN = 90; // characters of each signal's text in its row
 const PSK_KEY = "psk";
 const PSK_VIEW_HZ = 3200;
 class PskWindow {
+    // Why a message cannot go now, or "" when it can. The window is opened and
+    // the radio tuned by the operator, not by the message.
+    get notReady() {
+        if (!this.running)
+            return "open the PSK window first and tune to the net's frequency";
+        if (this.lease !== null || this.starting || this.messageDone !== null)
+            return "a PSK transmission is under way";
+        if (this.sideband() === null || this.radio.modeName === "USB" || this.radio.modeName === "LSB")
+            return "the radio must be in U-D (or L-D) for PSK";
+        const { tone, speed } = this.stored;
+        const half = PSK_HALF_WIDTH_HZ[speed];
+        if (tone - half < 200 || tone + half > 2800)
+            return `the tone must be ${200 + half}-${2800 - half} Hz for PSK${speed}`;
+        return "";
+    }
+    get speed() {
+        return this.stored.speed;
+    }
+    // Where the signal is on the air.
+    get onAirHz() {
+        const dial = this.radio.frequencyHz;
+        const sideband = this.sideband();
+        return dial === null || sideband === null ? null : dial + sideband * this.stored.tone;
+    }
+    // Sends `text` (printable ASCII only) and says how it ended: in full, or
+    // where and why it was cut.
+    async sendMessage(text, progress) {
+        const why = this.notReady;
+        if (why !== "")
+            return { complete: false, onAir: false, why };
+        const result = new Promise((resolve) => (this.messageDone = resolve));
+        this.messageProgress = progress;
+        await this.transmit(text, false);
+        // Not begun: the question about the antenna answered with Cancel.
+        if (this.lease === null && !this.starting)
+            this.finishMessage({ complete: false, onAir: false, why: "not started" });
+        return result;
+    }
+    stopMessage() {
+        if (this.messageDone !== null)
+            this.stopTx("");
+    }
+    finishMessage(result) {
+        const done = this.messageDone;
+        this.messageDone = null;
+        this.messageProgress = () => { };
+        done?.(result);
+    }
     constructor(connection, radio, view, listening, digital, log, mycall, locator) {
         this.connection = connection;
         this.radio = radio;
@@ -8080,8 +8136,14 @@ class PskWindow {
         this.typed = ""; // typed during a transmission, not yet given to the server
         this.given = ""; // given to the server in this transmission
         this.keyed = 0; // of which this many are out (psk_sent)
+        this.asked = false; // psk_start sent, and not refused
         this.confirmed = false; // transmitting on the antenna, once per page (D46)
         this.lastActivity = performance.now();
+        // A message of the EmComm view (D69, D75), sent as any text typed here.
+        this.messageDone = null;
+        this.messageProgress = () => { };
+        // Received text for the EmComm view (set in main).
+        this.onMessageReceived = () => { };
         this.load();
         this.toneInput.value = String(this.stored.tone);
         this.speedSelect.value = String(this.stored.speed);
@@ -8141,6 +8203,27 @@ class PskWindow {
         el("psk-rx").addEventListener("click", () => this.endTx());
         el("psk-stop").addEventListener("click", () => this.stopTx(""));
         el("psk-log").addEventListener("click", () => this.logQso());
+        // The selected text, or the last message heard ("NR 4 ..."), to the EmComm
+        // view as a message received; the operator checks and saves it there.
+        const toEmcomm = el("psk-emcomm");
+        let selected = "";
+        toEmcomm.addEventListener("pointerdown", () => {
+            const selection = window.getSelection();
+            const inside = selection !== null && selection.rangeCount > 0 && this.text.contains(selection.getRangeAt(0).commonAncestorContainer);
+            selected = inside ? selection.toString().trim() : "";
+        });
+        toEmcomm.addEventListener("click", () => {
+            const heard = Array.from(this.text.childNodes)
+                .filter((n) => !(n instanceof HTMLElement && n.classList.contains("psk-sent"))) // not what this page sent
+                .map((n) => n.textContent ?? "")
+                .join("");
+            const raw = selected !== "" ? selected : lastMessage(heard.toUpperCase());
+            selected = "";
+            if (raw === "")
+                errorBox.show("PSK: select the message in the received text first");
+            else
+                this.onMessageReceived(raw, this.onAirHz);
+        });
         el("psk-macro-defaults").addEventListener("click", () => {
             this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
             this.keep();
@@ -8524,11 +8607,13 @@ class PskWindow {
         }
         this.lease = lease;
         startRenewing(() => this.renew(lease), (timer) => (this.renewTimer = timer));
+        this.asked = true;
         const answer = await this.connection.request("psk_start", { lease, tone_hz: tone, speed, level_db: this.stored.level, text });
         this.starting = false;
         if (this.lease !== lease)
             return; // stopped meanwhile
         if (answer.ok !== true) {
+            this.asked = false;
             this.stopTx(`PSK transmission refused: ${String(answer.message ?? answer.error)}`);
             return;
         }
@@ -8581,6 +8666,11 @@ class PskWindow {
         this.lease = null;
         this.ending = false;
         this.typed = "";
+        // An EmComm message cut short (one sent in full is finished before this).
+        // `asked`: the server was given the text, so some of it may have been on
+        // the air, also when the answer was not heard any more.
+        this.finishMessage({ complete: false, onAir: this.asked, why: why === "" ? "stopped by the operator" : why });
+        this.asked = false;
         this.given = "";
         this.keyed = 0;
         this.txButton.classList.remove("transmitting");
@@ -8596,11 +8686,13 @@ class PskWindow {
             const out = this.given.slice(this.keyed, message.sent);
             this.keyed = message.sent;
             this.append(out, true);
+            this.messageProgress(this.keyed);
         }
         else if (message.event === "psk_done") {
             const lease = this.lease;
             void this.connection.request("tx_release", { lease });
             this.append(this.given.slice(this.keyed), true);
+            this.finishMessage({ complete: true, onAir: true, why: "" });
             this.cleanup("");
         }
         else if (message.event === "tx_ended") {
