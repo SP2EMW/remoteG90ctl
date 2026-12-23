@@ -20,11 +20,32 @@ import pytest
 
 from remoteg90ctl.audio.source import AUDIO_SAMPLE_RATE
 from remoteg90ctl.server import psk_tx
-from remoteg90ctl.server.psk_tx import BAUD, QUEUE_MAX, VARICODE, PskError, PskTransmitter
+from remoteg90ctl.server.psk_tx import QUEUE_MAX, VARICODE, PskError, PskTransmitter
 from server_helpers import async_wait_for
 from test_ft8_tx import web  # noqa: F401  (web is a fixture)
 from test_web import OURS, ask
 
+# From Recommendation ITU-R M.2034, not from our code: a wrong speed or code
+# there must not pass here (review 2026-12-23).
+BAUD = {31: 31.25, 63: 62.5}
+STANDARD = """
+    1010101011 1011011011 1011101101 1101110111 1011101011 1101011111 1011101111 1011111101
+    1011111111 11101111 11101 1101101111 1011011101 11111 1101110101 1110101011
+    1011110111 1011110101 1110101101 1110101111 1101011011 1101101011 1101101101 1101010111
+    1101111011 1101111101 1110110111 1101010101 1101011101 1110111011 1011111011 1101111111
+    1 111111111 101011111 111110101 111011011 1011010101 1010111011 101111111
+    11111011 11110111 101101111 111011111 1110101 110101 1010111 110101111
+    10110111 10111101 11101101 11111111 101110111 101011011 101101011 110101101
+    110101011 110110111 11110101 110111101 111101101 1010101 111010111 1010101111
+    1010111101 1111101 11101011 10101101 10110101 1110111 11011011 11111101
+    101010101 1111111 111111101 101111101 11010111 10111011 11011101 10101011
+    11010101 111011101 10101111 1101111 1101101 101010111 110110101 101011101
+    101110101 101111011 1010101101 111110111 111101111 111111011 1010111111 101101101
+    1011011111 1011 1011111 101111 101101 11 111101 1011011
+    101011 1101 111101011 10111111 11011 111011 1111 111
+    111111 110111111 10101 10111 101 110111 1111011 1101011
+    11011111 1011101 111010101 1010110111 110111011 1010110101 1011010111 1110110101
+    """.split()  # noqa: SIM905  (a table of 128 codes reads better in rows)
 PAGE = Path(__file__).resolve().parents[1] / "web" / "src" / "psk.ts"
 
 
@@ -42,7 +63,7 @@ def demodulate(pcm: npt.NDArray[np.int16], tone_hz: float, speed: int) -> str:
         points.append(mixed[at - quarter : at + quarter].sum())
         m += 1
     bits = "".join("1" if (b * np.conj(a)).real > 0 else "0" for a, b in itertools.pairwise(points))
-    by_code = {code: chr(i) for i, code in enumerate(VARICODE)}
+    by_code = {code: chr(i) for i, code in enumerate(STANDARD)}
     text = ""
     for code in re.split("00+", bits):
         char = by_code.get(code, "")
@@ -55,7 +76,8 @@ def run(signal: PskTransmitter, seconds: float) -> npt.NDArray[np.int16]:
     return np.concatenate([signal.frame() for _ in range(round(seconds * 50))])
 
 
-def test_varicode_is_the_pages() -> None:
+def test_varicode_is_the_standard_and_the_pages() -> None:
+    assert list(VARICODE) == STANDARD
     page = re.search(r"VARICODE: readonly string\[\] = \[(.*?)\];", PAGE.read_text(), re.S)
     assert page is not None
     assert tuple(re.findall(r'"([01]+)"', page.group(1))) == VARICODE
@@ -113,7 +135,8 @@ def test_level_and_soft_start_and_end() -> None:
     signal.add("x")
     signal.end()
     pcm = run(signal, 3)
-    assert int(np.max(np.abs(pcm))) <= 32767 * 10 ** (-20 / 20) + 1
+    peak = int(np.max(np.abs(pcm)))
+    assert peak == pytest.approx(32767 * 10 ** (-20 / 20), rel=0.01)
     assert abs(int(pcm[0])) < 50  # rises: no click
     last = int(np.flatnonzero(pcm)[-1])
     assert abs(int(pcm[last])) < 100  # falls: no click

@@ -44,7 +44,7 @@ CENTRES_HZ: dict[int, tuple[int, ...]] = {
     3: (3_600_000, 7_110_000, 14_300_000, 18_160_000, 21_360_000),
 }
 # SSB: the sideband is the band's usual one, chosen when the radio is tuned.
-MODES = ("SSB", "CW", "RTTY", "JS8")
+MODES = ("SSB", "CW", "RTTY", "PSK", "JS8")
 LOWEST_HZ = 500_000  # what the G90 receives
 HIGHEST_HZ = 30_000_000
 MAX_NAME = 40

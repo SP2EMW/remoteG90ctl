@@ -75,7 +75,7 @@ Messages have the same envelope as the guard protocol:
 | `psk_start` | `lease` (this browser's), `tone_hz` (the tone; the whole signal within 200–2800 Hz: 250–2750 Hz for PSK31, 300–2700 Hz for PSK63), `speed` (`31` or `63`, default `31`), `level_db` (−40…0 dBFS, default −10), optional `text` | `waiting`; the server keys BPSK with Varicode (31.25 or 62.5 baud) through the limiter, only within the lease: about 1 s of reversals, the text (a new line as CR LF), and reversals while nothing waits, until `psk_end`. Browser only (`forbidden` otherwise); `tx_busy` (FT8/FT4, RTTY, PSK or SSTV already playing), `invalid_value` (decisions.md D75) |
 | `psk_text` | `lease`, `text` (printable ASCII and new lines) | `waiting`; at most 1000 characters may wait. `invalid_value` for other characters (nothing of the text is taken), with no PSK transmission on this lease, or after `psk_end` |
 | `psk_end` | `lease` | `waiting`; what waits is sent, then 16 symbols of plain tone, then `psk_done` (the page then releases the lease). A released or ended lease stops the sound at once and drops what waits |
-| `sstv_start` | `lease` (this browser's), `picture` (the id from `POST /api/sstv/picture`, used once), `level_db` (−40…0 dBFS, default −10) | `mode`, `duration_s`; the server sends the picture (VIS header and lines, 1100–2300 Hz) through the limiter, only within the lease, with `sstv_sent` about once a second, then `sstv_done` (the page then releases the lease); a released or ended lease stops it at once. Browser only (`forbidden` otherwise); `power_too_high` (the radio set above the installation's limit, `safety.max_rf_power_w`, or 20 W without one; decisions.md D66), `too_soon` with `wait_s` (the next picture at the earliest 2 minutes plus the last one's length after its end), `tx_busy` (FT8/FT4, RTTY or SSTV already playing), `invalid_value` |
+| `sstv_start` | `lease` (this browser's), `picture` (the id from `POST /api/sstv/picture`, used once), `level_db` (−40…0 dBFS, default −10) | `mode`, `duration_s`; the server sends the picture (VIS header and lines, 1100–2300 Hz) through the limiter, only within the lease, with `sstv_sent` about once a second, then `sstv_done` (the page then releases the lease); a released or ended lease stops it at once. Browser only (`forbidden` otherwise); `power_too_high` (the radio set above the installation's limit, `safety.max_rf_power_w`, or 20 W without one; decisions.md D66), `too_soon` with `wait_s` (the next picture at the earliest 2 minutes plus the last one's length after its end), `tx_busy` (FT8/FT4, RTTY, PSK or SSTV already playing), `invalid_value` |
 | `tx_unlock` | — | `was_locked` |
 | `get_tx_output` | — | `db` (the sound card's output level now, or `null` if `amixer` did not answer), `min_db`, `max_db`; `audio_unavailable` without a card for the radio |
 | `set_tx_output` | `db` | the level the card then has (`db`, `min_db`, `max_db`), kept on the server and set again whenever the card opens; allowed while transmitting (it drives the radio after the limiter: tuned watching the ALC); a `tx_output` event (`db`) goes to every page |
@@ -287,7 +287,7 @@ here:
 
 Each account has its own log; a client without an account (the CLI) gets
 `no_log`. The log never talks to the radio. A QSO has `call`, `freq_hz`
-(hertz), `mode` (`SSB`, `USB`, `LSB`, `CW`, `AM`, `FM`, `FT8`, `FT4`, `RTTY`,
+(hertz), `mode` (`SSB`, `USB`, `LSB`, `CW`, `AM`, `FM`, `FT8`, `FT4`, `RTTY`, `PSK31`, `PSK63`,
 `SSTV`),
 `rst_sent`, `rst_rcvd`, `name`, `qth`, `gridsquare`, `comment`, and `qso_date`
 (`YYYYMMDD`) and `time_on` (`HHMM[SS]`), both UTC and set to the moment of
@@ -399,7 +399,7 @@ and `set_mode`, decisions.md D64 point 12):
 | Request | Fields | Answer |
 |---|---|---|
 | `emcomm_frequencies` | — | `region` (of the account's locator, or `null`), `iaru` (the IARU's emergency centres of activity there, Hz), `span_hz` (how far around them), `source`, `source_date`, `station` (the station's own list: `id`, `freq_hz`, `mode`, `name`, `source`), `station_error` (`null`, or why the list cannot be read; it is then not changed either) |
-| `emcomm_frequency_add` | `freq_hz` (500 kHz–30 MHz), `mode` (`SSB`, `CW`, `RTTY`, `JS8`), `name` (≤ 40 characters), `source` (≤ 100, required) | as `emcomm_frequencies`; administrator only; at most 50 |
+| `emcomm_frequency_add` | `freq_hz` (500 kHz–30 MHz), `mode` (`SSB`, `CW`, `RTTY`, `PSK`, `JS8`), `name` (≤ 40 characters), `source` (≤ 100, required) | as `emcomm_frequencies`; administrator only; at most 50 |
 | `emcomm_frequency_delete` | `frequency_id` | as `emcomm_frequencies`; administrator only |
 
 After a change all clients get an `emcomm_frequencies_changed` event.

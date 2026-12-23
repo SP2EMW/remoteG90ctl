@@ -296,8 +296,11 @@ export function emergencyAt(marks, hz, nearHz) {
 }
 // Where "Set radio" puts the radio (D64 point 12): voice on the frequency itself
 // in L-D below 10 MHz and U-D above, on 60 m in U-D (USB is used there); JS8 on its dial in U-D; CW and RTTY as a
-// spot of the DX cluster, so that the signal is heard at the usual tone.
-export function tuneTarget(f, rttyMarkHz) {
+// spot of the DX cluster, so that the signal is heard at the usual tone; PSK
+// in U-D (D75) with the signal on the tone set in its window.
+export function tuneTarget(f, rttyMarkHz, pskToneHz) {
+    if (f.mode === "PSK")
+        return { hz: f.freq_hz - pskToneHz, mode: "U-D" };
     const on60m = f.freq_hz >= 5000000 && f.freq_hz < 6000000;
     if (f.mode === "JS8" || (f.mode === "SSB" && on60m))
         return { hz: f.freq_hz, mode: "U-D" };
@@ -305,7 +308,7 @@ export function tuneTarget(f, rttyMarkHz) {
 }
 // As the list shows it: the sideband the others use.
 export function shownMode(f) {
-    return f.mode === "SSB" ? onAirMode(tuneTarget(f, 0).mode) : f.mode;
+    return f.mode === "SSB" ? onAirMode(tuneTarget(f, 0, 0).mode) : f.mode;
 }
 // The radio within the span of a centre of activity (or of an own frequency).
 export function isNear(radioHz, hz, spanHz) {

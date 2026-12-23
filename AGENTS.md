@@ -210,15 +210,13 @@ I/Q waterfall with click-to-tune; receive audio; voice transmission from the
 browser; further CI-V commands (power, ATU, preamp/attenuator, AGC, NB, RF gain,
 VFO A/B, split); browser audio processing; station log; accounts and login;
 FT8/FT4 reception and transmission (used on the air); JS8 (D67, D68), RTTY
-(D61) and SSTV (D60, D66) reception and transmission; the CW skimmer (D62);
+(D61), PSK31 and PSK63 (D75) and SSTV (D60, D66) reception and transmission; the CW skimmer (D62);
 DX cluster spots (D63); the Propagation window with band scans and "Heard by"
 (D70); the EmComm view (D69).
 
-Being built: PSK31 and PSK63 reception and transmission (D75).
-
 Planned for 1.0.0: longer tests at the remote station.
 
-The requirements below apply to the features already built, and to PSK as it is built, and remain binding.
+The requirements below apply to the features already built and remain binding.
 
 ### Requirements for FT8/FT4 transmission (stage 7)
 

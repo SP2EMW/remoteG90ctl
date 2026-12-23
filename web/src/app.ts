@@ -7560,7 +7560,7 @@ async function main(): Promise<void> {
       // gives the radio back its frequency), unless it is of this mode; a
       // running band scan asks.
       if (!openingModeWindow(frequency.mode.toLowerCase())) return;
-      const target = tuneTarget(frequency, rtty.markHz);
+      const target = tuneTarget(frequency, rtty.markHz, psk.toneHz);
       radio.tuneTo(target.hz, true);
       if (frequency.mode !== "SSB") radio.keepModeUnremembered(target.mode);
       if (target.mode !== radio.intendedMode) radio.requestMode(target.mode);
@@ -8402,6 +8402,11 @@ class PskWindow {
     return this.stored.speed;
   }
 
+  // The tone set in the window: "Set radio" puts a PSK frequency on it.
+  get toneHz(): number {
+    return this.stored.tone;
+  }
+
   // Where the signal is on the air.
   get onAirHz(): number | null {
     const dial = this.radio.frequencyHz;
@@ -8513,7 +8518,8 @@ class PskWindow {
         .filter((n) => !(n instanceof HTMLElement && n.classList.contains("psk-sent"))) // not what this page sent
         .map((n) => n.textContent ?? "")
         .join("");
-      const raw = selected !== "" ? selected : lastMessage(heard.toUpperCase());
+      // In capitals, as the form writes: PSK has small letters too.
+      const raw = selected !== "" ? selected.toUpperCase() : lastMessage(heard.toUpperCase());
       selected = "";
       if (raw === "") errorBox.show("PSK: select the message in the received text first");
       else this.onMessageReceived(raw, this.onAirHz);

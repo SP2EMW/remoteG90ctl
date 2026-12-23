@@ -339,6 +339,8 @@ async def test_a_picture_only_once_only_from_a_page(web: Any) -> None:  # noqa: 
     ft8 = {"mode": "FT4", "message": "CQ SP1ABC JO82", "tone_hz": 1000, "start_ms": 0}
     assert (await ask(ws, "sstv_start", lease=lease, picture=picture["picture"]))["ok"]
     assert (await ask(ws, "ft8_transmit", lease=lease, **ft8))["error"] == "tx_busy"
+    assert (await ask(ws, "psk_start", lease=lease, tone_hz=1000))["error"] == "tx_busy"
+    assert (await ask(ws, "rtty_start", lease=lease, mark_hz=2125))["error"] == "tx_busy"
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await async_wait_for(lambda: not system.core._sstv_busy())
     lease = await lease_of(ws)

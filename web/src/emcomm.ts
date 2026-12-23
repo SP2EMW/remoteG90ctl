@@ -340,7 +340,7 @@ export function clockNote(offset: number | null, synchronized: unknown): string 
 }
 
 // An emergency frequency: one of the IARU's centres, or the station's own.
-export type FrequencyMode = "SSB" | "CW" | "RTTY" | "JS8";
+export type FrequencyMode = "SSB" | "CW" | "RTTY" | "PSK" | "JS8";
 
 export interface Frequency {
   id: number | null; // null: built in
@@ -382,8 +382,10 @@ export function emergencyAt(marks: readonly EmergencyMark[], hz: number, nearHz:
 
 // Where "Set radio" puts the radio (D64 point 12): voice on the frequency itself
 // in L-D below 10 MHz and U-D above, on 60 m in U-D (USB is used there); JS8 on its dial in U-D; CW and RTTY as a
-// spot of the DX cluster, so that the signal is heard at the usual tone.
-export function tuneTarget(f: Pick<Frequency, "freq_hz" | "mode">, rttyMarkHz: number): { hz: number; mode: string } {
+// spot of the DX cluster, so that the signal is heard at the usual tone; PSK
+// in U-D (D75) with the signal on the tone set in its window.
+export function tuneTarget(f: Pick<Frequency, "freq_hz" | "mode">, rttyMarkHz: number, pskToneHz: number): { hz: number; mode: string } {
+  if (f.mode === "PSK") return { hz: f.freq_hz - pskToneHz, mode: "U-D" };
   const on60m = f.freq_hz >= 5_000_000 && f.freq_hz < 6_000_000;
   if (f.mode === "JS8" || (f.mode === "SSB" && on60m)) return { hz: f.freq_hz, mode: "U-D" };
   return tuneFor({ freq_khz: f.freq_hz / 1000 }, f.mode, { FT8: [], FT4: [] }, rttyMarkHz);
@@ -391,7 +393,7 @@ export function tuneTarget(f: Pick<Frequency, "freq_hz" | "mode">, rttyMarkHz: n
 
 // As the list shows it: the sideband the others use.
 export function shownMode(f: Pick<Frequency, "freq_hz" | "mode">): string {
-  return f.mode === "SSB" ? onAirMode(tuneTarget(f, 0).mode) : f.mode;
+  return f.mode === "SSB" ? onAirMode(tuneTarget(f, 0, 0).mode) : f.mode;
 }
 
 // The radio within the span of a centre of activity (or of an own frequency).
