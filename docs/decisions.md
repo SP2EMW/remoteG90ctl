@@ -587,7 +587,10 @@ PSK until now; QPSK stays out.
   RTTY. PSK carries all of ASCII, so the procedure's "=" and "+" go as they
   are; letters it does not carry (Polish ones) are replaced by Latin ones,
   visibly.
-- **The window** is called "PSK" (owner, 2026-12-23).
+- **The window** is called "PSK" (owner, 2026-12-23). Opening it sets the
+  radio to U-D, closing it brings back the band's voice mode, as for RTTY
+  (D64 point 4). A right click on the waterfall chooses the signal; a left
+  click tunes the radio as always.
 
 **Code and rights:** our own code, written from the description of the mode
 published by its author, Peter Martinez G3PLX (the Varicode alphabet, the
@@ -1201,9 +1204,10 @@ automatic change made so far is allowed):
    it runs moves to that band's calling frequency; Stop, or another decoding
    window opening, brings back the frequency and mode from before. Closing the
    window only hides it: reception goes on and nothing changes on the radio.
-4. The RTTY, CW and SSTV windows set the mode usual on the band when they
+4. The RTTY, CW, SSTV and PSK windows set the mode usual on the band when they
    open and on a band change while they are open; closing one brings back the
-   band's voice mode.
+   band's voice mode. For PSK that is U-D on every band (owner's decision
+   2026-12-23, D75).
 5. After logging in, the server restores the radio settings kept on the
    account (VFO, frequency, mode, split, PRE/ATT, AGC, NB, RF gain, ATU,
    power; the power capped at `safety.max_rf_power_w`).
