@@ -127,7 +127,7 @@ export class RxAudio {
   // The FT8/FT4 receiver's tap on the audio: whatever it does, playback goes on
   // (a fault there once silenced the listening for good).
   private tap(seq: number, samples: Float32Array): void {
-    for (const listener of [this.onPcm, this.onRttyPcm, this.onCwPcm, this.onSstvPcm]) {
+    for (const listener of [this.onPcm, this.onRttyPcm, this.onCwPcm, this.onSstvPcm, this.onPskPcm]) {
       if (listener === null) continue;
       try {
         listener(seq, samples.slice());
@@ -159,6 +159,8 @@ export class RxAudio {
   onCwPcm: ((seq: number, samples: Float32Array) => void) | null = null;
   // And for SSTV pictures (D60).
   onSstvPcm: ((seq: number, samples: Float32Array) => void) | null = null;
+  // And for PSK (D75).
+  onPskPcm: ((seq: number, samples: Float32Array) => void) | null = null;
   onClock: (clock: ClockFrame) => void = () => {};
 
   static supported(): boolean {

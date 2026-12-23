@@ -137,6 +137,8 @@ export class RxAudio {
         this.onCwPcm = null;
         // And for SSTV pictures (D60).
         this.onSstvPcm = null;
+        // And for PSK (D75).
+        this.onPskPcm = null;
         this.onClock = () => { };
         // RTTY and SSTV decoding hold the automatic notch off as FT8/FT4 does (AGENTS.md
         // stage 8: it would take out the signals); each window by its own name.
@@ -145,7 +147,7 @@ export class RxAudio {
     // The FT8/FT4 receiver's tap on the audio: whatever it does, playback goes on
     // (a fault there once silenced the listening for good).
     tap(seq, samples) {
-        for (const listener of [this.onPcm, this.onRttyPcm, this.onCwPcm, this.onSstvPcm]) {
+        for (const listener of [this.onPcm, this.onRttyPcm, this.onCwPcm, this.onSstvPcm, this.onPskPcm]) {
             if (listener === null)
                 continue;
             try {

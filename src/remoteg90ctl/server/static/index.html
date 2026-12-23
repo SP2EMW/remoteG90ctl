@@ -266,6 +266,18 @@
       <button id="rtty-macro-defaults" type="button">default macros</button>
     </details>
   </aside>
+  <aside id="psk" hidden aria-label="PSK reception">
+    <div id="psk-title"><span translate="no">PSK</span> <button id="psk-close" type="button" title="Close (reception stops)" aria-label="Close">×</button></div>
+    <div id="psk-controls">
+      <label title="Audio frequency of the signal, Hz. A right click on the waterfall or spectrum sets it (a left click tunes the radio)">tone <input id="psk-tone" class="num" type="number" min="250" max="2750" step="1" value="1000" enterkeyhint="done"> Hz</label>
+      <label title="Speed: PSK31 (31.25 baud) or PSK63 (62.5 baud)">speed <select id="psk-speed" translate="no"><option value="31">PSK31</option><option value="63">PSK63</option></select></label>
+      <label title="AFC: find and follow a station up to 30 Hz (PSK31) or 60 Hz (PSK63) off the set tone; the orange lines show the signal decoded. Off: only the set tone"><input type="checkbox" id="psk-afc"> <span translate="no">AFC</span></label> <span id="psk-afc-offset"></span>
+      <button id="psk-zoom" type="button" title="Zoom the waterfall to the radio's passband (3.2 kHz beside the dial), with a sharper waterfall (4096 points); again: back to the view from before">zoom</button>
+      <button id="psk-clear" type="button" title="Clear the received text">clear</button>
+      <span id="psk-state" role="status"></span>
+    </div>
+    <pre id="psk-text" aria-live="off" title="Received text; callsigns in green"></pre>
+  </aside>
   <aside id="cw" hidden aria-label="CW skimmer">
     <div id="cw-title"><span>CW</span> <button id="cw-close" type="button" title="Close (reading stops)" aria-label="Close">×</button></div>
     <div id="cw-controls">
@@ -495,6 +507,7 @@
       <button id="ft8-open" type="button" translate="no" title="FT8/FT4 reception: decodes in a list and over the waterfall">FT8</button>
       <button id="js8-open" type="button" translate="no" title="JS8: messages and the stations heard, decoded in this browser; messages sent on your click (D68)">JS8</button>
       <button id="rtty-open" type="button" translate="no" title="RTTY reception (45.45 baud, 170 Hz): the text as it is received">RTTY</button>
+      <button id="psk-open" type="button" translate="no" title="PSK31/PSK63 reception: one signal, chosen by a right click on the waterfall (D75)">PSK</button>
       <button id="cw-open" type="button" translate="no" title="CW skimmer: reads up to 8 CW signals in the passband at once (U-D/L-D)">CW</button>
       <button id="sstv-open" type="button" translate="no" title="SSTV reception: pictures as they are received (Martin, Scottie, Robot, PD, Wraase; the mode is found by itself)">SSTV</button>
       <button id="cluster-open" type="button" title="DX cluster: spots with filters by band and mode; a click tunes the radio to a spot">DX cluster</button>

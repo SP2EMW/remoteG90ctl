@@ -109,6 +109,8 @@ const DATA_LSB_BELOW_HZ = 10000000;
 export function windowModeFor(window, hz) {
     if (window === "RTTY")
         return "L-D";
+    if (window === "PSK")
+        return "U-D"; // on every band (D75)
     return hz < DATA_LSB_BELOW_HZ ? "L-D" : "U-D";
 }
 export function tuneFor(spot, mode, dials, rttyMarkHz) {
