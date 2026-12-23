@@ -284,6 +284,7 @@
       <button id="psk-rx" type="button" translate="no" title="Send what is still waiting, then stop transmitting">RX</button>
       <button id="psk-stop" type="button" title="Stop transmitting at once; what is waiting is dropped">Stop</button>
       <button id="psk-log" type="button" title="Log this QSO (opens the station log with the call and PSK31 or PSK63)">log</button>
+      <button id="psk-emcomm" type="button" title="The selected text, or the last message heard (from its NR on), to the EmComm view as a message received; you check and save it there">To EmComm</button>
       <span id="psk-txstate" role="status"></span>
     </div>
     <div id="psk-macros" title="Macros: a click in reception transmits the macro and goes back to reception; during a transmission it adds the macro to it"></div>
@@ -826,6 +827,7 @@
             <label>send to <input id="emcomm-send-to" maxlength="20" size="9" autocapitalize="characters"></label>
             <button id="emcomm-send-rtty" type="button" title="Shows what would go on the air; nothing is transmitted before “Transmit”">Send by RTTY…</button>
             <button id="emcomm-send-js8" type="button" title="Shows what would go on the air; nothing is transmitted before “Transmit”">Send by JS8…</button>
+            <button id="emcomm-send-psk" type="button" title="Shows what would go on the air (by the PSK window, at its speed and tone); nothing is transmitted before “Transmit”">Send by PSK…</button>
           </div>
           <div id="emcomm-preview" hidden>
             <div id="emcomm-preview-facts"></div>

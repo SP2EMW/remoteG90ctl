@@ -118,7 +118,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   polski) z liczeniem słów oraz depeszą pokazaną dużymi literami, część po
   części z literowaniem, do czytania fonią zwykłym PTT. Częstotliwości
   awaryjne IARU dla Twojego regionu i własna lista stacji, z przyciskiem, który
-  stroi radio. Działa bez internetu. Depesze idą przez RTTY albo JS8 po
+  stroi radio. Działa bez internetu. Depesze idą przez RTTY, PSK albo JS8 po
   podglądzie, na Twoje kliknięcie. Lista stacji w sieci z ostatnim kontaktem
   i przekazanie dyżuru.
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym

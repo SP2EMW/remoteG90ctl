@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { carriesJs8, js8Clash, js8Message, js8Seconds, lastMessage, lastNumbered, notReady, preamble, readReceived, rttyClash, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "../../src/remoteg90ctl/server/static/emcomm-text.js";
+import { carriesJs8, js8Clash, js8Message, js8Seconds, lastMessage, lastNumbered, notReady, preamble, pskClash, pskMessage, pskSeconds, readReceived, rttyClash, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "../../src/remoteg90ctl/server/static/emcomm-text.js";
+import { carriesPsk, pskSendable } from "../../src/remoteg90ctl/server/static/psk.js";
 import { countWords } from "../../src/remoteg90ctl/server/static/emcomm.js";
 import { carriesRtty, sendable } from "../../src/remoteg90ctl/server/static/rtty.js";
 
@@ -209,4 +210,37 @@ test("only a complete message of ours goes", () => {
   assert.match(notReady({ ...C, place: "" }, true), /place/);
   assert.equal(notReady({ ...C, place: "" }, false), ""); // passed on as it was received
   assert.notEqual(notReady({ ...C, text: "" }, false), "");
+});
+
+// ---- PSK (D75): as RTTY, with the procedure's own "=" and "+"
+test("the PSK transmission: as RTTY, with = and +", () => {
+  const p = toPlain(pskMessage(C, "SP1ABC", "DL1ABC"), carriesPsk);
+  assert.equal(
+    p.text,
+    "\nDL1ABC DE SP1ABC\nNR 4 R SP1ABC 7 LODZ 1916 2026-12-14\n=\nURZAD MIASTA W LODZI\n=\n" +
+      "STACJA GOTOWA ZASILANIE AKUMULATOROWE NA DWANASCIE GODZIN\n=\nEWA MALINOWSKA OSP\n+\nDL1ABC DE SP1ABC K\n",
+  );
+  assert.deepEqual(p.unknown, []);
+  assert.equal(pskSendable(p.text), p.text); // the PSK window drops nothing of it
+  const lines = pskMessage({ ...C, template: "international", exercise: true }, "SP1ABC", "DL1ABC").trim().split("\n");
+  assert.equal(lines[1], "EXERCISE EXERCISE EXERCISE");
+  assert.equal(lines.at(-2), "EXERCISE EXERCISE EXERCISE");
+  // As read back: the separators are understood.
+  const back = readReceived(p.text);
+  assert.equal(back.content.text, "STACJA GOTOWA ZASILANIE AKUMULATOROWE NA DWANASCIE GODZIN");
+  assert.equal(back.content.signature, "EWA MALINOWSKA OSP");
+});
+
+test("PSK: = or + standing alone is refused, = inside a word is not", () => {
+  assert.notEqual(pskClash({ ...C, text: "dwa = trzy" }), "");
+  assert.notEqual(pskClash({ ...C, signature: "+" }), "");
+  assert.equal(pskClash({ ...C, text: "a=b, 1+1" }), "");
+  assert.equal(pskClash({ ...C, form: "free", address: "", signature: "", text: "+" }), "");
+});
+
+test("PSK: the time on the air as the server keys it", () => {
+  // Measured with the server's encoder (psk_tx.py): 26.58 s and 13.78 s.
+  const text = "\nDL1ABC DE SP1ABC\nNR 4 R SP1ABC 7 LODZ 1916 2026-12-14\n=\nURZAD\n+\nDL1ABC DE SP1ABC K\n";
+  assert.ok(Math.abs(pskSeconds(text, 31) - 26.58) < 0.05, String(pskSeconds(text, 31)));
+  assert.ok(Math.abs(pskSeconds(text, 63) - 13.78) < 0.05, String(pskSeconds(text, 63)));
 });

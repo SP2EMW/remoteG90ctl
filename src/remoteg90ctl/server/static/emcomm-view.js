@@ -13,7 +13,8 @@ import { showGuide, SOURCES } from "./emcomm-guide.js";
 import { installHelp } from "./emcomm-help.js";
 import { Journal } from "./emcomm-journal.js";
 import { StationsPane } from "./emcomm-stations.js";
-import { carriesJs8, js8Clash, js8Message, notReady, readReceived, rttyClash, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "./emcomm-text.js";
+import { carriesJs8, js8Clash, js8Message, notReady, pskClash, pskMessage, pskSeconds, readReceived, rttyClash, rttyMessage, rttySeconds, toPlain, wrongAddressee } from "./emcomm-text.js";
+import { carriesPsk } from "./psk.js";
 import { typingTarget } from "./keys.js";
 import { carriesRtty } from "./rtty.js";
 const PANES = ["log", "message", "read", "stations", "frequencies", "guide"];
@@ -188,6 +189,7 @@ export class EmcommView {
         el("emcomm-next").addEventListener("click", () => this.step(1));
         el("emcomm-send-rtty").addEventListener("click", () => void this.prepare("RTTY"));
         el("emcomm-send-js8").addEventListener("click", () => void this.prepare("JS8"));
+        el("emcomm-send-psk").addEventListener("click", () => void this.prepare("PSK"));
         el("emcomm-send-cancel").addEventListener("click", () => this.unprepare());
         el("emcomm-transmit").addEventListener("click", () => void this.transmit());
         el("emcomm-onair-stop").addEventListener("click", () => this.carrier(this.sending?.mode ?? "RTTY").stop());
@@ -593,7 +595,7 @@ export class EmcommView {
             button.title = this.dirty || this.correcting ? "Save the message first" : button.disabled ? "A message is being sent" : "Only a note in the log: nothing is transmitted";
         }
         el("emcomm-send").hidden = isNew;
-        for (const id of ["emcomm-send-rtty", "emcomm-send-js8"]) {
+        for (const id of ["emcomm-send-rtty", "emcomm-send-js8", "emcomm-send-psk"]) {
             el(id).disabled = this.dirty || this.correcting || this.sending !== null || locked;
         }
         if (this.dirty || this.correcting)
@@ -747,16 +749,19 @@ export class EmcommView {
         this.openPane("message");
         el("emcomm-send").scrollIntoView({ block: "nearest" });
     }
-    // ---- Sending by RTTY and JS8 (D69, D61, D68)
+    // ---- Sending by RTTY, JS8 and PSK (D69, D61, D68, D75)
     carrier(mode) {
-        return mode === "RTTY" ? this.deps.rtty : this.deps.js8;
+        return mode === "RTTY" ? this.deps.rtty : mode === "PSK" ? this.deps.psk : this.deps.js8;
+    }
+    carrierOf(mode) {
+        return mode === "RTTY" ? this.deps.rtty : this.deps.psk;
     }
     unprepare() {
         this.prepared = null;
         el("emcomm-preview").hidden = true;
     }
     // Seconds that may still be transmitted: what is left of the guard's duty
-    // cycle, and for RTTY, one transmission, the guard's limit of one. A JS8
+    // cycle, and for RTTY and PSK, one transmission, the guard's limit of one. A JS8
     // frame is a transmission of its own, far below that limit.
     async room(mode) {
         const answer = await this.deps.request("status");
@@ -770,7 +775,7 @@ export class EmcommView {
         const span = guard?.limits?.duty_window_s;
         if (typeof span === "number" && span > 0)
             this.dutyWindow = span;
-        return mode === "RTTY" ? Math.min(hard, most - used) : most - used;
+        return mode === "JS8" ? most - used : Math.min(hard, most - used);
     }
     // What would go on the air, with every reason not to send it; nothing is
     // transmitted by this.
@@ -787,12 +792,14 @@ export class EmcommView {
         if (busy !== "")
             return `${mode}: ${busy}.`;
         const otherwise = ours ? "write it in words" : "it must go on exactly as received, so pass it on by voice";
-        const clash = mode === "JS8" ? js8Clash(message.content) : rttyClash(message.content);
+        const clash = mode === "JS8" ? js8Clash(message.content) : mode === "PSK" ? pskClash(message.content) : rttyClash(message.content);
         if (clash !== "")
             return `${mode}: ${clash}: ${otherwise}.`;
         const plain = mode === "RTTY"
             ? toPlain(rttyMessage(message.content, this.deps.callsign, to), carriesRtty)
-            : toPlain(js8Message(message.content), carriesJs8);
+            : mode === "PSK"
+                ? toPlain(pskMessage(message.content, this.deps.callsign, to), carriesPsk)
+                : toPlain(js8Message(message.content), carriesJs8);
         if (plain.unknown.length > 0) {
             return `${mode} cannot send ${plain.unknown.map((c) => `“${c}”`).join(" ")}: ${otherwise}.`;
         }
@@ -801,6 +808,11 @@ export class EmcommView {
         let how = "";
         if (mode === "RTTY")
             seconds = rttySeconds(plain.text);
+        else if (mode === "PSK") {
+            const speed = this.deps.psk.speed();
+            seconds = pskSeconds(plain.text, speed);
+            how = `PSK${speed}`;
+        }
         else {
             let plan;
             try {
@@ -819,7 +831,7 @@ export class EmcommView {
         const room = await this.room(mode);
         if (room === null)
             return "The limits of the transmitter cannot be read; nothing was sent.";
-        if ((mode === "RTTY" && plain.text.length > 1000) || seconds + SPARE_S > room) {
+        if ((mode !== "JS8" && plain.text.length > 1000) || seconds + SPARE_S > room) {
             return `Too long now: ${Math.ceil(seconds)} s${how === "" ? "" : ` (${how})`}, and ${Math.max(0, Math.floor(room - SPARE_S))} s may be transmitted. Shorten it, or wait for the duty cycle.`;
         }
         return { mode, message, text: plain.text, shown, changed: plain.changed, to, hz: this.carrier(mode).hz(), power: this.deps.power(), seconds, how };
@@ -840,7 +852,7 @@ export class EmcommView {
         this.prepared = prepared;
         const share = Math.round((100 * prepared.seconds) / this.dutyMost);
         el("emcomm-preview-facts").textContent =
-            `${mode} to ${prepared.to}, ${mode === "RTTY" ? "mark on" : "dial"} ${prepared.hz === null ? "?" : (prepared.hz / 1000).toFixed(3)} kHz, ${prepared.power}. ` +
+            `${mode} to ${prepared.to}, ${mode === "RTTY" ? "mark on" : mode === "PSK" ? "signal on" : "dial"} ${prepared.hz === null ? "?" : (prepared.hz / 1000).toFixed(3)} kHz, ${prepared.power}. ` +
                 (prepared.how === "" ? "" : `${prepared.how}. `) +
                 `About ${Math.ceil(prepared.seconds)} s on the air (${share} % of the ${this.dutyMost} s allowed in ${Math.round(this.dutyWindow / 60)} minutes).`;
         el("emcomm-preview-changed").textContent = prepared.changed.length === 0 ? "" : `Replaced for ${mode}: ${prepared.changed.join(", ")}`;
@@ -891,7 +903,9 @@ export class EmcommView {
             },
         };
         const kept = this.journal.keep(entry);
-        const result = await (shown.mode === "RTTY" ? this.deps.rtty.send(shown.text, progress) : this.deps.js8.send(shown.to, shown.text, progress));
+        const result = await (shown.mode === "JS8"
+            ? this.deps.js8.send(shown.to, shown.text, progress)
+            : this.carrierOf(shown.mode).send(shown.text, progress));
         bar.hidden = true;
         if (result.complete || result.onAir) {
             const took = Math.round((Date.now() - began) / 1000);

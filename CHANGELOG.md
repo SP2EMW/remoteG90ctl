@@ -29,6 +29,12 @@ section 11:
   reversals, the text, reversals while you type slowly, then a short plain
   tone. The whole signal must lie within 200-2800 Hz (tone 250-2750 Hz for
   PSK31, 300-2700 Hz for PSK63).
+- EmComm: **sending by PSK** ("Send by PSK…", D69, D75), as by RTTY: through
+  the PSK window, at its speed and tone, after a preview of exactly what goes
+  out, with the procedure's "=" and "+" as they are (PSK carries all of
+  ASCII), and "To EmComm" in the PSK window for a message received. The PSK
+  window can be moved and resized as the others, and its button stays in the
+  EmComm view.
 
 ### Safety
 
