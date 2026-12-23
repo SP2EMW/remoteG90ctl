@@ -118,7 +118,8 @@ from remoteg90ctl.server.protocol import (
     event,
     ok,
 )
-from remoteg90ctl.server.rtty_tx import RttyError, RttyTransmitter, key
+from remoteg90ctl.server.psk_tx import PskTransmitter
+from remoteg90ctl.server.rtty_tx import KeyedSignal, RttyError, RttyTransmitter, key
 from remoteg90ctl.server.smeter import BELOW_SCALE_FROM, db_to_text, level_to_db
 from remoteg90ctl.server.sstv_stamp import stamp
 from remoteg90ctl.server.sstv_tx import (
@@ -364,8 +365,9 @@ class ServerCore:
     ft8_monotonic: Callable[[], float] = staticmethod(time.monotonic)
     ft8_sleep: Callable[[float], Awaitable[None]] = staticmethod(asyncio.sleep)
     # RTTY transmission being keyed (D61): its lease and its signal.
-    _rtty: "tuple[_Transmission, RttyTransmitter] | None" = None
-    _rtty_task: "asyncio.Task[None] | None" = None
+    # RTTY (D61) or PSK (D75) being keyed: the lease, the signal, "rtty" or "psk".
+    _typed: "tuple[_Transmission, KeyedSignal, str] | None" = None
+    _typed_task: "asyncio.Task[None] | None" = None
     # SSTV transmission (D66): the picture being sent, and the time the next
     # may start (monotonic; the pause after the last one, owner's decision
     # 2026-12-05). Pictures sent by the page wait here by account.
@@ -1277,10 +1279,10 @@ class ServerCore:
                 return await self._ft8_transmit(session, request)
             case "js8_transmit":
                 return await self._js8_transmit(session, request)
-            case "rtty_start":
-                return self._rtty_start(session, request)
-            case "rtty_text" | "rtty_end":
-                return self._rtty_more(session, request)
+            case "rtty_start" | "psk_start":
+                return self._typed_start(session, request)
+            case "rtty_text" | "rtty_end" | "psk_text" | "psk_end":
+                return self._typed_more(session, request)
             case "sstv_start":
                 return await self._sstv_start(session, request)
             case "get_bandplan":
@@ -1640,8 +1642,8 @@ class ServerCore:
             )
         if self._ft8_task is not None and not self._ft8_task.done():
             return None, error(request.id, TX_BUSY, "an FT8/FT4 or JS8 signal is already playing")
-        if self._rtty_busy():
-            return None, error(request.id, TX_BUSY, "an RTTY transmission is being keyed")
+        if self._typed_busy():
+            return None, error(request.id, TX_BUSY, "an RTTY or PSK transmission is being keyed")
         if self._sstv_busy():
             return None, error(request.id, TX_BUSY, "an SSTV picture is being sent")
         return tx, None
@@ -1905,16 +1907,18 @@ class ServerCore:
             logger.error("js8_playback_failed", extra=kv(source=tx.session.context.source))
             await self._end_tx(tx, notify_reason="js8_playback_failed")
 
-    # RTTY transmission (D61): the page holds the lease and sends the text as
-    # it is typed; the server keys it out, only within that lease.
+    # RTTY (D61) and PSK (D75) transmission: the page holds the lease and
+    # sends the text as it is typed; the server keys it out, only within that
+    # lease. The two share everything but the signal; one at a time.
 
-    def _rtty_busy(self) -> bool:
-        return self._rtty_task is not None and not self._rtty_task.done()
+    def _typed_busy(self) -> bool:
+        return self._typed_task is not None and not self._typed_task.done()
 
-    def _rtty_start(self, session: Session, request: Request) -> Message:
+    def _typed_start(self, session: Session, request: Request) -> Message:
+        kind = "psk" if request.type == "psk_start" else "rtty"
         if session.context.kind != "web":
             # Only a browser's lease opens the audio path to the radio.
-            return error(request.id, FORBIDDEN, "RTTY transmission is for the web page")
+            return error(request.id, FORBIDDEN, f"{kind.upper()} transmission is for the web page")
         tx = self._owned(session, request)
         if tx is None:
             return error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
@@ -1923,37 +1927,45 @@ class ServerCore:
         if self.tx_audio is None:
             return error(request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration")
         if (
-            self._rtty_busy()
+            self._typed_busy()
             or self._sstv_busy()
             or (self._ft8_task is not None and not self._ft8_task.done())
         ):
             return error(request.id, TX_BUSY, "a transmission is already being played")
         fields = request.fields
+        signal: KeyedSignal
         try:
-            signal = RttyTransmitter(
-                fields.get("mark_hz"), fields.get("reverse", False), fields.get("level_db", -10)
-            )
+            if kind == "psk":
+                psk = PskTransmitter(
+                    fields.get("tone_hz"), fields.get("speed", 31), fields.get("level_db", -10)
+                )
+                described = kv(tone_hz=psk.tone_hz, speed=psk.speed, level_db=psk.level_db)
+                signal = psk
+            else:
+                rtty = RttyTransmitter(
+                    fields.get("mark_hz"), fields.get("reverse", False), fields.get("level_db", -10)
+                )
+                described = kv(mark_hz=rtty.mark_hz, reverse=rtty.reverse, level_db=rtty.level_db)
+                signal = rtty
             if "text" in fields:
                 signal.add(fields["text"])
         except RttyError as exc:
             return error(request.id, exc.code, str(exc))
-        self._rtty = (tx, signal)
-        self._rtty_task = asyncio.create_task(self._rtty_play(tx, signal))
-        logger.info(
-            "rtty_transmit",
-            extra=kv(mark_hz=signal.mark_hz, reverse=signal.reverse, level_db=signal.level_db),
-        )
+        self._typed = (tx, signal, kind)
+        self._typed_task = asyncio.create_task(self._typed_play(tx, signal, kind))
+        logger.info(f"{kind}_transmit", extra=described)
         return ok(request.id, waiting=signal.waiting)
 
-    def _rtty_more(self, session: Session, request: Request) -> Message:
+    def _typed_more(self, session: Session, request: Request) -> Message:
+        kind = request.type.split("_")[0]
         tx = self._owned(session, request)
         if tx is None:
             return error(request.id, UNKNOWN_LEASE, "no active lease of yours with this id")
-        current = self._rtty
-        if current is None or current[0] is not tx or not self._rtty_busy():
-            return error(request.id, INVALID_VALUE, "no RTTY transmission on this lease")
+        current = self._typed
+        if current is None or current[0] is not tx or current[2] != kind or not self._typed_busy():
+            return error(request.id, INVALID_VALUE, f"no {kind.upper()} transmission on this lease")
         signal = current[1]
-        if request.type == "rtty_end":
+        if request.type.endswith("_end"):
             signal.end()
             return ok(request.id, waiting=signal.waiting)
         try:
@@ -1962,7 +1974,7 @@ class ServerCore:
             return error(request.id, exc.code, str(exc))
         return ok(request.id, waiting=waiting)
 
-    async def _rtty_play(self, tx: _Transmission, signal: RttyTransmitter) -> None:
+    async def _typed_play(self, tx: _Transmission, signal: KeyedSignal, kind: str) -> None:
         """Keys the signal out while the lease lives; tells the page how it goes."""
         audio = self.tx_audio
         if audio is None:
@@ -1976,13 +1988,14 @@ class ServerCore:
 
         def on_sent(sent: int, waiting: int) -> None:
             if not tx.session.closed:
-                tx.session.send(event("rtty_sent", lease=tx.token, sent=sent, waiting=waiting))
+                tx.session.send(event(f"{kind}_sent", lease=tx.token, sent=sent, waiting=waiting))
 
         try:
             done = await key(
                 signal,
                 feed,
                 alive=alive,
+                name=kind,
                 on_sent=on_sent,
                 monotonic=self.ft8_monotonic,
                 sleep=self.ft8_sleep,
@@ -1990,21 +2003,21 @@ class ServerCore:
         except Exception:
             # A bug in the generator: the lease must not stay keyed without
             # sound (server review 2026-12-18, S3).
-            logger.exception("rtty_playback_error", extra=kv(source=tx.session.context.source))
+            logger.exception(f"{kind}_playback_error", extra=kv(source=tx.session.context.source))
             done = False
         finally:
-            if self._rtty is not None and self._rtty[1] is signal:
-                self._rtty = None
+            if self._typed is not None and self._typed[1] is signal:
+                self._typed = None
         if not self._playing(tx):
             return  # the lease ended meanwhile, the queue with it; the page was told
         if done:
             if not tx.session.closed:
-                tx.session.send(event("rtty_done", lease=tx.token, sent=signal.sent))
+                tx.session.send(event(f"{kind}_done", lease=tx.token, sent=signal.sent))
         else:
             # The playback broke while the lease lives: the radio would key
             # without sound until the hard limit.
-            logger.error("rtty_playback_failed", extra=kv(source=tx.session.context.source))
-            await self._end_tx(tx, notify_reason="rtty_playback_failed")
+            logger.error(f"{kind}_playback_failed", extra=kv(source=tx.session.context.source))
+            await self._end_tx(tx, notify_reason=f"{kind}_playback_failed")
 
     # SSTV transmission (D66): the page sends the picture (POST /api/sstv/picture),
     # then holds a lease and asks for it to be sent; the server makes the signal.
@@ -2036,7 +2049,7 @@ class ServerCore:
             return error(request.id, AUDIO_UNAVAILABLE, "no [audio] section in the configuration")
         if (
             self._sstv_busy()
-            or self._rtty_busy()
+            or self._typed_busy()
             or (self._ft8_task is not None and not self._ft8_task.done())
         ):
             return error(request.id, TX_BUSY, "a transmission is already being played")

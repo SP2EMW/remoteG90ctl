@@ -264,7 +264,7 @@ async def test_releasing_the_lease_stops_the_sound_and_drops_the_queue(web: Any)
     await asyncio.sleep(0.3)
     assert len(sink.frames) == played < 100
     assert not sink.is_open
-    assert system.core._rtty is None
+    assert system.core._typed is None
     assert (await ask(ws, "rtty_text", lease=lease, text="MORE"))["error"] == "unknown_lease"
     await ws.close()
 
@@ -319,5 +319,5 @@ async def test_a_page_that_goes_silent_ends_the_keying(web: Any) -> None:  # noq
     played = len(sink.frames)
     await asyncio.sleep(0.2)
     assert len(sink.frames) == played
-    assert system.core._rtty is None
+    assert system.core._typed is None
     await ws.close()

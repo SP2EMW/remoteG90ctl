@@ -22,7 +22,21 @@ section 11:
   by the AFC up to 30 Hz (PSK31) or 60 Hz (PSK63) off; with zoom, as RTTY.
   Opening it sets the radio to U-D, closing it brings back the band's voice
   mode. In tests PSK31 is read to about -10 dB in 3 kHz, PSK63 to about
-  -8 dB. Transmitting follows.
+  -8 dB.
+- PSK31 and PSK63 transmission (D75), in the PSK window as in RTTY: what you
+  type and macros (call, level, TX, RX, Stop, log as PSK31 or PSK63). The
+  server keys it on the set tone within the page's lease: about a second of
+  reversals, the text, reversals while you type slowly, then a short plain
+  tone. The whole signal must lie within 200-2800 Hz (tone 250-2750 Hz for
+  PSK31, 300-2700 Hz for PSK63).
+
+### Safety
+
+- PSK transmission (D75) takes the RTTY path in the server: a browser's
+  digital lease only, the limiter, sound to the radio only during the lease,
+  one keyed signal at a time (RTTY, PSK, FT8/FT4, JS8 or SSTV), the queue
+  dropped when the lease ends, a generator error ends the lease. The page's
+  operator watchdog (6 minutes), a hidden page and a lost connection end it.
 
 ### Fixed
 

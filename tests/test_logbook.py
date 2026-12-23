@@ -47,7 +47,7 @@ def test_long_special_event_calls_are_logged(log: Logbook) -> None:
         {"call": "X" * 21},
         {"freq_hz": 50},
         {"freq_hz": "14205000"},
-        {"mode": "PSK31"},
+        {"mode": "WSPR"},
         {"qso_date": "20251399"},
         {"time_on": "2561"},
         {"gridsquare": "ZZ99"},
@@ -86,7 +86,9 @@ def test_adif_round_trip(log: Logbook, tmp_path: Path) -> None:
     log.add("SP1ABC", {**QSO, "call": "JA1XYZ", "mode": "FT4", "freq_hz": 14_080_000})
     log.add("SP1ABC", {**QSO, "call": "EB5DZC", "mode": "SSTV", "rst_sent": "595"})
     log.add("SP1ABC", {**QSO, "call": "F4NMM", "mode": "JS8", "rst_sent": "-05", "rst_rcvd": "-12"})
+    log.add("SP1ABC", {**QSO, "call": "OK1ABC", "mode": "PSK63"})
     text = log.export_adif(Station("SP1ABC", "JO82lj"))
+    assert "<MODE:3>PSK <SUBMODE:5>PSK63" in text  # ADIF: PSK with its submode
     assert "<MODE:4>MFSK <SUBMODE:3>JS8" in text  # as JS8Call-improved
     assert "<MODE:4>SSTV" in text
     assert "<ADIF_VER:5>3.1.5" in text
@@ -96,14 +98,15 @@ def test_adif_round_trip(log: Logbook, tmp_path: Path) -> None:
     assert "<MY_GRIDSQUARE:6>JO82lj" in text
     assert "<COMMENT:7>ae test" in text  # ASCII only in an .adi (data review Z8)
     other = Logbook(tmp_path / "other", clock=lambda: NOON)
-    assert other.import_adif("SP1ABC", text) == {"added": 4, "skipped": 0, "failed": 0}
-    assert other.import_adif("SP1ABC", text) == {"added": 0, "skipped": 4, "failed": 0}
+    assert other.import_adif("SP1ABC", text) == {"added": 5, "skipped": 0, "failed": 0}
+    assert other.import_adif("SP1ABC", text) == {"added": 0, "skipped": 5, "failed": 0}
     qsos, _ = other.qsos("SP1ABC")
     assert {(q["call"], q["mode"], q["gridsquare"]) for q in qsos} == {
         ("DL1ABC", "USB", "JO62qm"),
         ("JA1XYZ", "FT4", ""),
         ("EB5DZC", "SSTV", ""),
         ("F4NMM", "JS8", ""),
+        ("OK1ABC", "PSK63", ""),
     }
 
 

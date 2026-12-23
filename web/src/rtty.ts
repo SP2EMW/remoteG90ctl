@@ -380,7 +380,8 @@ export interface MacroValues {
 
 // The macro with its {NAMES} filled in; null when it needs a value that is
 // empty (e.g. {CALL} with no call yet). The contest number has three digits.
-export function expandMacro(text: string, values: MacroValues): string | null {
+// `clean`: what the mode can send of it (RTTY by default; PSK keeps lower case).
+export function expandMacro(text: string, values: MacroValues, clean: (text: string) => string = sendable): string | null {
   let missing = false;
   const filled = text.replace(/\{([A-Z]+)\}/g, (whole, name: string) => {
     if (name === "NR") return String(values.NR).padStart(3, "0");
@@ -389,5 +390,5 @@ export function expandMacro(text: string, values: MacroValues): string | null {
     if (value === "") missing = true;
     return value;
   });
-  return missing ? null : sendable(filled);
+  return missing ? null : clean(filled);
 }

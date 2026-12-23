@@ -266,7 +266,7 @@
       <button id="rtty-macro-defaults" type="button">default macros</button>
     </details>
   </aside>
-  <aside id="psk" hidden aria-label="PSK reception">
+  <aside id="psk" hidden aria-label="PSK">
     <div id="psk-title"><span translate="no">PSK</span> <button id="psk-close" type="button" title="Close (reception stops)" aria-label="Close">×</button></div>
     <div id="psk-controls">
       <label title="Audio frequency of the signal, Hz. A right click on the waterfall or spectrum sets it (a left click tunes the radio)">tone <input id="psk-tone" class="num" type="number" min="250" max="2750" step="1" value="1000" enterkeyhint="done"> Hz</label>
@@ -276,7 +276,27 @@
       <button id="psk-clear" type="button" title="Clear the received text">clear</button>
       <span id="psk-state" role="status"></span>
     </div>
-    <pre id="psk-text" aria-live="off" title="Received text; callsigns in green"></pre>
+    <pre id="psk-text" aria-live="off" title="Received text; what this page sent in orange; callsigns in green. A click on a green callsign puts it in the call field"></pre>
+    <div id="psk-tx">
+      <label title="The other station's callsign, for the macros ({CALL}) and the log">call <input id="psk-call" autocapitalize="characters" spellcheck="false"></label>
+      <label title="Audio level of the signal sent to the radio, dBFS (the server's limiter still applies). Set it so the radio's ALC barely moves.">level <input id="psk-level" class="num" type="number" min="-40" max="0" step="1" value="-10" enterkeyhint="done"> dB</label>
+      <button id="psk-txbutton" type="button" translate="no" title="Transmit on the antenna, on the set tone: what is typed below goes out, then the transmission ends">TX</button>
+      <button id="psk-rx" type="button" translate="no" title="Send what is still waiting, then stop transmitting">RX</button>
+      <button id="psk-stop" type="button" title="Stop transmitting at once; what is waiting is dropped">Stop</button>
+      <button id="psk-log" type="button" title="Log this QSO (opens the station log with the call and PSK31 or PSK63)">log</button>
+      <span id="psk-txstate" role="status"></span>
+    </div>
+    <div id="psk-macros" title="Macros: a click in reception transmits the macro and goes back to reception; during a transmission it adds the macro to it"></div>
+    <textarea id="psk-type" rows="2" spellcheck="false" placeholder="type here, then TX: the whole text goes out and the transmission ends" title="Letters (upper and lower case), figures, signs and new lines: printable ASCII only"></textarea>
+    <details id="psk-macro-edit">
+      <summary>edit macros</summary>
+      <p class="rtty-help">{MYCALL} {MYLOC} {MYNAME} {MYQTH} {CALL} {NR} (contest number, goes up after "log")</p>
+      <label>my name <input id="psk-myname" spellcheck="false"></label>
+      <label>my QTH <input id="psk-myqth" spellcheck="false"></label>
+      <label>contest NR <input id="psk-nr" class="num" type="number" min="1" max="9999" step="1" value="1"></label>
+      <div id="psk-macro-fields"></div>
+      <button id="psk-macro-defaults" type="button">default macros</button>
+    </details>
   </aside>
   <aside id="cw" hidden aria-label="CW skimmer">
     <div id="cw-title"><span>CW</span> <button id="cw-close" type="button" title="Close (reading stops)" aria-label="Close">×</button></div>
@@ -507,7 +527,7 @@
       <button id="ft8-open" type="button" translate="no" title="FT8/FT4 reception: decodes in a list and over the waterfall">FT8</button>
       <button id="js8-open" type="button" translate="no" title="JS8: messages and the stations heard, decoded in this browser; messages sent on your click (D68)">JS8</button>
       <button id="rtty-open" type="button" translate="no" title="RTTY reception (45.45 baud, 170 Hz): the text as it is received">RTTY</button>
-      <button id="psk-open" type="button" translate="no" title="PSK31/PSK63 reception: one signal, chosen by a right click on the waterfall (D75)">PSK</button>
+      <button id="psk-open" type="button" translate="no" title="PSK31/PSK63: one signal, chosen by a right click on the waterfall; transmitting what you type and macros (D75)">PSK</button>
       <button id="cw-open" type="button" translate="no" title="CW skimmer: reads up to 8 CW signals in the passband at once (U-D/L-D)">CW</button>
       <button id="sstv-open" type="button" translate="no" title="SSTV reception: pictures as they are received (Martin, Scottie, Robot, PD, Wraase; the mode is found by itself)">SSTV</button>
       <button id="cluster-open" type="button" title="DX cluster: spots with filters by band and mode; a click tunes the radio to a spot">DX cluster</button>

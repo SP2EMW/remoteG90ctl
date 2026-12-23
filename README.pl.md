@@ -126,7 +126,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   zawodów, kluczowane przez serwer w dzierżawie strony.
 - **PSK31 i PSK63:** odbiór w przeglądarce, jeden sygnał naraz, wybierany
   kliknięciem prawym przyciskiem w wodospad i śledzony przez AFC; okno
-  ustawia radio na U-D. Nadawanie jest w budowie.
+  ustawia radio na U-D. Nadawanie tego, co piszesz, i makra, kluczowane
+  przez serwer w dzierżawie strony, jak w RTTY.
 - **SSTV:** obrazy dekodowane w przeglądarce, z listą zwyczajowych
   częstotliwości SSTV; nadawanie obrazów (Martin 1 i 2, Scottie 1 i 2, Robot 36) z tego
   samego okna: logo, plik, aparat telefonu albo odebrany obraz, z CQ albo

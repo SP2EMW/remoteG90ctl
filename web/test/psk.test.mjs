@@ -13,6 +13,7 @@ import {
   PskDecoder,
   VARICODE,
   carriesPsk,
+  pskSendable,
   varicodeChar,
 } from "../../src/remoteg90ctl/server/static/psk.js";
 
@@ -97,6 +98,7 @@ test("only printable characters and a new line are printed or sent", () => {
   assert.equal(varicodeChar("1001"), "");
   assert.ok(carriesPsk("a") && carriesPsk("~") && carriesPsk("\n"));
   assert.ok(!carriesPsk("ą") && !carriesPsk("\t"));
+  assert.equal(pskSendable("Zażółć\r\ngęślą\tjaźń ~"), "Za\nglja ~");
 });
 
 for (const speed of [31, 63]) {

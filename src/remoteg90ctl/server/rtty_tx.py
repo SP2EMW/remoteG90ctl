@@ -18,6 +18,7 @@ import math
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
+from typing import Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -237,6 +238,22 @@ def _number(value: object) -> float | None:
     return number if np.isfinite(number) else None
 
 
+class KeyedSignal(Protocol):
+    """A signal made from typed text as it is played: RTTY here, PSK (psk_tx)."""
+
+    done: bool
+    sent: int
+
+    @property
+    def waiting(self) -> int: ...
+
+    def add(self, text: object) -> int: ...
+
+    def end(self) -> None: ...
+
+    def frame(self, samples: int = ...) -> "npt.NDArray[np.int16]": ...
+
+
 Pcm = npt.NDArray[np.int16]
 # Offers a frame to the radio's audio path; False when it was not taken: the
 # lease is gone, or the card's queue is full for the moment.
@@ -244,10 +261,11 @@ Feed = Callable[[Pcm], bool]
 
 
 async def key(  # noqa: PLR0913  (the clocks and the sleep are injected for the tests)
-    signal: RttyTransmitter,
+    signal: KeyedSignal,
     feed: Feed,
     *,
     alive: Callable[[], bool],
+    name: str = "rtty",
     on_sent: Callable[[int, int], None] = lambda _sent, _waiting: None,
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -269,7 +287,7 @@ async def key(  # noqa: PLR0913  (the clocks and the sleep are injected for the 
         while not feed(frame):
             if not alive() or stalled >= MAX_STALL_S:
                 logger.warning(
-                    "rtty_stopped",
+                    f"{name}_stopped",
                     extra=kv(sent=signal.sent, waiting=signal.waiting, alive=alive()),
                 )
                 return False
