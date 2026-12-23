@@ -15,6 +15,15 @@ section 11:
 
 ## [Unreleased]
 
+### Added
+
+- PSK31 and PSK63 reception (decisions.md D75): a "PSK" window decodes one
+  signal, chosen with a right click on the waterfall (or its tone), followed
+  by the AFC up to 30 Hz (PSK31) or 60 Hz (PSK63) off; with zoom, as RTTY.
+  Opening it sets the radio to U-D, closing it brings back the band's voice
+  mode. In tests PSK31 is read to about -10 dB in 3 kHz, PSK63 to about
+  -8 dB. Transmitting follows.
+
 ### Fixed
 
 - A browser that translates the page (Chrome's "Translate") leaves the radio's

@@ -144,8 +144,9 @@ const DATA_LSB_BELOW_HZ = 10_000_000;
 // (owner's request 2026-11-27): RTTY in L-D on every band; CW and SSTV in L-D
 // below 10 MHz and U-D above. While the window is open the mode is fixed and
 // not remembered for the band.
-export function windowModeFor(window: "RTTY" | "CW" | "SSTV", hz: number): string {
+export function windowModeFor(window: "RTTY" | "CW" | "SSTV" | "PSK", hz: number): string {
   if (window === "RTTY") return "L-D";
+  if (window === "PSK") return "U-D"; // on every band (D75)
   return hz < DATA_LSB_BELOW_HZ ? "L-D" : "U-D";
 }
 

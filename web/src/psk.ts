@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// PSK31 and PSK63 reception (decisions.md D75): BPSK at 31.25 or 62.5 baud
+// with the Varicode alphabet. Pure code, no browser APIs: the page feeds it
+// the received audio before any processing (as FT8, D52).
+//
+// Our own code, written from the description of the mode by its author,
+// Peter Martinez G3PLX: a phase reversal is a 0 bit, no reversal a 1; the
+// amplitude follows a cosine across a reversal; characters are Varicode codes
+// separated by two 0 bits, and an idle signal is reversals only. Ideas, no
+// code, from fldigi (W1HKJ and others, GPL-3.0-or-later): the symbol timing
+// taken where the amplitude is highest, the frequency followed from the
+// phase between symbols. See docs/third-party.md.
+
+import { fft } from "./rxdsp.js";
+
+export type PskSpeed = 31 | 63;
+export const PSK_SPEEDS: readonly PskSpeed[] = [31, 63];
+export const PSK_BAUD: Readonly<Record<PskSpeed, number>> = { 31: 31.25, 63: 62.5 };
+// The signal reaches this far each side of the tone (D75): the whole of it
+// must lie within 200-2800 Hz of the radio's audio passband.
+export const PSK_HALF_WIDTH_HZ: Readonly<Record<PskSpeed, number>> = { 31: 50, 63: 100 };
+export const PSK_TONE_HZ = 1000;
+export const PSK_TONE_MIN_HZ = 250;
+export const PSK_TONE_MAX_HZ = 2750;
+
+// Varicode, by ASCII code 0-127, as G3PLX published it: every code begins and
+// ends with 1 and has no two 0 bits in a row, so "00" separates characters.
+// The 88 codes of up to 9 bits and 40 of 10 bits; the commonest letters have
+// the shortest.
+export const VARICODE: readonly string[] = [
+  "1010101011", "1011011011", "1011101101", "1101110111", "1011101011", "1101011111", "1011101111", "1011111101",
+  "1011111111", "11101111", "11101", "1101101111", "1011011101", "11111", "1101110101", "1110101011",
+  "1011110111", "1011110101", "1110101101", "1110101111", "1101011011", "1101101011", "1101101101", "1101010111",
+  "1101111011", "1101111101", "1110110111", "1101010101", "1101011101", "1110111011", "1011111011", "1101111111",
+  "1", "111111111", "101011111", "111110101", "111011011", "1011010101", "1010111011", "101111111",
+  "11111011", "11110111", "101101111", "111011111", "1110101", "110101", "1010111", "110101111",
+  "10110111", "10111101", "11101101", "11111111", "101110111", "101011011", "101101011", "110101101",
+  "110101011", "110110111", "11110101", "110111101", "111101101", "1010101", "111010111", "1010101111",
+  "1010111101", "1111101", "11101011", "10101101", "10110101", "1110111", "11011011", "11111101",
+  "101010101", "1111111", "111111101", "101111101", "11010111", "10111011", "11011101", "10101011",
+  "11010101", "111011101", "10101111", "1101111", "1101101", "101010111", "110110101", "101011101",
+  "101110101", "101111011", "1010101101", "111110111", "111101111", "111111011", "1010111111", "101101101",
+  "1011011111", "1011", "1011111", "101111", "101101", "11", "111101", "1011011",
+  "101011", "1101", "111101011", "10111111", "11011", "111011", "1111", "111",
+  "111111", "110111111", "10101", "10111", "101", "110111", "1111011", "1101011",
+  "11011111", "1011101", "111010101", "1010110111", "110111011", "1010110101", "1011010111", "1110110101",
+];
+
+const BY_CODE = new Map(VARICODE.map((code, ascii) => [code, ascii]));
+
+// What a received code prints: the printable ASCII characters and a new line;
+// nothing for the other control codes (CR included: LF ends a line).
+export function varicodeChar(code: string): string {
+  const ascii = BY_CODE.get(code);
+  if (ascii === undefined) return "";
+  if (ascii === 10) return "\n";
+  return ascii >= 32 && ascii < 127 ? String.fromCharCode(ascii) : "";
+}
+
+// Whether PSK carries a character (for the text typed to send).
+export function carriesPsk(char: string): boolean {
+  if (char === "\n") return true;
+  const code = char.charCodeAt(0);
+  return char.length === 1 && code >= 32 && code < 127;
+}
+
+// The audio is first brought down to this rate: plenty for tones under 3 kHz.
+const WORK_RATE = 8000;
+// Samples of each symbol after the filter that follows the mixer.
+const PER_SYMBOL = 16;
+// The low-pass filter before that step: this many taps per decimated sample,
+// cut off at this part of the decimated rate (31: 150 Hz; 63: 300 Hz).
+const LOWPASS_SPAN = 8;
+const LOWPASS_CUT = 0.3;
+// Quality: how close the phase steps are to 0 or 180 degrees, averaged over
+// this many symbols (1 for a clean signal, about 0 for noise); text shows
+// above SQUELCH (noise stays under about 0.4).
+const QUALITY_SYMBOLS = 16;
+const SQUELCH = 0.45;
+// AFC: the phase error between symbols moves the frequency by this part
+// each symbol, while the signal is clean (quality above AFC_TRACK).
+const AFC_GAIN = 0.05;
+const AFC_TRACK = 0.6;
+// Searching: while there is no clean signal, the spectrum of the squared
+// signal (BPSK squared is a tone at twice the offset) is looked at every half
+// window, within AFC_RANGE_HZ of the set tone.
+const AFC_RANGE_HZ: Readonly<Record<PskSpeed, number>> = { 31: 30, 63: 60 };
+const SEARCH_FFT = 512;
+const SEARCH_FIND = 12; // the peak this many times the average power: a signal
+// The symbol timing: the amplitude at each of the PER_SYMBOL places in a
+// symbol, averaged over about this many symbols.
+const TIMING_SYMBOLS = 8;
+
+export class PskDecoder {
+  onText: (text: string) => void = () => {};
+  private readonly decimation: number;
+  private gathered = 0;
+  private gatheredCount = 0;
+  private speedValue: PskSpeed = 31;
+  private toneValue = PSK_TONE_HZ;
+  private offset = 0;
+  private afcOn = true;
+  private loPhase = 0;
+  // At WORK_RATE: the mixed signal, kept for the low-pass filter.
+  private down = 0; // WORK_RATE samples per decimated sample
+  private taps = new Float64Array(0);
+  private histRe = new Float64Array(0);
+  private histIm = new Float64Array(0);
+  private histAt = 0;
+  private sinceOut = 0;
+  // At PER_SYMBOL per symbol: the matched filter (a cosine over two symbols).
+  private readonly matched = new Float64Array(2 * PER_SYMBOL);
+  private readonly mRe = new Float64Array(2 * PER_SYMBOL);
+  private readonly mIm = new Float64Array(2 * PER_SYMBOL);
+  private mAt = 0;
+  private readonly timing = new Float64Array(PER_SYMBOL);
+  private place = 0; // where in the symbol the current sample is
+  private target = 0; // where a symbol is taken
+  private sinceSymbol = 0;
+  private prevRe = 0;
+  private prevIm = 0;
+  private qualityValue = 0;
+  private bits = "";
+  private zeros = 0;
+  // The signal before the matched filter, for the search.
+  private readonly searchRe = new Float32Array(SEARCH_FFT);
+  private readonly searchIm = new Float32Array(SEARCH_FFT);
+  private searchAt = 0;
+  private searchCount = 0;
+
+  constructor(readonly sampleRate = 48000) {
+    this.decimation = Math.max(1, Math.round(sampleRate / WORK_RATE));
+    for (let i = 0; i < this.matched.length; i++) {
+      this.matched[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * (i + 0.5)) / this.matched.length);
+    }
+    this.configure();
+  }
+
+  private get workRate(): number {
+    return this.sampleRate / this.decimation;
+  }
+
+  get speed(): PskSpeed {
+    return this.speedValue;
+  }
+
+  set speed(speed: PskSpeed) {
+    if (speed === this.speedValue) return;
+    this.speedValue = speed;
+    this.offset = 0;
+    this.configure();
+  }
+
+  // The tone set (audio Hz); the AFC moves from it.
+  get tone(): number {
+    return this.toneValue;
+  }
+
+  set tone(hz: number) {
+    this.toneValue = hz;
+    this.offset = 0;
+    this.reset();
+  }
+
+  // The tone decoded now: the set one, moved by the AFC.
+  get toneNow(): number {
+    return this.toneValue + this.offset;
+  }
+
+  get afc(): boolean {
+    return this.afcOn;
+  }
+
+  set afc(on: boolean) {
+    this.afcOn = on;
+    if (!on) this.offset = 0;
+  }
+
+  // 0..1: how clean the signal is; text shows above the squelch.
+  get quality(): number {
+    return Math.max(0, this.qualityValue);
+  }
+
+  get locked(): boolean {
+    return this.qualityValue > SQUELCH;
+  }
+
+  private configure(): void {
+    const symbol = this.workRate / PSK_BAUD[this.speedValue];
+    this.down = Math.max(1, Math.round(symbol / PER_SYMBOL));
+    const length = LOWPASS_SPAN * this.down;
+    this.taps = new Float64Array(length);
+    // The cut-off as a part of half the working rate: LOWPASS_CUT of the decimated rate.
+    const cut = (2 * LOWPASS_CUT) / this.down;
+    let sum = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i - (length - 1) / 2;
+      const sinc = t === 0 ? cut : Math.sin(Math.PI * cut * t) / (Math.PI * t);
+      const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * (i + 0.5)) / length);
+      this.taps[i] = sinc * w;
+      sum += this.taps[i];
+    }
+    for (let i = 0; i < length; i++) this.taps[i] /= sum;
+    this.histRe = new Float64Array(length);
+    this.histIm = new Float64Array(length);
+    this.reset();
+  }
+
+  reset(): void {
+    this.histRe.fill(0);
+    this.histIm.fill(0);
+    this.histAt = 0;
+    this.sinceOut = 0;
+    this.mRe.fill(0);
+    this.mIm.fill(0);
+    this.mAt = 0;
+    this.timing.fill(0);
+    this.place = 0;
+    this.target = 0;
+    this.sinceSymbol = 0;
+    this.prevRe = 0;
+    this.prevIm = 0;
+    this.qualityValue = 0;
+    this.bits = "";
+    this.zeros = 0;
+    this.searchAt = 0;
+    this.searchCount = 0;
+  }
+
+  push(samples: Float32Array): void {
+    let text = "";
+    for (const x of samples) {
+      this.gathered += x;
+      if (++this.gatheredCount < this.decimation) continue;
+      text += this.work(this.gathered / this.decimation);
+      this.gathered = 0;
+      this.gatheredCount = 0;
+    }
+    if (text !== "") this.onText(text);
+  }
+
+  // One sample at WORK_RATE: mixed down to the tone, filtered, decimated.
+  private work(x: number): string {
+    const step = (2 * Math.PI * this.toneNow) / this.workRate;
+    this.loPhase = (this.loPhase + step) % (2 * Math.PI);
+    this.histRe[this.histAt] = x * Math.cos(this.loPhase);
+    this.histIm[this.histAt] = -x * Math.sin(this.loPhase);
+    this.histAt = (this.histAt + 1) % this.taps.length;
+    if (++this.sinceOut < this.down) return "";
+    this.sinceOut = 0;
+    let re = 0;
+    let im = 0;
+    const n = this.taps.length;
+    for (let i = 0; i < n; i++) {
+      const k = (this.histAt + i) % n;
+      re += this.histRe[k] * this.taps[i];
+      im += this.histIm[k] * this.taps[i];
+    }
+    return this.decimated(re, im);
+  }
+
+  // One sample at PER_SYMBOL per symbol.
+  private decimated(re: number, im: number): string {
+    if (this.afcOn) this.gatherSearch(re, im);
+    this.mRe[this.mAt] = re;
+    this.mIm[this.mAt] = im;
+    this.mAt = (this.mAt + 1) % this.matched.length;
+    let yRe = 0;
+    let yIm = 0;
+    for (let i = 0; i < this.matched.length; i++) {
+      const k = (this.mAt + i) % this.matched.length;
+      yRe += this.mRe[k] * this.matched[i];
+      yIm += this.mIm[k] * this.matched[i];
+    }
+    const amplitude = Math.hypot(yRe, yIm);
+    this.timing[this.place] += (amplitude - this.timing[this.place]) / TIMING_SYMBOLS;
+    let out = "";
+    this.sinceSymbol++;
+    const due = this.place === this.target && this.sinceSymbol >= PER_SYMBOL / 2;
+    if (due || this.sinceSymbol >= (3 * PER_SYMBOL) / 2) {
+      out = this.symbol(yRe, yIm);
+      this.sinceSymbol = 0;
+      this.retime();
+    }
+    this.place = (this.place + 1) % PER_SYMBOL;
+    return out;
+  }
+
+  // The place of the highest amplitude, as a circular mean; it moves at most
+  // one place a symbol.
+  private retime(): void {
+    let c = 0;
+    let s = 0;
+    for (let k = 0; k < PER_SYMBOL; k++) {
+      const a = (2 * Math.PI * k) / PER_SYMBOL;
+      c += this.timing[k] * Math.cos(a);
+      s += this.timing[k] * Math.sin(a);
+    }
+    if (c === 0 && s === 0) return;
+    const best = (Math.round((Math.atan2(s, c) / (2 * Math.PI)) * PER_SYMBOL) + PER_SYMBOL) % PER_SYMBOL;
+    const diff = ((best - this.target + PER_SYMBOL + PER_SYMBOL / 2) % PER_SYMBOL) - PER_SYMBOL / 2;
+    this.target = (this.target + Math.sign(diff) + PER_SYMBOL) % PER_SYMBOL;
+  }
+
+  private symbol(re: number, im: number): string {
+    // The phase step from the last symbol: about 0 is a 1, about 180 a 0.
+    const dRe = re * this.prevRe + im * this.prevIm;
+    const dIm = im * this.prevRe - re * this.prevIm;
+    this.prevRe = re;
+    this.prevIm = im;
+    const power = dRe * dRe + dIm * dIm;
+    if (power === 0) return "";
+    const clean = (dRe * dRe - dIm * dIm) / power;
+    this.qualityValue += (clean - this.qualityValue) / QUALITY_SYMBOLS;
+    if (this.afcOn && this.qualityValue > AFC_TRACK) {
+      const error = Math.atan2(2 * dRe * dIm, dRe * dRe - dIm * dIm) / 2;
+      this.move((AFC_GAIN * error * PSK_BAUD[this.speedValue]) / (2 * Math.PI));
+    }
+    return this.bit(dRe > 0 ? 1 : 0);
+  }
+
+  private bit(bit: 0 | 1): string {
+    if (bit === 1) {
+      if (this.zeros === 1) this.bits += "0";
+      this.zeros = 0;
+      this.bits += "1";
+      if (this.bits.length > 12) this.bits = ""; // no code is longer: noise
+      return "";
+    }
+    if (++this.zeros < 2) return "";
+    const code = this.bits;
+    this.bits = "";
+    if (code === "" || !this.locked) return "";
+    return varicodeChar(code);
+  }
+
+  private move(hz: number): void {
+    const range = AFC_RANGE_HZ[this.speedValue];
+    this.offset = Math.max(-range, Math.min(range, this.offset + hz));
+  }
+
+  private gatherSearch(re: number, im: number): void {
+    this.searchRe[this.searchAt] = re;
+    this.searchIm[this.searchAt] = im;
+    this.searchAt = (this.searchAt + 1) % SEARCH_FFT;
+    if (++this.searchCount < SEARCH_FFT / 2) return;
+    this.searchCount = 0;
+    if (this.qualityValue > AFC_TRACK) return;
+    this.search();
+  }
+
+  // BPSK squared is a tone at twice the offset from the frequency mixed to.
+  private search(): void {
+    const re = new Float32Array(SEARCH_FFT);
+    const im = new Float32Array(SEARCH_FFT);
+    for (let i = 0; i < SEARCH_FFT; i++) {
+      const k = (this.searchAt + i) % SEARCH_FFT;
+      const a = this.searchRe[k];
+      const b = this.searchIm[k];
+      const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / SEARCH_FFT);
+      re[i] = (a * a - b * b) * w;
+      im[i] = 2 * a * b * w;
+    }
+    fft(re, im);
+    const rate = PER_SYMBOL * PSK_BAUD[this.speedValue];
+    const binHz = rate / SEARCH_FFT;
+    const range = AFC_RANGE_HZ[this.speedValue];
+    let total = 0;
+    for (let i = 0; i < SEARCH_FFT; i++) total += re[i] * re[i] + im[i] * im[i];
+    const average = total / SEARCH_FFT;
+    let bestHz = 0;
+    let bestPower = 0;
+    const reach = Math.ceil((2 * (2 * range)) / binHz);
+    for (let b = -reach; b <= reach; b++) {
+      const i = (b + SEARCH_FFT) % SEARCH_FFT;
+      const p = re[i] * re[i] + im[i] * im[i];
+      const hz = (b * binHz) / 2; // the offset from the frequency mixed to
+      if (p > bestPower && Math.abs(this.offset + hz) <= range) {
+        bestPower = p;
+        bestHz = hz;
+      }
+    }
+    if (average > 0 && bestPower > SEARCH_FIND * average) this.move(bestHz);
+  }
+}

@@ -773,6 +773,7 @@ def test_technical_names_are_not_translated_by_the_browser() -> None:
         "rtty-open",
         "cw-open",
         "sstv-open",
+        "psk-open",
     ):
         tag = re.search(rf'<[a-z]+ id="{element}"[^>]*>', page)
         assert tag is not None, element

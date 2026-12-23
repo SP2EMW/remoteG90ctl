@@ -124,6 +124,9 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
   przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.
+- **PSK31 i PSK63:** odbiór w przeglądarce, jeden sygnał naraz, wybierany
+  kliknięciem prawym przyciskiem w wodospad i śledzony przez AFC; okno
+  ustawia radio na U-D. Nadawanie jest w budowie.
 - **SSTV:** obrazy dekodowane w przeglądarce, z listą zwyczajowych
   częstotliwości SSTV; nadawanie obrazów (Martin 1 i 2, Scottie 1 i 2, Robot 36) z tego
   samego okna: logo, plik, aparat telefonu albo odebrany obraz, z CQ albo
@@ -251,7 +254,7 @@ Szczegóły i liczby: [docs/g90-measurements.md](docs/g90-measurements.md) i
   słabe lustrzane odbicie (ok. 31–37 dB niżej).
 - Przez internet dźwięk zawsze ma jakieś opóźnienie; ile — zależy od łącza.
 - Tylko G90 i tylko Linux. Bez nadawania CW (odbiór CW działa), bez innych
-  emisji cyfrowych niż FT8/FT4, JS8, RTTY i SSTV, bez integracji
+  emisji cyfrowych niż FT8/FT4, JS8, RTTY, PSK31/PSK63 i SSTV, bez integracji
   z WSJT-X/`rigctld` — to świadome wybory.
 - Listę kontrolną sprzętu przeszedłem na Futro S740 w testowej stacji
   zdalnej; docelowa stacja zasilana energią słoneczną jest jeszcze w budowie.

@@ -21,6 +21,7 @@ import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylig
 import { countryOf, otherPlaces } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
 import { CwSkimmer, splitCalls } from "./cw.js";
+import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder } from "./psk.js";
 import { makeFloating } from "./floating.js";
 import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
 import { addFrame, closeStale, dropOldest, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
@@ -7219,6 +7220,8 @@ async function main() {
     // After FT8/FT4: it chains its click on the waterfall.
     const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const cw = new CwWindow(radio, view, listening, digital, rtty);
+    // After CW: it chains the right click on the waterfall.
+    new PskWindow(connection, radio, view, listening, digital);
     const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
     const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator, account.admin);
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
@@ -8011,6 +8014,233 @@ class RttyReceiver {
 // calls read are shown over the waterfall (not while FT8/FT4 or RTTY own it).
 const CW_KEY = "cw";
 const CW_TEXT_SHOWN = 90; // characters of each signal's text in its row
+// PSK31 and PSK63 reception (decisions.md D75): one signal at a time, set by
+// a right click on the waterfall or the tone field, followed by the AFC. The
+// window sets the radio to U-D on opening and on a band change, and closing it
+// brings back the band's voice mode (D64 point 4). The decoder runs on the
+// audio before any processing (as FT8, D52), at 48 kbit/s.
+const PSK_KEY = "psk";
+const PSK_VIEW_HZ = 3200;
+class PskWindow {
+    constructor(connection, radio, view, listening, digital) {
+        this.connection = connection;
+        this.radio = radio;
+        this.view = view;
+        this.listening = listening;
+        this.digital = digital;
+        this.box = el("psk");
+        this.openButton = el("psk-open");
+        this.zoomButton = el("psk-zoom");
+        this.toneInput = el("psk-tone");
+        this.speedSelect = el("psk-speed");
+        this.afcBox = el("psk-afc");
+        this.afcShown = el("psk-afc-offset");
+        this.state = el("psk-state");
+        this.text = el("psk-text");
+        this.toEnd = followEnd(this.text);
+        this.decoder = new PskDecoder(48000);
+        this.stored = { tone: PSK_TONE_HZ, speed: 31, afc: true };
+        this.running = false;
+        this.zoomed = false;
+        this.shown = 0;
+        this.rxTail = null;
+        this.load();
+        this.toneInput.value = String(this.stored.tone);
+        this.speedSelect.value = String(this.stored.speed);
+        this.afcBox.checked = this.stored.afc;
+        this.decoder.speed = this.stored.speed;
+        this.decoder.tone = this.stored.tone;
+        this.decoder.afc = this.stored.afc;
+        this.decoder.onText = (text) => this.append(text);
+        modeWindows.set("psk", () => this.stop());
+        this.openButton.addEventListener("click", () => void this.start());
+        el("psk-close").addEventListener("click", () => this.stop());
+        this.zoomButton.addEventListener("click", () => this.setZoom(!this.zoomed));
+        el("psk-clear").addEventListener("click", () => {
+            this.text.replaceChildren();
+            this.rxTail = null;
+            this.shown = 0;
+        });
+        for (const input of [this.toneInput, this.speedSelect, this.afcBox])
+            input.addEventListener("change", () => this.keep());
+        // A left click tunes the radio as always; a right click sets the tone.
+        const before = this.view.onRightClickHz;
+        this.view.onRightClickHz = (hz) => before?.(hz) === true || this.pick(hz);
+    }
+    load() {
+        try {
+            const saved = JSON.parse(loadSetting(PSK_KEY) ?? "{}");
+            if (typeof saved.tone === "number")
+                this.stored.tone = clampPskTone(saved.tone);
+            if (saved.speed === 31 || saved.speed === 63)
+                this.stored.speed = saved.speed;
+            if (typeof saved.afc === "boolean")
+                this.stored.afc = saved.afc;
+        }
+        catch {
+            // keep the defaults
+        }
+    }
+    keep() {
+        const tone = clampPskTone(Number(this.toneInput.value) || PSK_TONE_HZ);
+        const speed = this.speedSelect.value === "63" ? 63 : 31;
+        this.toneInput.value = String(tone);
+        if (speed !== this.stored.speed)
+            this.decoder.speed = speed;
+        if (tone !== this.stored.tone || speed !== this.stored.speed)
+            this.decoder.tone = tone;
+        this.stored = { tone, speed, afc: this.afcBox.checked };
+        this.decoder.afc = this.stored.afc;
+        saveSetting(PSK_KEY, JSON.stringify(this.stored));
+        this.showMark();
+    }
+    pick(hz) {
+        const dial = this.radio.frequencyHz;
+        const sideband = this.sideband();
+        if (!this.running || dial === null || sideband === null)
+            return false;
+        const toneHz = sideband * (hz - dial);
+        if (toneHz <= 0)
+            return false; // on the other side of the dial: nothing to hear
+        this.toneInput.value = String(clampPskTone(toneHz));
+        this.keep();
+        return true;
+    }
+    // -1 when audio frequencies lie below the dial (LSB, L-D), +1 above (USB,
+    // U-D), null in modes PSK cannot be received in. BPSK reads the same in
+    // either sideband.
+    sideband() {
+        const mode = this.radio.modeName;
+        if (mode === "LSB" || mode === "L-D")
+            return -1;
+        if (mode === "USB" || mode === "U-D")
+            return 1;
+        return null;
+    }
+    async start() {
+        if (!openingModeWindow("psk"))
+            return;
+        this.radio.enterFixedMode("psk", (hz) => windowModeFor("PSK", hz));
+        this.box.hidden = false;
+        if (this.running)
+            return;
+        if (this.listening === null) {
+            this.state.textContent = "receive audio does not work in this browser";
+            return;
+        }
+        this.listening.setBitrateOverride(FT8_BITRATE, "psk");
+        if (!(await this.listening.ensureListening())) {
+            this.listening.setBitrateOverride(null, "psk");
+            this.state.textContent = "listening could not start";
+            return;
+        }
+        // Closed, or started again, while listening started.
+        if (this.running || this.box.hidden)
+            return;
+        this.decoder.reset();
+        this.listening.audio.onPskPcm = (_seq, samples) => this.decoder.push(samples);
+        this.listening.audio.holdAnfOff("psk", true); // the automatic notch would take the carrier
+        this.running = true;
+        this.openButton.classList.add("active");
+        this.check();
+        this.timer = window.setInterval(() => this.check(), 500);
+    }
+    stop() {
+        this.box.hidden = true;
+        this.radio.leaveFixedMode("psk");
+        if (!this.running)
+            return;
+        if (this.listening !== null) {
+            this.listening.audio.onPskPcm = null;
+            this.listening.audio.holdAnfOff("psk", false);
+            this.listening.setBitrateOverride(null, "psk");
+        }
+        this.setZoom(false);
+        this.running = false;
+        this.openButton.classList.remove("active");
+        window.clearInterval(this.timer);
+        if (!this.digital.receiving)
+            this.view.setMarks([]);
+        this.state.textContent = "";
+    }
+    setZoom(on) {
+        if (on) {
+            const dial = this.radio.frequencyHz;
+            if (dial === null)
+                return;
+            const sideband = this.sideband() ?? 1; // PSK is U-D
+            const [low, high] = sideband === 1 ? [dial, dial + PSK_VIEW_HZ] : [dial - PSK_VIEW_HZ, dial];
+            this.view.showRange(low, high, dial);
+        }
+        else if (this.zoomed) {
+            this.view.releaseRange();
+        }
+        this.zoomed = on;
+        this.zoomButton.classList.toggle("active", on);
+        this.connection.sharpWaterfall("psk", on);
+    }
+    // Twice a second: the mode hint, the signal's state and the mark.
+    check() {
+        if (this.sideband() === null)
+            this.state.textContent = "set the radio to U-D (or USB) for PSK";
+        else
+            this.state.textContent = this.decoder.locked ? `signal ${Math.round(this.decoder.quality * 100)} %` : "no signal";
+        this.showMark();
+    }
+    showMark() {
+        if (!this.running || this.digital.receiving)
+            return; // FT8/FT4 owns the marks then
+        const dial = this.radio.frequencyHz;
+        const sideband = this.sideband();
+        if (dial === null || sideband === null) {
+            this.view.setMarks([]);
+            return;
+        }
+        const now = this.decoder.toneNow;
+        const off = Math.round(now - this.stored.tone);
+        this.afcShown.textContent = this.stored.afc && off !== 0 ? `${off > 0 ? "+" : ""}${off} Hz` : "";
+        const half = PSK_HALF_WIDTH_HZ[this.stored.speed];
+        this.view.setMarks([
+            { hz: dial + sideband * (now - half), text: "", kind: "rtty" },
+            { hz: dial + sideband * (now + half), text: "", kind: "rtty" },
+        ]);
+    }
+    append(text) {
+        if (this.rxTail === null || this.rxTail !== this.text.lastChild) {
+            this.rxTail = document.createTextNode("");
+            this.text.append(this.rxTail);
+        }
+        this.rxTail.data += text;
+        const space = this.rxTail.data.search(/\s[^\s]*$/);
+        if (space >= 0) {
+            const done = this.rxTail.data.slice(0, space + 1);
+            this.rxTail.data = this.rxTail.data.slice(space + 1);
+            this.rxTail.before(...this.withCalls(done));
+        }
+        this.shown += text.length;
+        while (this.shown > RTTY_TEXT_KEPT && this.text.firstChild !== null) {
+            if (this.text.firstChild === this.rxTail)
+                this.rxTail = null;
+            this.shown -= this.text.firstChild.textContent?.length ?? 0;
+            this.text.firstChild.remove();
+        }
+        this.toEnd();
+    }
+    // Callsigns highlighted (green, as in RTTY and CW).
+    withCalls(text) {
+        return splitCalls(text).map((part) => {
+            if (typeof part === "string")
+                return document.createTextNode(part);
+            const span = document.createElement("span");
+            span.className = "psk-callsign";
+            span.textContent = part.call;
+            return span;
+        });
+    }
+}
+function clampPskTone(hz) {
+    return Math.round(Math.min(PSK_TONE_MAX_HZ, Math.max(PSK_TONE_MIN_HZ, hz)));
+}
 class CwWindow {
     constructor(radio, view, listening, digital, rtty) {
         this.radio = radio;
