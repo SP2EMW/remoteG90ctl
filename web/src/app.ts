@@ -151,7 +151,7 @@ import type { Js8Answer, Js8Request } from "./js8-worker.js";
 import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
 import { CREDIT, HeardBy, HeardByConsent, type HeardReport } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
-import { startRenewing } from "./lease.js";
+import { startRenewing, tooLong, TxLease } from "./lease.js";
 import { describeImport, HEARD_BY_CONSENT_KEY, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
 import { changesOnly, diffLines } from "./line-diff.js";
 import { numberField } from "./number-field.js";
@@ -169,7 +169,7 @@ import {
   typingTarget,
 } from "./keys.js";
 import { emergencyAt, emergencyMarks, tuneTarget, type EmergencyMark } from "./emcomm.js";
-import { js8Seconds, lastMessage, lastNumbered } from "./emcomm-text.js";
+import { js8Seconds, lastMessage, lastNumbered, pskSeconds, rttySeconds } from "./emcomm-text.js";
 import type { HeardStation } from "./emcomm-stations.js";
 import { EmcommView, type Js8Plan, type SendResult } from "./emcomm-view.js";
 import { SpikeRemover } from "./spike.js";
@@ -7734,17 +7734,27 @@ class RttyReceiver {
     return this.start();
   }
   // Transmission.
-  private lease: string | null = null;
-  private starting = false;
+  private readonly tx = new TxLease({
+    name: "RTTY",
+    watchdogMs: RTTY_WATCHDOG_MS,
+    request: (type, fields) => this.connection.request(type, fields),
+    stop: (why) => this.stopTx(why),
+    hidden: () => document.hidden,
+    now: () => performance.now(),
+  });
+  private get lease(): string | null {
+    return this.tx.id;
+  }
+  private get starting(): boolean {
+    return this.tx.starting;
+  }
   private ending = false; // RX asked: the rest goes out, then the lease ends
-  private renewTimer: number | undefined;
   private typeTimer: number | undefined;
   private typed = ""; // typed during a transmission, not yet given to the server
   private asked = false; // rtty_start sent, and not refused
   private given = ""; // given to the server in this transmission
   private keyed = 0; // of which this many are out (rtty_sent)
   private confirmed = false; // transmitting on the antenna, once per page (D46)
-  private lastActivity = performance.now();
 
   constructor(
     private readonly connection: Connection,
@@ -7849,7 +7859,7 @@ class RttyReceiver {
     this.typeArea.addEventListener("beforeinput", (e) => this.typing(e));
     for (const kind of ["pointerdown", "keydown"]) {
       document.addEventListener(kind, (e) => {
-        if (isOperatorActivity(e as KeyboardEvent)) this.lastActivity = performance.now();
+        if (isOperatorActivity(e as KeyboardEvent)) this.tx.operatorActive();
       }, true);
     }
     this.connection.eventHandlers.push((message) => this.onEvent(message));
@@ -7857,11 +7867,8 @@ class RttyReceiver {
     this.connection.onClose = () => {
       closed();
       if (this.lease !== null) this.cleanup("RTTY transmission stopped: the connection to the server broke");
-      this.lease = null; // the server ends a lease whose connection is gone
     };
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden && this.lease !== null) this.stopTx("RTTY transmission stopped: the page was hidden");
-    });
+    document.addEventListener("visibilitychange", () => this.tx.pageHidden());
     this.showMacros();
   }
 
@@ -8186,26 +8193,17 @@ class RttyReceiver {
       );
       if (!this.confirmed) return;
     }
-    this.starting = true;
+    const run = this.tx.begin();
     this.txButton.classList.add("transmitting");
     this.txState.textContent = "starting…";
-    this.lastActivity = performance.now();
-    const granted = await this.connection.request("tx_request", { antenna_confirmed: true, purpose: "digital" });
-    if (granted.ok !== true || typeof granted.lease !== "string") {
-      this.starting = false;
-      this.cleanup(`RTTY transmission refused: ${String(granted.message ?? granted.error)}`);
+    const long = tooLong(rttySeconds(text), await this.connection.request("status"));
+    if (!this.tx.isCurrent(run)) return; // stopped meanwhile
+    if (long !== "") {
+      this.stopTx(`RTTY: ${long}`);
       return;
     }
-    const lease = granted.lease;
-    if (!this.starting) {
-      void this.connection.request("tx_release", { lease }); // stopped while waiting
-      return;
-    }
-    this.lease = lease;
-    startRenewing(
-      () => this.renew(lease),
-      (timer) => (this.renewTimer = timer),
-    );
+    const lease = await this.tx.obtain(run);
+    if (lease === null) return; // refused, or stopped while waiting
     this.asked = true;
     const answer = await this.connection.request("rtty_start", {
       lease,
@@ -8214,8 +8212,7 @@ class RttyReceiver {
       level_db: this.stored.level,
       text,
     });
-    this.starting = false;
-    if (this.lease !== lease) return; // stopped meanwhile
+    if (!this.tx.started(run)) return; // stopped meanwhile
     if (answer.ok !== true) {
       this.asked = false;
       this.stopTx(`RTTY transmission refused: ${String(answer.message ?? answer.error)}`);
@@ -8228,15 +8225,6 @@ class RttyReceiver {
     if (fromTypeArea) this.typeArea.value = ""; // what was typed is on its way
     this.txState.textContent = "transmitting";
     this.endTx();
-  }
-
-  private renew(lease: string): void {
-    if (this.lease !== lease) return;
-    if (performance.now() - this.lastActivity > RTTY_WATCHDOG_MS) {
-      this.stopTx("RTTY transmission stopped: 6 minutes without operator activity");
-      return;
-    }
-    void this.connection.request("tx_renew", { lease });
   }
 
   // RX: what waits goes out, then the server says rtty_done and the lease ends.
@@ -8256,18 +8244,14 @@ class RttyReceiver {
 
   // Stop: the lease is given back at once; the sound stops, the rest is dropped.
   private stopTx(why: string): void {
-    const lease = this.lease;
-    this.starting = false;
-    if (lease !== null) void this.connection.request("tx_release", { lease });
+    this.tx.giveBack();
     this.cleanup(why);
   }
 
   private cleanup(why: string): void {
-    window.clearInterval(this.renewTimer);
-    this.renewTimer = undefined;
     window.clearTimeout(this.typeTimer);
     this.typeTimer = undefined;
-    this.lease = null;
+    this.tx.forget();
     this.ending = false;
     this.typed = "";
     // An EmComm message cut short (one sent in full is finished before this).
@@ -8297,7 +8281,6 @@ class RttyReceiver {
       this.finishMessage({ complete: true, onAir: true, why: "" });
       this.cleanup("");
     } else if (message.event === "tx_ended") {
-      this.lease = null;
       this.cleanup(`RTTY transmission ended: ${String(message.reason)}`);
     }
   }
@@ -8376,17 +8359,27 @@ class PskWindow {
   private shown = 0;
   private rxTail: Text | null = null;
   // Transmission.
-  private lease: string | null = null;
-  private starting = false;
+  private readonly tx = new TxLease({
+    name: "PSK",
+    watchdogMs: RTTY_WATCHDOG_MS,
+    request: (type, fields) => this.connection.request(type, fields),
+    stop: (why) => this.stopTx(why),
+    hidden: () => document.hidden,
+    now: () => performance.now(),
+  });
+  private get lease(): string | null {
+    return this.tx.id;
+  }
+  private get starting(): boolean {
+    return this.tx.starting;
+  }
   private ending = false; // RX asked: the rest goes out, then the lease ends
-  private renewTimer: number | undefined;
   private typeTimer: number | undefined;
   private typed = ""; // typed during a transmission, not yet given to the server
   private given = ""; // given to the server in this transmission
   private keyed = 0; // of which this many are out (psk_sent)
   private asked = false; // psk_start sent, and not refused
   private confirmed = false; // transmitting on the antenna, once per page (D46)
-  private lastActivity = performance.now();
   // A message of the EmComm view (D69, D75), sent as any text typed here.
   private messageDone: ((result: SendResult) => void) | null = null;
   private messageProgress: (sent: number) => void = () => {};
@@ -8533,7 +8526,7 @@ class PskWindow {
     this.typeArea.addEventListener("beforeinput", (e) => this.typing(e));
     for (const kind of ["pointerdown", "keydown"]) {
       document.addEventListener(kind, (e) => {
-        if (isOperatorActivity(e as KeyboardEvent)) this.lastActivity = performance.now();
+        if (isOperatorActivity(e as KeyboardEvent)) this.tx.operatorActive();
       }, true);
     }
     this.connection.eventHandlers.push((message) => this.onEvent(message));
@@ -8541,11 +8534,8 @@ class PskWindow {
     this.connection.onClose = () => {
       closed();
       if (this.lease !== null) this.cleanup("PSK transmission stopped: the connection to the server broke");
-      this.lease = null; // the server ends a lease whose connection is gone
     };
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden && this.lease !== null) this.stopTx("PSK transmission stopped: the page was hidden");
-    });
+    document.addEventListener("visibilitychange", () => this.tx.pageHidden());
     this.showMacros();
   }
 
@@ -8865,30 +8855,20 @@ class PskWindow {
       this.confirmed = window.confirm(`You are transmitting PSK${speed} ON THE ANTENNA: ${where}, tone ${tone} Hz. Continue?`);
       if (!this.confirmed) return;
     }
-    this.starting = true;
+    const run = this.tx.begin();
     this.txButton.classList.add("transmitting");
     this.txState.textContent = "starting…";
-    this.lastActivity = performance.now();
-    const granted = await this.connection.request("tx_request", { antenna_confirmed: true, purpose: "digital" });
-    if (granted.ok !== true || typeof granted.lease !== "string") {
-      this.starting = false;
-      this.cleanup(`PSK transmission refused: ${String(granted.message ?? granted.error)}`);
+    const long = tooLong(pskSeconds(text, speed), await this.connection.request("status"));
+    if (!this.tx.isCurrent(run)) return; // stopped meanwhile
+    if (long !== "") {
+      this.stopTx(`PSK: ${long}`);
       return;
     }
-    const lease = granted.lease;
-    if (!this.starting) {
-      void this.connection.request("tx_release", { lease }); // stopped while waiting
-      return;
-    }
-    this.lease = lease;
-    startRenewing(
-      () => this.renew(lease),
-      (timer) => (this.renewTimer = timer),
-    );
+    const lease = await this.tx.obtain(run);
+    if (lease === null) return; // refused, or stopped while waiting
     this.asked = true;
     const answer = await this.connection.request("psk_start", { lease, tone_hz: tone, speed, level_db: this.stored.level, text });
-    this.starting = false;
-    if (this.lease !== lease) return; // stopped meanwhile
+    if (!this.tx.started(run)) return; // stopped meanwhile
     if (answer.ok !== true) {
       this.asked = false;
       this.stopTx(`PSK transmission refused: ${String(answer.message ?? answer.error)}`);
@@ -8899,15 +8879,6 @@ class PskWindow {
     if (fromTypeArea) this.typeArea.value = ""; // what was typed is on its way
     this.txState.textContent = "transmitting";
     this.endTx();
-  }
-
-  private renew(lease: string): void {
-    if (this.lease !== lease) return;
-    if (performance.now() - this.lastActivity > RTTY_WATCHDOG_MS) {
-      this.stopTx("PSK transmission stopped: 6 minutes without operator activity");
-      return;
-    }
-    void this.connection.request("tx_renew", { lease });
   }
 
   // RX: what waits goes out, then the server says psk_done and the lease ends.
@@ -8927,18 +8898,14 @@ class PskWindow {
 
   // Stop: the lease is given back at once; the sound stops, the rest is dropped.
   private stopTx(why: string): void {
-    const lease = this.lease;
-    this.starting = false;
-    if (lease !== null) void this.connection.request("tx_release", { lease });
+    this.tx.giveBack();
     this.cleanup(why);
   }
 
   private cleanup(why: string): void {
-    window.clearInterval(this.renewTimer);
-    this.renewTimer = undefined;
     window.clearTimeout(this.typeTimer);
     this.typeTimer = undefined;
-    this.lease = null;
+    this.tx.forget();
     this.ending = false;
     this.typed = "";
     // An EmComm message cut short (one sent in full is finished before this).
@@ -8968,7 +8935,6 @@ class PskWindow {
       this.finishMessage({ complete: true, onAir: true, why: "" });
       this.cleanup("");
     } else if (message.event === "tx_ended") {
-      this.lease = null;
       this.cleanup(`PSK transmission ended: ${String(message.reason)}`);
     }
   }
@@ -9479,12 +9445,22 @@ class SstvWindow {
   private readonly logo = new Image();
   private photo: HTMLImageElement | null = null; // from a file or the camera
   private version = "";
-  private lease: string | null = null;
-  private starting = false;
+  private readonly tx = new TxLease({
+    name: "SSTV",
+    watchdogMs: SSTV_WATCHDOG_MS,
+    request: (type, fields) => this.connection.request(type, fields),
+    stop: (why) => this.stopTx(why),
+    hidden: () => document.hidden,
+    now: () => performance.now(),
+  });
+  private get lease(): string | null {
+    return this.tx.id;
+  }
+  private get starting(): boolean {
+    return this.tx.starting;
+  }
   private confirmed = false;
-  private renewTimer: number | undefined;
   private tickTimer: number | undefined;
-  private lastActivity = performance.now();
   private sentAt = 0; // when the picture going out started (performance.now)
   private durationS = 0;
   private nextAt = 0; // the next picture at the earliest (performance.now)
@@ -9541,7 +9517,7 @@ class SstvWindow {
     });
     for (const kind of ["pointerdown", "keydown"]) {
       document.addEventListener(kind, (e) => {
-        if (isOperatorActivity(e as KeyboardEvent)) this.lastActivity = performance.now();
+        if (isOperatorActivity(e as KeyboardEvent)) this.tx.operatorActive();
       }, true);
     }
     this.connection.eventHandlers.push((message) => this.onSendEvent(message));
@@ -9550,9 +9526,7 @@ class SstvWindow {
       closed();
       if (this.lease !== null) this.cleanupTx("SSTV transmission stopped: the connection to the server broke");
     };
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden && this.lease !== null) this.stopTx("SSTV transmission stopped: the page was hidden");
-    });
+    document.addEventListener("visibilitychange", () => this.tx.pageHidden());
   }
 
   private get chosenMode(): SendMode {
@@ -9681,8 +9655,7 @@ class SstvWindow {
       errorBox.show("SSTV: this browser cannot draw the picture");
       return;
     }
-    this.starting = true;
-    this.lastActivity = performance.now();
+    const run = this.tx.begin();
     this.sendButton.classList.add("transmitting");
     this.sendState.textContent = "starting…";
     this.tick();
@@ -9700,36 +9673,20 @@ class SstvWindow {
     } catch {
       uploaded = { ok: false, message: "the server does not answer" };
     }
-    if (!this.starting) return; // stopped meanwhile
+    if (!this.tx.isCurrent(run)) return; // stopped meanwhile
     if (uploaded.ok !== true || typeof uploaded.picture !== "string") {
-      this.starting = false;
       this.cleanupTx(`SSTV picture refused: ${String(uploaded.message ?? uploaded.error)}`);
       return;
     }
-    const granted = await this.connection.request("tx_request", { antenna_confirmed: true, purpose: "digital" });
-    if (granted.ok !== true || typeof granted.lease !== "string") {
-      this.starting = false;
-      this.cleanupTx(`SSTV transmission refused: ${String(granted.message ?? granted.error)}`);
-      return;
-    }
-    const lease = granted.lease;
-    if (!this.starting) {
-      void this.connection.request("tx_release", { lease }); // stopped while waiting
-      return;
-    }
-    this.lease = lease;
-    startRenewing(
-      () => this.renew(lease),
-      (timer) => (this.renewTimer = timer),
-    );
+    const lease = await this.tx.obtain(run);
+    if (lease === null) return; // refused, or stopped while waiting
     const level = Number(this.sendLevel.value);
     const answer = await this.connection.request("sstv_start", {
       lease,
       picture: uploaded.picture,
       level_db: Number.isFinite(level) ? Math.min(0, Math.max(-40, Math.round(level))) : -10,
     });
-    this.starting = false;
-    if (this.lease !== lease) return; // stopped meanwhile
+    if (!this.tx.started(run)) return; // stopped meanwhile
     if (answer.ok !== true) {
       if (typeof answer.wait_s === "number") this.nextAt = performance.now() + answer.wait_s * 1000;
       this.stopTx(`SSTV transmission refused: ${String(answer.message ?? answer.error)}`);
@@ -9741,32 +9698,19 @@ class SstvWindow {
     this.tick();
   }
 
-  private renew(lease: string): void {
-    if (this.lease !== lease) return;
-    if (performance.now() - this.lastActivity > SSTV_WATCHDOG_MS) {
-      this.stopTx("SSTV transmission stopped: 6 minutes without operator activity");
-      return;
-    }
-    void this.connection.request("tx_renew", { lease });
-  }
-
   // Stop: the lease is given back at once and the picture stops.
   private stopTx(why: string): void {
-    const lease = this.lease;
-    this.starting = false;
-    if (lease !== null) void this.connection.request("tx_release", { lease });
+    this.tx.giveBack();
     this.cleanupTx(why);
   }
 
   private cleanupTx(why: string): void {
-    window.clearInterval(this.renewTimer);
-    this.renewTimer = undefined;
     if (this.lease !== null && this.sentAt > 0) {
       // The pause as the server counts it: 2 minutes plus what went out (D66).
       const sent = (performance.now() - this.sentAt) / 1000;
       this.nextAt = performance.now() + (PAUSE_S + sent) * 1000;
     }
-    this.lease = null;
+    this.tx.forget();
     this.sentAt = 0;
     this.durationS = 0;
     this.sendButton.classList.remove("transmitting");

@@ -38,6 +38,15 @@ section 11:
 
 ### Safety
 
+- RTTY, PSK and SSTV: **a page hidden while the lease was being asked for
+  went on to transmit**, to the end of the text or picture (a tab changed or a
+  phone locked right after TX). It now stops there too, and a lease that comes
+  for a transmission already stopped is given back at once. Stop and TX again
+  before the server answered sent the first text and showed the second as
+  refused; the second is now the one that goes.
+- RTTY and PSK: a text longer than one transmission may last (180 s, or the
+  shorter limit configured) is refused before it starts, with its time; the
+  guard cut it in the middle and locked transmitting.
 - PSK transmission (D75) takes the RTTY path in the server: a browser's
   digital lease only, the limiter, sound to the radio only during the lease,
   one keyed signal at a time (RTTY, PSK, FT8/FT4, JS8 or SSTV), the queue
