@@ -1398,6 +1398,9 @@ class Radio {
         this.powerSet = el("power-set");
         this.swrWarning = el("swr-warning");
         this.lastAlc = null; // display, level; while transmitting
+        // The last S-meter reading: shown again when a transmission ends, since the
+        // server sends one only when it changes (it stayed "TX" with a steady signal).
+        this.lastSMeter = null;
         // Set by Connection: sends a request to the server.
         this.send = () => { };
         // The CW skimmer (D62): a narrow receive filter around an audio tone; the
@@ -1820,6 +1823,9 @@ class Radio {
     showSMeter(meter) {
         if (typeof meter.db !== "number")
             return;
+        this.lastSMeter = meter;
+        if (this.transmitting)
+            return; // "TX" or the ALC until the transmission ends
         this.sMeter.title = S_METER_TITLE;
         this.sMeterText.textContent = String(meter.text);
         const fraction = Math.min(1, Math.max(0, (meter.db + 54) / 114));
@@ -1851,6 +1857,8 @@ class Radio {
         }
         else {
             this.lastAlc = null; // the server sends the ALC again in the next transmission
+            if (this.lastSMeter !== null)
+                this.showSMeter(this.lastSMeter);
         }
         // Power on the radio's meter without a lease from us: microphone PTT, TUNE or VOX.
         this.txWarning.hidden = !(active && !leased);

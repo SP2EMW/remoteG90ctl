@@ -1598,6 +1598,9 @@ class Radio {
   private readonly powerSet = el<HTMLElement>("power-set");
   private readonly swrWarning = el<HTMLElement>("swr-warning");
   private lastAlc: [number, number] | null = null; // display, level; while transmitting
+  // The last S-meter reading: shown again when a transmission ends, since the
+  // server sends one only when it changes (it stayed "TX" with a steady signal).
+  private lastSMeter: ServerMessage | null = null;
   // Set by Connection: sends a request to the server.
   send: (type: string, fields?: Record<string, unknown>) => void = () => {};
 
@@ -1989,6 +1992,8 @@ class Radio {
   // radio's level with the measured scale (server/smeter.py).
   private showSMeter(meter: ServerMessage): void {
     if (typeof meter.db !== "number") return;
+    this.lastSMeter = meter;
+    if (this.transmitting) return; // "TX" or the ALC until the transmission ends
     this.sMeter.title = S_METER_TITLE;
     this.sMeterText.textContent = String(meter.text);
     const fraction = Math.min(1, Math.max(0, (meter.db + 54) / 114));
@@ -2020,6 +2025,7 @@ class Radio {
       this.sMeterBar.style.width = "0";
     } else {
       this.lastAlc = null; // the server sends the ALC again in the next transmission
+      if (this.lastSMeter !== null) this.showSMeter(this.lastSMeter);
     }
     // Power on the radio's meter without a lease from us: microphone PTT, TUNE or VOX.
     this.txWarning.hidden = !(active && !leased);
