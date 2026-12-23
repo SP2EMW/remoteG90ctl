@@ -88,12 +88,18 @@ const SQUELCH = 0.45;
 // each symbol, while the signal is clean (quality above AFC_TRACK).
 const AFC_GAIN = 0.05;
 const AFC_TRACK = 0.6;
-// Searching: while there is no clean signal, the spectrum of the squared
-// signal (BPSK squared is a tone at twice the offset) is looked at every half
-// window, within AFC_RANGE_HZ of the set tone.
+// Searching: the spectrum of the squared signal (BPSK squared is a tone at
+// twice the offset) is looked at every quarter of a window, within
+// AFC_RANGE_HZ of the set tone. Reversals add a line of a quarter of the
+// power half the speed to each side: never taken for a signal.
 const AFC_RANGE_HZ: Readonly<Record<PskSpeed, number>> = { 31: 30, 63: 60 };
 const SEARCH_FFT = 512;
+const SEARCH_EVERY = SEARCH_FFT / 4;
 const SEARCH_FIND = 12; // the peak this many times the average power: a signal
+const SIDE_LINE = 2; // a line this many times weaker than one half the speed away is a side line
+// Of several signals the one near the set tone is taken: one this far off
+// counts for half its power.
+const AFC_NEAR_HZ: Readonly<Record<PskSpeed, number>> = { 31: 10, 63: 20 };
 // The symbol timing: the amplitude at each of the PER_SYMBOL places in a
 // symbol, averaged over about this many symbols.
 const TIMING_SYMBOLS = 8;
@@ -350,9 +356,8 @@ export class PskDecoder {
     this.searchRe[this.searchAt] = re;
     this.searchIm[this.searchAt] = im;
     this.searchAt = (this.searchAt + 1) % SEARCH_FFT;
-    if (++this.searchCount < SEARCH_FFT / 2) return;
+    if (++this.searchCount < SEARCH_EVERY) return;
     this.searchCount = 0;
-    if (this.qualityValue > AFC_TRACK) return;
     this.search();
   }
 
@@ -369,24 +374,75 @@ export class PskDecoder {
       im[i] = 2 * a * b * w;
     }
     fft(re, im);
-    const rate = PER_SYMBOL * PSK_BAUD[this.speedValue];
-    const binHz = rate / SEARCH_FFT;
+    const power = re.map((x, i) => x * x + im[i] * im[i]);
+    const average = power.reduce((a, b) => a + b, 0) / SEARCH_FFT;
+    if (!(average > 0)) return;
+    // The strongest of three bins: a tone between two of them is in both.
+    const line = (bin: number): number => {
+      const at = (b: number): number => power[(b + 2 * SEARCH_FFT) % SEARCH_FFT];
+      return Math.max(at(bin - 1), at(bin), at(bin + 1));
+    };
+    // A bin is half of 1/SEARCH_FFT of the rate as an offset; the side lines
+    // are the speed away in the squared signal: a whole number of bins.
+    const binHz = (PER_SYMBOL * PSK_BAUD[this.speedValue]) / SEARCH_FFT / 2;
+    const side = SEARCH_FFT / PER_SYMBOL;
+    // A line that is a signal's own: strong enough, no side line of a
+    // stronger one, nor one of the two that the product of two signals makes
+    // a speed apart (with nothing between them).
+    const isSignal = (bin: number, p: number): boolean =>
+      p > SEARCH_FIND * average &&
+      Math.max(line(bin - side), line(bin + side)) <= SIDE_LINE * p &&
+      Math.max(line(bin - 2 * side), line(bin + 2 * side)) <= p / 2;
+    if (this.qualityValue > AFC_TRACK) {
+      // Half the speed off, reversals look like a clean carrier: the true
+      // signal is then the line beside this one, with this and the one
+      // beyond it as its side lines, alike and weaker.
+      for (const bin of [-side, side]) {
+        const [low, high] = [line(0), line(2 * bin)].sort((a, b) => a - b);
+        if (line(bin) > SIDE_LINE * high && high < 4 * low && isSignal(bin, line(bin))) this.retune(bin * binHz);
+      }
+      return;
+    }
     const range = AFC_RANGE_HZ[this.speedValue];
-    let total = 0;
-    for (let i = 0; i < SEARCH_FFT; i++) total += re[i] * re[i] + im[i] * im[i];
-    const average = total / SEARCH_FFT;
-    let bestHz = 0;
-    let bestPower = 0;
-    const reach = Math.ceil((2 * (2 * range)) / binHz);
-    for (let b = -reach; b <= reach; b++) {
-      const i = (b + SEARCH_FFT) % SEARCH_FFT;
-      const p = re[i] * re[i] + im[i] * im[i];
-      const hz = (b * binHz) / 2; // the offset from the frequency mixed to
-      if (p > bestPower && Math.abs(this.offset + hz) <= range) {
-        bestPower = p;
-        bestHz = hz;
+    const near = AFC_NEAR_HZ[this.speedValue];
+    let best = 0;
+    let bestScore = 0;
+    const reach = Math.ceil((2 * range) / binHz);
+    for (let bin = -reach; bin <= reach; bin++) {
+      const off = this.offset + bin * binHz; // from the set tone
+      const p = power[(bin + SEARCH_FFT) % SEARCH_FFT];
+      if (Math.abs(off) > range || !isSignal(bin, p)) continue;
+      const score = p / (1 + (off / near) ** 2);
+      if (score > bestScore) {
+        bestScore = score;
+        best = bin;
       }
     }
-    if (average > 0 && bestPower > SEARCH_FIND * average) this.move(bestHz);
+    if (best !== 0) this.retune(best * binHz);
+  }
+
+  // A jump of the frequency mixed to. The samples kept were mixed with the
+  // old one: they are turned to the new, or the next search would find the
+  // same offset in them and jump again (review 2026-12-23, Z2).
+  private retune(hz: number): void {
+    const before = this.offset;
+    this.move(hz);
+    const step = (2 * Math.PI * (this.offset - before)) / (PER_SYMBOL * PSK_BAUD[this.speedValue]);
+    turn(this.searchRe, this.searchIm, this.searchAt, step);
+    turn(this.mRe, this.mIm, this.mAt, step);
+  }
+}
+
+// Turns the samples of a ring (the oldest at `at`) as if they had been mixed
+// down with a frequency `step` radians a sample higher, the newest unchanged.
+function turn(re: Float32Array | Float64Array, im: Float32Array | Float64Array, at: number, step: number): void {
+  const n = re.length;
+  for (let i = 0; i < n; i++) {
+    const k = (at + i) % n;
+    const c = Math.cos(step * (n - 1 - i));
+    const s = Math.sin(step * (n - 1 - i));
+    const x = re[k];
+    re[k] = x * c - im[k] * s;
+    im[k] = x * s + im[k] * c;
   }
 }
