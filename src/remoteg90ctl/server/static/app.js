@@ -21,7 +21,7 @@ import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylig
 import { countryOf, otherPlaces } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
 import { CwSkimmer, splitCalls } from "./cw.js";
-import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder } from "./psk.js";
+import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder, pskSendable } from "./psk.js";
 import { makeFloating } from "./floating.js";
 import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
 import { addFrame, closeStale, dropOldest, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
@@ -4434,7 +4434,7 @@ class AccountUi {
 // Station log (stage 9, D30, D50): this account's own log. The form takes the
 // frequency and mode from the radio; the time is the moment of saving (owner's
 // decision 2026-11-09). Saving never touches the radio.
-const LOG_MODES = ["SSB", "USB", "LSB", "CW", "AM", "FM", "FT8", "FT4", "RTTY", "SSTV", "JS8"];
+const LOG_MODES = ["SSB", "USB", "LSB", "CW", "AM", "FM", "FT8", "FT4", "RTTY", "PSK31", "PSK63", "SSTV", "JS8"];
 const RADIO_TO_LOG = {
     USB: "USB",
     "U-D": "USB",
@@ -4446,7 +4446,7 @@ const RADIO_TO_LOG = {
     FM: "FM",
 };
 function defaultRst(mode) {
-    if (mode === "CW" || mode === "RTTY")
+    if (mode === "CW" || mode === "RTTY" || mode === "PSK31" || mode === "PSK63")
         return "599";
     if (mode === "SSTV")
         return "595"; // readability, strength, vision (RSV)
@@ -7221,7 +7221,7 @@ async function main() {
     const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const cw = new CwWindow(radio, view, listening, digital, rtty);
     // After CW: it chains the right click on the waterfall.
-    new PskWindow(connection, radio, view, listening, digital);
+    new PskWindow(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
     const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator, account.admin);
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
@@ -8014,20 +8014,27 @@ class RttyReceiver {
 // calls read are shown over the waterfall (not while FT8/FT4 or RTTY own it).
 const CW_KEY = "cw";
 const CW_TEXT_SHOWN = 90; // characters of each signal's text in its row
-// PSK31 and PSK63 reception (decisions.md D75): one signal at a time, set by
-// a right click on the waterfall or the tone field, followed by the AFC. The
-// window sets the radio to U-D on opening and on a band change, and closing it
-// brings back the band's voice mode (D64 point 4). The decoder runs on the
-// audio before any processing (as FT8, D52), at 48 kbit/s.
+// PSK31 and PSK63 (decisions.md D75): one signal at a time, set by a right
+// click on the waterfall or the tone field, followed by the AFC. The window
+// sets the radio to U-D on opening and on a band change, and closing it brings
+// back the band's voice mode (D64 point 4). The decoder runs on the audio
+// before any processing (as FT8, D52), at 48 kbit/s. Transmission as RTTY
+// (D61, AGENTS.md section 10): the page holds a lease of its own and renews
+// it, the text goes to the server as it is typed and the server keys it out
+// on the set tone; a hidden page, 6 minutes without the operator or a lost
+// connection end it; macros only on a click.
 const PSK_KEY = "psk";
 const PSK_VIEW_HZ = 3200;
 class PskWindow {
-    constructor(connection, radio, view, listening, digital) {
+    constructor(connection, radio, view, listening, digital, log, mycall, locator) {
         this.connection = connection;
         this.radio = radio;
         this.view = view;
         this.listening = listening;
         this.digital = digital;
+        this.log = log;
+        this.mycall = mycall;
+        this.locator = locator;
         this.box = el("psk");
         this.openButton = el("psk-open");
         this.zoomButton = el("psk-zoom");
@@ -8038,20 +8045,50 @@ class PskWindow {
         this.state = el("psk-state");
         this.text = el("psk-text");
         this.toEnd = followEnd(this.text);
+        this.callInput = el("psk-call");
+        this.levelInput = el("psk-level");
+        this.txButton = el("psk-txbutton");
+        this.txState = el("psk-txstate");
+        this.typeArea = el("psk-type");
         this.decoder = new PskDecoder(48000);
-        this.stored = { tone: PSK_TONE_HZ, speed: 31, afc: true };
+        this.stored = {
+            tone: PSK_TONE_HZ,
+            speed: 31,
+            afc: true,
+            level: -10,
+            name: "",
+            qth: "",
+            nr: 1,
+            macros: DEFAULT_MACROS.map((m) => ({ ...m })),
+        };
         this.running = false;
         this.zoomed = false;
         this.shown = 0;
         this.rxTail = null;
+        // Transmission.
+        this.lease = null;
+        this.starting = false;
+        this.ending = false; // RX asked: the rest goes out, then the lease ends
+        this.typed = ""; // typed during a transmission, not yet given to the server
+        this.given = ""; // given to the server in this transmission
+        this.keyed = 0; // of which this many are out (psk_sent)
+        this.confirmed = false; // transmitting on the antenna, once per page (D46)
+        this.lastActivity = performance.now();
         this.load();
         this.toneInput.value = String(this.stored.tone);
         this.speedSelect.value = String(this.stored.speed);
         this.afcBox.checked = this.stored.afc;
+        this.levelInput.value = String(this.stored.level);
+        el("psk-myname").value = this.stored.name;
+        el("psk-myqth").value = this.stored.qth;
+        el("psk-nr").value = String(this.stored.nr);
         this.decoder.speed = this.stored.speed;
         this.decoder.tone = this.stored.tone;
         this.decoder.afc = this.stored.afc;
-        this.decoder.onText = (text) => this.append(text);
+        this.decoder.onText = (text) => {
+            if (this.lease === null && !this.starting)
+                this.append(text, false); // not our own signal
+        };
         modeWindows.set("psk", () => this.stop());
         this.openButton.addEventListener("click", () => void this.start());
         el("psk-close").addEventListener("click", () => this.stop());
@@ -8061,11 +8098,66 @@ class PskWindow {
             this.rxTail = null;
             this.shown = 0;
         });
-        for (const input of [this.toneInput, this.speedSelect, this.afcBox])
+        for (const input of [this.toneInput, this.speedSelect, this.afcBox, this.levelInput]) {
             input.addEventListener("change", () => this.keep());
+        }
+        for (const id of ["psk-myname", "psk-myqth", "psk-nr"]) {
+            el(id).addEventListener("change", () => this.keep());
+        }
         // A left click tunes the radio as always; a right click sets the tone.
         const before = this.view.onRightClickHz;
         this.view.onRightClickHz = (hz) => before?.(hz) === true || this.pick(hz);
+        // A click on a highlighted callsign, or a double click on any word that
+        // looks like one, puts it in the call field.
+        this.text.addEventListener("click", (e) => {
+            const target = e.target;
+            if (target instanceof HTMLElement && target.classList.contains("psk-callsign")) {
+                this.callInput.value = target.textContent ?? "";
+            }
+        });
+        this.text.addEventListener("dblclick", () => {
+            const word = (window.getSelection()?.toString() ?? "").trim().toUpperCase();
+            if (/^[A-Z0-9/]{3,12}$/.test(word) && /\d/.test(word) && /[A-Z]/.test(word))
+                this.callInput.value = word;
+        });
+        this.txButton.addEventListener("click", () => {
+            // The typed text goes out and the transmission ends after it, as RTTY.
+            if (this.lease !== null || this.starting)
+                return;
+            if (pskSendable(this.typeArea.value).trim() === "") {
+                errorBox.show("PSK: type the text to send first");
+                return;
+            }
+            void this.transmit(this.typeArea.value, true);
+        });
+        el("psk-rx").addEventListener("click", () => this.endTx());
+        el("psk-stop").addEventListener("click", () => this.stopTx(""));
+        el("psk-log").addEventListener("click", () => this.logQso());
+        el("psk-macro-defaults").addEventListener("click", () => {
+            this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
+            this.keep();
+            this.showMacros();
+        });
+        this.typeArea.addEventListener("beforeinput", (e) => this.typing(e));
+        for (const kind of ["pointerdown", "keydown"]) {
+            document.addEventListener(kind, (e) => {
+                if (isOperatorActivity(e))
+                    this.lastActivity = performance.now();
+            }, true);
+        }
+        this.connection.eventHandlers.push((message) => this.onEvent(message));
+        const closed = this.connection.onClose;
+        this.connection.onClose = () => {
+            closed();
+            if (this.lease !== null)
+                this.cleanup("PSK transmission stopped: the connection to the server broke");
+            this.lease = null; // the server ends a lease whose connection is gone
+        };
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden && this.lease !== null)
+                this.stopTx("PSK transmission stopped: the page was hidden");
+        });
+        this.showMacros();
     }
     load() {
         try {
@@ -8076,6 +8168,17 @@ class PskWindow {
                 this.stored.speed = saved.speed;
             if (typeof saved.afc === "boolean")
                 this.stored.afc = saved.afc;
+            if (typeof saved.level === "number")
+                this.stored.level = Math.min(0, Math.max(-40, saved.level));
+            if (typeof saved.name === "string")
+                this.stored.name = saved.name;
+            if (typeof saved.qth === "string")
+                this.stored.qth = saved.qth;
+            if (typeof saved.nr === "number" && saved.nr >= 1)
+                this.stored.nr = Math.floor(saved.nr);
+            if (Array.isArray(saved.macros) && saved.macros.every((m) => typeof m?.name === "string" && typeof m?.text === "string")) {
+                this.stored.macros = saved.macros.slice(0, 12);
+            }
         }
         catch {
             // keep the defaults
@@ -8089,7 +8192,19 @@ class PskWindow {
             this.decoder.speed = speed;
         if (tone !== this.stored.tone || speed !== this.stored.speed)
             this.decoder.tone = tone;
-        this.stored = { tone, speed, afc: this.afcBox.checked };
+        const level = Number(this.levelInput.value);
+        const nr = Number(el("psk-nr").value);
+        this.stored = {
+            ...this.stored,
+            tone,
+            speed,
+            afc: this.afcBox.checked,
+            level: Number.isFinite(level) ? Math.min(0, Math.max(-40, Math.round(level))) : -10,
+            name: el("psk-myname").value.trim(),
+            qth: el("psk-myqth").value.trim(),
+            nr: Number.isFinite(nr) && nr >= 1 ? Math.floor(nr) : 1,
+        };
+        this.levelInput.value = String(this.stored.level);
         this.decoder.afc = this.stored.afc;
         saveSetting(PSK_KEY, JSON.stringify(this.stored));
         this.showMark();
@@ -8148,6 +8263,8 @@ class PskWindow {
     stop() {
         this.box.hidden = true;
         this.radio.leaveFixedMode("psk");
+        if (this.lease !== null || this.starting)
+            this.stopTx("");
         if (!this.running)
             return;
         if (this.listening !== null) {
@@ -8205,17 +8322,38 @@ class PskWindow {
             { hz: dial + sideband * (now + half), text: "", kind: "rtty" },
         ]);
     }
-    append(text) {
-        if (this.rxTail === null || this.rxTail !== this.text.lastChild) {
-            this.rxTail = document.createTextNode("");
-            this.text.append(this.rxTail);
+    // Received text plain, our own (as it is keyed out) in orange.
+    append(text, sent) {
+        if (text === "")
+            return;
+        const last = this.text.lastChild;
+        if (sent) {
+            const tail = this.rxTail;
+            this.rxTail = null;
+            if (tail !== null && tail.data !== "")
+                tail.replaceWith(...this.withCalls(tail.data));
+            if (last instanceof HTMLElement && last.classList.contains("psk-sent")) {
+                last.textContent = (last.textContent ?? "") + text;
+            }
+            else {
+                const span = document.createElement("span");
+                span.className = "psk-sent";
+                span.textContent = text;
+                this.text.append(span);
+            }
         }
-        this.rxTail.data += text;
-        const space = this.rxTail.data.search(/\s[^\s]*$/);
-        if (space >= 0) {
-            const done = this.rxTail.data.slice(0, space + 1);
-            this.rxTail.data = this.rxTail.data.slice(space + 1);
-            this.rxTail.before(...this.withCalls(done));
+        else {
+            if (this.rxTail === null || this.rxTail !== last) {
+                this.rxTail = document.createTextNode("");
+                this.text.append(this.rxTail);
+            }
+            this.rxTail.data += text;
+            const space = this.rxTail.data.search(/\s[^\s]*$/);
+            if (space >= 0) {
+                const done = this.rxTail.data.slice(0, space + 1);
+                this.rxTail.data = this.rxTail.data.slice(space + 1);
+                this.rxTail.before(...this.withCalls(done));
+            }
         }
         this.shown += text.length;
         while (this.shown > RTTY_TEXT_KEPT && this.text.firstChild !== null) {
@@ -8236,6 +8374,238 @@ class PskWindow {
             span.textContent = part.call;
             return span;
         });
+    }
+    // ---- Macros
+    showMacros() {
+        const buttons = el("psk-macros");
+        const fields = el("psk-macro-fields");
+        buttons.replaceChildren();
+        fields.replaceChildren();
+        this.stored.macros.forEach((macro, index) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = macro.name;
+            button.title = macro.text.trim();
+            button.addEventListener("click", () => this.macro(index));
+            buttons.append(button);
+            const label = document.createElement("label");
+            const name = document.createElement("input");
+            name.className = "psk-macro-name";
+            name.value = macro.name;
+            name.setAttribute("aria-label", `macro ${index + 1}: name`);
+            const text = document.createElement("input");
+            text.className = "psk-macro-text";
+            text.spellcheck = false;
+            text.setAttribute("aria-label", `macro ${index + 1}: text`);
+            text.value = macro.text.replace(/\n/g, "\\n");
+            const save = () => {
+                this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: text.value.replace(/\\n/g, "\n") };
+                this.keep();
+                button.textContent = this.stored.macros[index].name;
+                button.title = this.stored.macros[index].text.trim();
+            };
+            name.addEventListener("change", save);
+            text.addEventListener("change", save);
+            label.append(name, " ", text);
+            fields.append(label);
+        });
+    }
+    macro(index) {
+        const macro = this.stored.macros[index];
+        const text = expandMacro(macro.text, {
+            MYCALL: this.mycall,
+            MYLOC: this.locator,
+            MYNAME: this.stored.name,
+            MYQTH: this.stored.qth,
+            CALL: this.callInput.value,
+            NR: this.stored.nr,
+        }, pskSendable);
+        if (text === null) {
+            errorBox.show(`PSK macro "${macro.name}": fill in the call (or your name and QTH under "edit macros") first`);
+            return;
+        }
+        if (this.lease !== null && !this.ending)
+            this.give(text);
+        else if (this.lease === null && !this.starting)
+            void this.transmit(text, false);
+        else
+            errorBox.show(`PSK macro "${macro.name}": the transmission is finishing; nothing sent (click it again after it ends)`);
+    }
+    // ---- Transmission
+    // Typing: before a transmission the text area just holds it; during one,
+    // each character goes to the server (in batches) and cannot be taken back.
+    typing(e) {
+        if (this.lease === null || this.ending)
+            return;
+        e.preventDefault();
+        let add = "";
+        if (e.inputType === "insertText" || e.inputType === "insertReplacementText")
+            add = e.data ?? "";
+        else if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")
+            add = "\n";
+        else if (e.inputType === "insertFromPaste")
+            add = e.dataTransfer?.getData("text/plain") ?? e.data ?? "";
+        const text = pskSendable(add);
+        if (text === "")
+            return;
+        this.typeArea.value += text;
+        this.typed += text;
+        if (this.typeTimer === undefined) {
+            this.typeTimer = window.setTimeout(() => {
+                this.typeTimer = undefined;
+                const batch = this.typed;
+                this.typed = "";
+                if (batch !== "")
+                    this.give(batch);
+            }, RTTY_TYPE_BATCH_MS);
+        }
+    }
+    give(text) {
+        const lease = this.lease;
+        if (lease === null || text === "")
+            return;
+        this.given += text;
+        void this.connection.request("psk_text", { lease, text }).then((answer) => {
+            if (answer.ok !== true && this.lease === lease)
+                this.stopTx(`PSK: ${String(answer.message ?? answer.error)}`);
+        });
+    }
+    // Sends `first` and ends the transmission after it. `fromTypeArea`: the
+    // text was typed in the window, which is emptied once it is on its way.
+    // An unexpected error on the way stops and gives the lease back.
+    async transmit(first, fromTypeArea) {
+        try {
+            await this.transmitText(first, fromTypeArea);
+        }
+        catch (exc) {
+            this.stopTx(`PSK transmission stopped: ${exc instanceof Error ? exc.message : String(exc)}`);
+        }
+    }
+    async transmitText(first, fromTypeArea) {
+        const text = pskSendable(first);
+        if (!this.running)
+            await this.start();
+        if (!this.running)
+            return;
+        const { tone, speed } = this.stored;
+        const half = PSK_HALF_WIDTH_HZ[speed];
+        if (tone - half < 200 || tone + half > 2800) {
+            errorBox.show(`PSK${speed}: the tone must be ${200 + half}-${2800 - half} Hz to transmit (the whole signal within 200-2800 Hz)`);
+            return;
+        }
+        if (!this.confirmed) {
+            const where = `${el("frequency").textContent ?? ""}, ${el("power").textContent ?? ""}`;
+            this.confirmed = window.confirm(`You are transmitting PSK${speed} ON THE ANTENNA: ${where}, tone ${tone} Hz. Continue?`);
+            if (!this.confirmed)
+                return;
+        }
+        this.starting = true;
+        this.txButton.classList.add("transmitting");
+        this.txState.textContent = "starting…";
+        this.lastActivity = performance.now();
+        const granted = await this.connection.request("tx_request", { antenna_confirmed: true, purpose: "digital" });
+        if (granted.ok !== true || typeof granted.lease !== "string") {
+            this.starting = false;
+            this.cleanup(`PSK transmission refused: ${String(granted.message ?? granted.error)}`);
+            return;
+        }
+        const lease = granted.lease;
+        if (!this.starting) {
+            void this.connection.request("tx_release", { lease }); // stopped while waiting
+            return;
+        }
+        this.lease = lease;
+        startRenewing(() => this.renew(lease), (timer) => (this.renewTimer = timer));
+        const answer = await this.connection.request("psk_start", { lease, tone_hz: tone, speed, level_db: this.stored.level, text });
+        this.starting = false;
+        if (this.lease !== lease)
+            return; // stopped meanwhile
+        if (answer.ok !== true) {
+            this.stopTx(`PSK transmission refused: ${String(answer.message ?? answer.error)}`);
+            return;
+        }
+        this.given = text + this.given;
+        this.keyed = 0;
+        if (fromTypeArea)
+            this.typeArea.value = ""; // what was typed is on its way
+        this.txState.textContent = "transmitting";
+        this.endTx();
+    }
+    renew(lease) {
+        if (this.lease !== lease)
+            return;
+        if (performance.now() - this.lastActivity > RTTY_WATCHDOG_MS) {
+            this.stopTx("PSK transmission stopped: 6 minutes without operator activity");
+            return;
+        }
+        void this.connection.request("tx_renew", { lease });
+    }
+    // RX: what waits goes out, then the server says psk_done and the lease ends.
+    endTx() {
+        const lease = this.lease;
+        if (lease === null || this.ending)
+            return;
+        window.clearTimeout(this.typeTimer);
+        this.typeTimer = undefined;
+        if (this.typed !== "")
+            this.give(this.typed);
+        this.typed = "";
+        this.ending = true;
+        this.txState.textContent = "finishing…";
+        void this.connection.request("psk_end", { lease }).then((answer) => {
+            if (answer.ok !== true && this.lease === lease)
+                this.stopTx(`PSK: ${String(answer.message ?? answer.error)}`);
+        });
+    }
+    // Stop: the lease is given back at once; the sound stops, the rest is dropped.
+    stopTx(why) {
+        const lease = this.lease;
+        this.starting = false;
+        if (lease !== null)
+            void this.connection.request("tx_release", { lease });
+        this.cleanup(why);
+    }
+    cleanup(why) {
+        window.clearInterval(this.renewTimer);
+        this.renewTimer = undefined;
+        window.clearTimeout(this.typeTimer);
+        this.typeTimer = undefined;
+        this.lease = null;
+        this.ending = false;
+        this.typed = "";
+        this.given = "";
+        this.keyed = 0;
+        this.txButton.classList.remove("transmitting");
+        this.txState.textContent = "";
+        this.decoder.reset(); // our own signal is not to be decoded
+        if (why !== "")
+            errorBox.show(why);
+    }
+    onEvent(message) {
+        if (this.lease === null || message.lease !== this.lease)
+            return;
+        if (message.event === "psk_sent" && typeof message.sent === "number") {
+            const out = this.given.slice(this.keyed, message.sent);
+            this.keyed = message.sent;
+            this.append(out, true);
+        }
+        else if (message.event === "psk_done") {
+            const lease = this.lease;
+            void this.connection.request("tx_release", { lease });
+            this.append(this.given.slice(this.keyed), true);
+            this.cleanup("");
+        }
+        else if (message.event === "tx_ended") {
+            this.lease = null;
+            this.cleanup(`PSK transmission ended: ${String(message.reason)}`);
+        }
+    }
+    // The QSO into the station log: call and PSK31 or PSK63; the contest number goes up.
+    logQso() {
+        this.log.startQso(this.callInput.value.trim().toUpperCase(), `PSK${this.stored.speed}`);
+        this.stored.nr += 1;
+        el("psk-nr").value = String(this.stored.nr);
+        this.keep();
     }
 }
 function clampPskTone(hz) {

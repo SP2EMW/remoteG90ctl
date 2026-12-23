@@ -278,6 +278,9 @@ def test_every_request_type_needs_a_permission() -> None:
         "rtty_start",
         "rtty_text",
         "rtty_end",
+        "psk_start",  # D75
+        "psk_text",
+        "psk_end",
         "sstv_start",  # D66
         "tx_unlock",
         "port_open",

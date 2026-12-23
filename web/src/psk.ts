@@ -65,6 +65,12 @@ export function carriesPsk(char: string): boolean {
   return char.length === 1 && code >= 32 && code < 127;
 }
 
+// What can be sent of a text: printable ASCII and new lines (the server
+// refuses anything else).
+export function pskSendable(text: string): string {
+  return [...text.replace(/\r\n?/g, "\n")].filter(carriesPsk).join("");
+}
+
 // The audio is first brought down to this rate: plenty for tones under 3 kHz.
 const WORK_RATE = 8000;
 // Samples of each symbol after the filter that follows the mixer.

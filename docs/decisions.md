@@ -507,13 +507,13 @@ confirmation that names the frequency and power.
 **A lease says what it is for** (owner's decision 2026-12-18, server review
 S9): a browser's `tx_request` names its `purpose`. A `voice` lease takes the
 page's audio and none of the server's signals; a `digital` lease takes only
-the signals the server makes (FT8/FT4, JS8, RTTY, SSTV) and drops the page's
+the signals the server makes (FT8/FT4, JS8, RTTY, PSK, SSTV) and drops the page's
 audio. Before, a changed client could send a ready-made FT8 signal as voice
 in any lease, past the clock, tone and message checks here (the band check
 and the limiter still applied).
 
 **Kept by the page, not the server** (server review 2026-12-18, S8): the
-operator watchdog (6 minutes, here and for JS8, RTTY and SSTV) runs in the
+operator watchdog (6 minutes, here and for JS8, RTTY, PSK and SSTV) runs in the
 page; the server cannot see clicks, so it does not check them. A changed
 client of a logged-in account could keep a lease without an operator: the
 lease chain (rule 5), the hard limit, the duty cycle, the band check, the

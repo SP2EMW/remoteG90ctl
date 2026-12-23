@@ -341,7 +341,8 @@ export const DEFAULT_MACROS = [
 ];
 // The macro with its {NAMES} filled in; null when it needs a value that is
 // empty (e.g. {CALL} with no call yet). The contest number has three digits.
-export function expandMacro(text, values) {
+// `clean`: what the mode can send of it (RTTY by default; PSK keeps lower case).
+export function expandMacro(text, values, clean = sendable) {
     let missing = false;
     const filled = text.replace(/\{([A-Z]+)\}/g, (whole, name) => {
         if (name === "NR")
@@ -353,5 +354,5 @@ export function expandMacro(text, values) {
             missing = true;
         return value;
     });
-    return missing ? null : sendable(filled);
+    return missing ? null : clean(filled);
 }

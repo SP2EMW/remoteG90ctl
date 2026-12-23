@@ -124,7 +124,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   ordinary contacts and contests, keyed by the server within the page's lease.
 - **PSK31 and PSK63:** reception in the browser, one signal at a time, chosen
   with a right click on the waterfall and followed by the AFC; the window sets
-  the radio to U-D. Transmitting is being built.
+  the radio to U-D. Transmitting what you type and macros, keyed by the
+  server within the page's lease, as RTTY.
 - **SSTV:** pictures decoded in the browser, with a list of the usual SSTV
   frequencies; sending pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36) from the same
   window: the logo, a file, the phone's camera or a received picture, with a

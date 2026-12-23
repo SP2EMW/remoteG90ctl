@@ -68,6 +68,8 @@ MODES: dict[str, tuple[str, str]] = {
     "FT8": ("FT8", ""),
     "FT4": ("MFSK", "FT4"),
     "RTTY": ("RTTY", ""),
+    "PSK31": ("PSK", "PSK31"),  # D75
+    "PSK63": ("PSK", "PSK63"),
     "SSTV": ("SSTV", ""),  # owner's request 2026-12-06
     # As JS8Call-improved logs it (LogQSO.cpp): MFSK with the submode JS8
     # (owner's request 2026-12-10, D67).
