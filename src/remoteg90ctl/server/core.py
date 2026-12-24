@@ -273,6 +273,8 @@ class _Transmission:
     # decision): VOICE takes the page's audio, DIGITAL only the signals the
     # server makes (FT8/FT4, JS8, RTTY, SSTV); "" for the CLI (no audio).
     purpose: str = ""
+    # How long the guard's lease lasts for certain (time.monotonic).
+    guard_until: float = 0.0
     # Diagnostics only: renewals from the client, the longest pause between
     # them and the slowest forwarding to the guard (logged at the end).
     renewals: int = 0
@@ -488,6 +490,7 @@ class ServerCore:
             self.tx_audio.end()  # _end_tx has already played a tail, if any
         elif tx.session.context.kind == "web":
             self.tx_audio.start(tx.session, tx.session.tx_buffer_ms)
+            self.tx_audio.lease_until(tx.guard_until)
             if not self.tx_audio.active:
                 # The card did not open: a lease without sound would key the
                 # radio for nothing (code review 2026-11-10, point 10e).
@@ -1433,6 +1436,7 @@ class ServerCore:
             frequency = hz if web or antenna_test else await self._frequency_for_log()
             if self.tx_audio is not None:
                 await self.tx_audio.wait_closed()  # the card of the lease before
+            asked_at = time.monotonic()
             response = await self.guard.request(
                 "tx_request", source=session.context.source, frequency_hz=frequency
             )
@@ -1453,6 +1457,7 @@ class ServerCore:
                 self._clock(),
                 limits,
                 purpose=purpose,
+                guard_until=asked_at + float(limits["lease_timeout_s"]),
             )
             self._tx = tx
             refusal = await self._confirm_grant(
@@ -1603,7 +1608,16 @@ class ServerCore:
         if client_request.type != "tx_renew" or client_request.fields.get("lease") != tx.token:
             raise RuntimeError("guard renewal without a matching client renewal")
         self.guard_renewals += 1
-        return await self.guard.request("tx_renew", lease=tx.guard_lease)
+        asked_at = time.monotonic()
+        response = await self.guard.request("tx_renew", lease=tx.guard_lease)
+        if response.get("ok"):
+            # Counted from before the guard renewed it, so never longer than the
+            # guard's own time.
+            until = asked_at + float(tx.limits["lease_timeout_s"])
+            tx.guard_until = max(tx.guard_until, until)
+            if self._tx is tx and self.tx_audio is not None:
+                self.tx_audio.lease_until(tx.guard_until)
+        return response
 
     async def _tx_release(self, session: Session, request: Request) -> Message:
         tx = self._owned(session, request)
