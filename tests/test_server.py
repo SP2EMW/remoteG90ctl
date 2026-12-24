@@ -320,6 +320,18 @@ async def test_a_blocked_event_loop_is_logged(
     assert fields["tx_active"] is False
 
 
+async def test_a_short_stop_of_the_event_loop_is_logged_too(
+    system: System, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Enough for a gap in a transmitted signal (audio review 2026-12-23)."""
+    with caplog.at_level(logging.INFO):
+        await asyncio.sleep(0.2)
+        time.sleep(0.25)
+        await async_wait_for(
+            lambda: any(f["late_s"] >= 0.19 for f in _logged(caplog, "loop_stall"))
+        )
+
+
 async def test_client_disconnect_releases_immediately(system: System) -> None:
     client = await system.client()
     assert (await client.request("tx_request"))["ok"]

@@ -148,6 +148,10 @@ class AudioService:
         self._last_frames_at = 0.0
         self._error: str | None = "not started"
         self.listener: Listener | None = None
+        # Receive audio lost on the way, and what of it is in the log already.
+        self._lost_blocks = 0
+        self._link_dropped = 0
+        self._logged_losses = (0, 0, 0)
 
     # Lifecycle
 
@@ -166,9 +170,30 @@ class AudioService:
                 if self._source is None:
                     await self._open()
                 await asyncio.sleep(RETRY_S)
+                self._log_losses()
         finally:
             clock_task.cancel()
             self._close_source()
+
+    def _log_losses(self) -> None:
+        """Receive audio lost since the last look: the card not read in time, blocks
+        the server was too busy for, frames dropped before a page's slow link."""
+        overruns = self._source.overruns if self._source is not None else 0
+        listener = self.listener
+        now = (
+            overruns,
+            self._lost_blocks,
+            self._link_dropped + (listener.dropped if listener is not None else 0),
+        )
+        # A card opened anew counts its overruns from 0.
+        before = (min(self._logged_losses[0], overruns), *self._logged_losses[1:])
+        self._logged_losses = now
+        card, server, link = (n - b for n, b in zip(now, before, strict=True))
+        if card or server or link:
+            logger.warning(
+                "rx_audio_lost",
+                extra=kv(card_overruns=card, server_blocks=server, link_frames=link),
+            )
 
     async def _open(self) -> None:
         try:
@@ -258,6 +283,7 @@ class AudioService:
     def unsubscribe(self, listener: Listener) -> None:
         if self.listener is listener:
             self.listener = None
+            self._link_dropped += listener.dropped
             if listener.encoder is not None:
                 listener.encoder.close()
 
@@ -267,7 +293,10 @@ class AudioService:
         self._last_frames_at = time.monotonic()
         received_utc = self._wall_clock()
         loop = self._loop
-        if loop is None or self._pending >= MAX_PENDING_BLOCKS:
+        if loop is None:
+            return
+        if self._pending >= MAX_PENDING_BLOCKS:
+            self._lost_blocks += 1
             return
         self._pending += 1
         loop.call_soon_threadsafe(self._process, frames, received_utc)

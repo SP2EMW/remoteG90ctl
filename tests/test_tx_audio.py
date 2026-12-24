@@ -22,8 +22,9 @@ from aiohttp.test_utils import TestClient
 
 from remoteg90ctl.audio.opus import OpusEncoder
 from remoteg90ctl.config import AudioConfig, AudioSourceKind
+from remoteg90ctl.server import tx_audio
 from remoteg90ctl.server.audio_service import FRAME_SAMPLES, FRAME_TX_AUDIO, HEADER
-from remoteg90ctl.server.tx_audio import CODEC_OPUS, CODEC_RAW, Limiter, TxAudio
+from remoteg90ctl.server.tx_audio import CODEC_OPUS, CODEC_RAW, Limiter, NullSink, TxAudio
 from server_helpers import System, async_wait_for, running_system
 from test_web import OURS, ask, start_logged_in, web_config
 
@@ -136,6 +137,14 @@ async def test_closing_the_browser_closes_the_card(
 
 
 # Stopping must not hold up the radio's return to receive (code review 2026-11-10, point 4)
+
+
+class PacedSink(FakeSink):
+    """A card that plays a frame in 20 ms."""
+
+    def write(self, pcm: npt.NDArray[np.int16]) -> None:
+        time.sleep(0.02)
+        super().write(pcm)
 
 
 class SlowSink(FakeSink):
@@ -304,16 +313,138 @@ def test_a_gap_in_the_voice_is_logged_with_its_length(caplog: pytest.LogCaptureF
     time.sleep(0.2)  # the network holds the voice back
     for _ in range(20):  # then it comes at once
         tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
-    wait_for(lambda: any(r.msg == "tx_audio_resumed" for r in caplog.records))
+    wait_for(lambda: len(sink.frames) + tx.dropped == 28)
+    tx.stop(play_tail=True)
     record = next(r for r in caplog.records if r.msg == "tx_audio_resumed")
     fields = record.kv_fields  # type: ignore[attr-defined]
     assert 200 <= fields["late_ms"] <= fields["silent_ms"] < 1000
-    # Playing starts once the margin (180 ms) is in, maybe before all 20 are.
-    assert 9 <= fields["arrived"] <= 20
-    assert fields["trimmed"] == max(0, fields["arrived"] - (9 + 3))  # beyond margin + slack
+    assert fields["arrived"] == 20
+    assert fields["trimmed"] == tx.dropped
     assert fields["margin_ms"] == 180
     tx.stop()
     assert [r.msg for r in caplog.records].count("tx_audio_resumed") == 1
+
+
+def _entries(caplog: pytest.LogCaptureFixture, name: str) -> list[dict[str, Any]]:
+    return [r.kv_fields for r in caplog.records if r.msg == name]  # type: ignore[attr-defined]
+
+
+def test_the_log_counts_all_the_voice_that_came_after_a_gap(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Audio review 2026-12-23: a burst is still coming in when the voice goes on,
+    and the entry had only what was there at that moment. The voice after it
+    stays near the margin."""
+    caplog.set_level(logging.INFO, logger="remoteg90ctl.server.tx_audio")
+    sink = PacedSink()
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    tx.start(owner)
+    for _ in range(8):
+        tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+    wait_for(lambda: tx.margin_ms == 180)
+    before = len(sink.frames)
+    for _ in range(9):
+        tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+    wait_for(lambda: len(sink.frames) > before)  # plays again
+    for _ in range(41):
+        tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+    wait_for(lambda: bool(_entries(caplog, "tx_audio_resumed")))
+    (fields,) = _entries(caplog, "tx_audio_resumed")
+    assert fields["arrived"] == 50
+    assert fields["trimmed"] == tx.dropped >= 50 - (9 + 3) - 6
+    assert tx._queue.qsize() <= 9 + 3
+    tx.stop()
+
+
+def test_a_gap_in_the_servers_own_signal_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """RTTY, PSK, FT8/FT4, JS8, SSTV (audio review 2026-12-23): they left no trace."""
+    caplog.set_level(logging.INFO, logger="remoteg90ctl.server.tx_audio")
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: NullSink())
+    owner = object()
+    tx.start(owner)
+    for _ in range(3):
+        tx.feed_pcm(owner, loud_frame())
+    wait_for(lambda: tx.played == 3)
+    time.sleep(0.25)  # the event loop is held up
+    tx.feed_pcm(owner, loud_frame())
+    wait_for(lambda: tx.played == 4)
+    time.sleep(0.1)  # the end of the signal: no sound comes after it
+    tx.stop(play_tail=True)
+    (fields,) = _entries(caplog, "tx_signal_gap")
+    assert 150 <= fields["silent_ms"] < 400  # less the 40 ms in the card
+    assert not _entries(caplog, "tx_audio_ran_dry")
+
+
+def test_a_signal_the_card_covers_logs_no_gap(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="remoteg90ctl.server.tx_audio")
+
+    class Deep(NullSink):
+        latency_ms = 400.0
+
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: Deep())
+    owner = object()
+    tx.start(owner)
+    tx.feed_pcm(owner, loud_frame())
+    time.sleep(0.1)
+    tx.feed_pcm(owner, loud_frame())
+    wait_for(lambda: tx.played == 2)
+    tx.stop(play_tail=True)
+    assert not _entries(caplog, "tx_signal_gap")
+
+
+def test_the_simulated_card_takes_sound_at_its_pace(caplog: pytest.LogCaptureFixture) -> None:
+    """It took the margin at once, so every transmission on the simulator had
+    gaps (audio review 2026-12-23)."""
+    caplog.set_level(logging.INFO, logger="remoteg90ctl.server.tx_audio")
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: NullSink())
+    owner = object()
+    tx.start(owner)
+    began = time.monotonic()
+    for i in range(40):
+        time.sleep(max(0.0, began + i * 0.02 - time.monotonic()))
+        tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+    assert tx.ran_dry == 0
+    assert 20 <= tx.played <= 34  # 160 ms of margin behind
+    tx.stop(play_tail=True)
+    (fields,) = _entries(caplog, "tx_audio_stopped")
+    assert fields["card_underruns"] == 0
+
+
+def test_a_card_that_ran_out_of_sound_is_counted(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="remoteg90ctl.server.tx_audio")
+
+    class Starved(FakeSink):
+        def write(self, pcm: npt.NDArray[np.int16]) -> bool:  # type: ignore[override]
+            super().write(pcm)
+            return len(self.frames) in {1, 4}  # the first is the start, no fault
+
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: Starved())
+    owner = object()
+    tx.start(owner)
+    for _ in range(8):
+        tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+    tx.stop(play_tail=True)
+    (fields,) = _entries(caplog, "tx_audio_stopped")
+    assert fields["card_underruns"] == 1
+
+
+def test_the_margin_shrinks_when_the_voice_comes_in_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tx_audio, "MARGIN_SHRINK_S", 0.2)
+    sink = PacedSink()
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    tx.start(owner)
+    for _ in range(8):
+        tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+    wait_for(lambda: tx.margin_ms == 180)  # ran dry
+    end = time.monotonic() + 3.0
+    while tx.margin_ms != 160:
+        assert time.monotonic() < end, "the margin does not shrink"
+        if tx._queue.qsize() < 9:
+            tx.feed(owner, CODEC_RAW, loud_frame().tobytes())
+        time.sleep(0.005)
+    tx.stop()
 
 
 def test_a_lease_ending_in_a_gap_logs_no_resumption(caplog: pytest.LogCaptureFixture) -> None:

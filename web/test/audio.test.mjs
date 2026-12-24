@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { CwChannel } from "../../src/remoteg90ctl/server/static/cw.js";
-import { FRAME_BUNDLE, FrameNumbers, overBacklog, silenceBad, unbundle } from "../../src/remoteg90ctl/server/static/audio.js";
+import { FRAME_BUNDLE, FrameNumbers, overBacklog, RxAudio, silenceBad, TxAudio, unbundle } from "../../src/remoteg90ctl/server/static/audio.js";
 import {
   CLOCK_BYTES,
   CycleCollector,
@@ -159,4 +159,40 @@ test("voice waits in the browser up to the transmit buffer's most, at least 100 
   assert.equal(overBacklog(waiting(380), frame, 400), false); // the buffer's most: 400 ms
   assert.equal(overBacklog(waiting(400) + 512 + 1, frame, 400), true);
   assert.equal(overBacklog(waiting(120), frame, 200), false); // the default buffer, 160-200
+});
+
+// Audio review 2026-12-23: breaking these went unnoticed by the tests.
+
+test("while the connection holds too much voice back, new frames are skipped and counted", () => {
+  const tx = new TxAudio();
+  const sent = [];
+  let waiting = 0;
+  tx.send = (frame) => sent.push(frame);
+  tx.backlog = () => waiting;
+  tx.sending = true;
+  tx.frame(new Uint8Array(68), 1);
+  waiting = 100_000;
+  tx.frame(new Uint8Array(68), 1);
+  tx.frame(new Uint8Array(68), 1);
+  waiting = 0;
+  tx.frame(new Uint8Array(68), 1);
+  assert.equal(sent.length, 2);
+  assert.equal(tx.skipped, 2);
+});
+
+test("the page tells the player how much it may hold: what the link's delay leaves", () => {
+  const rx = new RxAudio();
+  const posted = [];
+  rx.node = { port: { postMessage: (m) => posted.push(m) } };
+  rx.setBuffer(100, 250);
+  const limit = (ageMs) => {
+    rx.lastAgeMs = ageMs;
+    rx.ages = [{ at: performance.now(), ms: ageMs }];
+    rx.report(120, 0, 100, []);
+    return posted.filter((m) => m.type === "limit").at(-1).limit;
+  };
+  const near = limit(20);
+  assert.ok(near > 0 && near < 48000);
+  assert.ok(Math.abs(near - limit(70) - 2400) < 1); // 50 ms more on the link: 50 ms less here
+  assert.equal(limit(5000), 0);
 });

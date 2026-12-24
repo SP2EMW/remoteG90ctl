@@ -142,8 +142,10 @@ Message = dict[str, object]
 SILENCE_CHECK_INTERVAL_S = 0.1
 # Diagnostics only (lease_expired cut a JS8 frame on 2026-12-12): the event
 # loop is checked this often and logged when it was blocked longer than
-# LOOP_STALL_S, which delays both the client's renewals and their forwarding.
-LOOP_CHECK_INTERVAL_S = 0.1
+# LOOP_STALL_S, which delays both the client's renewals and their forwarding;
+# from LOOP_GAP_S on, already enough for a gap in a transmitted signal, too.
+LOOP_CHECK_INTERVAL_S = 0.05
+LOOP_GAP_S = 0.1
 LOOP_STALL_S = 0.5
 # While a browser is connected (with or without the waterfall), the radio's
 # frequency, mode and tuner are read this often so the page follows the VFO
@@ -2224,9 +2226,11 @@ class ServerCore:
             before = loop.time()
             await asyncio.sleep(LOOP_CHECK_INTERVAL_S)
             late = loop.time() - before - LOOP_CHECK_INTERVAL_S
-            if late > LOOP_STALL_S:
-                logger.warning(
-                    "loop_stall", extra=kv(late_s=round(late, 3), tx_active=self._tx is not None)
+            if late > LOOP_GAP_S:
+                logger.log(
+                    logging.WARNING if late > LOOP_STALL_S else logging.INFO,
+                    "loop_stall",
+                    extra=kv(late_s=round(late, 3), tx_active=self._tx is not None),
                 )
 
     async def _watch_silent_clients(self) -> None:

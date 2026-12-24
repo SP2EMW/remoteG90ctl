@@ -16,6 +16,7 @@ import queue
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
@@ -49,13 +50,16 @@ MAX_BUFFER_MS = 500
 RELEASE = 0.05  # limiter gain recovery per frame (attack is immediate)
 POLL_S = 0.02  # how often the playing thread looks for the stop event
 JOIN_S = 1.0  # at most this long the end of a lease waits for a card that does not answer
+GAP_SETTLE_S = 0.1  # a gap is logged this long after it, with all that came at once then
 CLOSED_SLACK_S = 0.2
 CLOSED_POLL_S = 0.005
 
 
 class PlaybackSink(Protocol):
     def open(self) -> None: ...
-    def write(self, pcm: npt.NDArray[np.int16]) -> None: ...
+    def write(self, pcm: npt.NDArray[np.int16]) -> bool | None:
+        """True: the card had run out of sound before this frame."""
+
     def close(self) -> None: ...
 
 
@@ -104,9 +108,10 @@ class AlsaSink:
             extra=kv(card=self._card_id, latency_ms=round(float(stream.latency) * 1000, 1)),
         )
 
-    def write(self, pcm: npt.NDArray[np.int16]) -> None:
-        if self._stream is not None:
-            self._stream.write(pcm.tobytes())  # type: ignore[attr-defined]
+    def write(self, pcm: npt.NDArray[np.int16]) -> bool:
+        if self._stream is None:
+            return False
+        return bool(self._stream.write(pcm.tobytes()))  # type: ignore[attr-defined]
 
     def close(self) -> None:
         stream, self._stream = self._stream, None
@@ -123,16 +128,26 @@ class AlsaSink:
 
 
 class NullSink:
-    """For the synthetic audio source: frames are counted, nothing is played."""
+    """For the synthetic audio source: nothing is played, but the frames are taken
+    at a card's pace, so that the margin and the gaps are as with one."""
+
+    latency_ms = 40.0
 
     def __init__(self) -> None:
         self.frames = 0
+        self._played_to = 0.0  # when what was written will have been played
 
     def open(self) -> None:
         self.frames = 0
+        self._played_to = 0.0
 
-    def write(self, pcm: npt.NDArray[np.int16]) -> None:
+    def write(self, pcm: npt.NDArray[np.int16]) -> bool:
+        now = time.monotonic()
+        ran_out = now > self._played_to
+        self._played_to = max(now, self._played_to) + len(pcm) / AUDIO_SAMPLE_RATE
         self.frames += 1
+        time.sleep(max(0.0, self._played_to - now - self.latency_ms / 1000))
+        return ran_out
 
     def close(self) -> None:
         pass
@@ -162,6 +177,17 @@ class Limiter:
             np.int16
         )
         return out
+
+
+@dataclass
+class _Gap:
+    """The card got no sound during a lease: since when, and what came after."""
+
+    since: float  # the last frame before it was given to the card
+    received: int  # frames received and dropped in this lease until then
+    dropped: int
+    back_at: float | None = None  # a frame came again
+    ended_at: float | None = None  # and the card got one
 
 
 def _drain(frames: FrameQueue) -> None:
@@ -195,6 +221,8 @@ class TxAudio:
         self.dropped = 0
         self.played = 0
         self.ran_dry = 0
+        self.received = 0
+        self.underruns = 0
         self._card_ms: float | None = None
 
     @property
@@ -225,7 +253,7 @@ class TxAudio:
             logger.error("tx_audio_unavailable", extra=kv(error=exc))
             return
         # Counted per lease (the page shows them while transmitting).
-        self.played = self.dropped = self.ran_dry = 0
+        self.played = self.dropped = self.ran_dry = self.received = self.underruns = 0
         self._sink, self._decoder, self._owner = sink, decoder, owner
         latency = getattr(sink, "latency_ms", None)
         self._card_ms = latency if isinstance(latency, int | float) else None
@@ -299,7 +327,12 @@ class TxAudio:
             _drain(frames)
         logger.info(
             "tx_audio_stopped",
-            extra=kv(played=self.played, dropped=self.dropped, margin_ms=self.margin_ms),
+            extra=kv(
+                played=self.played,
+                dropped=self.dropped,
+                margin_ms=self.margin_ms,
+                card_underruns=self.underruns,
+            ),
         )
         closed.set()  # before closing a stuck card, which may never return
         if stuck and sink is not None:
@@ -346,6 +379,7 @@ class TxAudio:
 
     def _queue_frame(self, pcm: npt.NDArray[np.int16]) -> bool:
         frame = self._limiter.apply(pcm)
+        self.received += 1
         try:
             self._queue.put_nowait(frame)
         except queue.Full:
@@ -381,45 +415,54 @@ class TxAudio:
             "played": self.played,
         }
 
-    def _ran_dry(self) -> float | None:
-        """No voice to play: a larger margin from now on, collected again. When it
-        ran dry; None for the server's own signals, which have no margin."""
+    def _ran_dry(self) -> None:
+        """No voice to play: a larger margin from now on, collected again. The
+        server's own signals have no margin."""
         if self._server_audio:
-            return None
+            return
         self._margin = min(self._margin_max, self._margin + 1)
         self.ran_dry += 1
         logger.info("tx_audio_ran_dry", extra=kv(margin_ms=self.margin_ms))
-        return time.monotonic()
 
-    def _trim(self, frames: FrameQueue, margin: int) -> int:
-        """More than the margin waiting (a burst): drop the oldest; how many."""
-        trimmed = 0
+    def _trim(self, frames: FrameQueue, margin: int) -> None:
+        """More than the margin waiting (a burst): drop the oldest."""
         while frames.qsize() > margin + TRIM_SLACK:
             with contextlib.suppress(queue.Empty):
                 frames.get_nowait()
                 self.dropped += 1
-                trimmed += 1
-        return trimmed
 
-    def _log_resumed(
-        self, dry_at: float, back_at: float | None, arrived: int, trimmed: int
-    ) -> None:
-        """The voice goes on after running dry (owner's request 2026-12-20): how long
-        the radio got none, how much of that the network held it back, and what
-        came in one go then."""
+    def _shrink_margin(self, calm_since: float) -> float:
+        """A frame less after MARGIN_SHRINK_S without a gap; the calm starts anew."""
         now = time.monotonic()
+        if now - calm_since <= MARGIN_SHRINK_S or self._margin <= self._margin_min:
+            return calm_since
+        self._margin -= 1
+        return now
+
+    def _log_gap(self, gap: _Gap) -> None:
+        """The sound goes on after a gap (owner's request 2026-12-20): how long the
+        radio got none (less what the card still held), how long the network held
+        the voice back, how many frames came until just after it and how many of
+        them were dropped. The server's own signals wait for no network: a gap in
+        one is the server's fault, and the receiving station loses that part."""
+        ended_at = gap.ended_at or time.monotonic()
+        silent_ms = round((ended_at - gap.since) * 1000 - (self._card_ms or 0.0))
+        if self._server_audio:
+            if silent_ms > 0:
+                logger.warning("tx_signal_gap", extra=kv(silent_ms=silent_ms))
+            return
         logger.info(
             "tx_audio_resumed",
             extra=kv(
-                silent_ms=round((now - dry_at) * 1000),
-                late_ms=round(((back_at or now) - dry_at) * 1000),
-                arrived=arrived,
-                trimmed=trimmed,
+                silent_ms=max(0, silent_ms),
+                late_ms=round(((gap.back_at or ended_at) - gap.since) * 1000),
+                arrived=self.received - gap.received,
+                trimmed=self.dropped - gap.dropped,
                 margin_ms=self.margin_ms,
             ),
         )
 
-    def _play(
+    def _play(  # noqa: PLR0912, PLR0915  (one loop: the margin, the gap and the card in their order)
         self,
         sink: PlaybackSink,
         frames: FrameQueue,
@@ -428,50 +471,66 @@ class TxAudio:
     ) -> None:
         primed = False
         calm_since = time.monotonic()
-        # The last time the voice ran dry: when, and when a frame came again.
-        dry_at: float | None = None
-        back_at: float | None = None
+        written_at: float | None = None  # the last frame given to the card
+        gap: _Gap | None = None
         try:
             while True:
                 margin = 0 if self._server_audio else self._margin
                 if not primed and frames.qsize() < margin and not stop.is_set():
-                    if dry_at is not None and back_at is None and frames.qsize():
-                        back_at = time.monotonic()
+                    if gap is not None and gap.back_at is None and frames.qsize():
+                        gap.back_at = time.monotonic()
                     stop.wait(POLL_S)  # collecting the margin; wakes at once on stop
                     continue
                 primed = True
-                waiting = frames.qsize()
-                trimmed = 0
                 if not self._server_audio and not stop.is_set():
-                    trimmed = self._trim(frames, margin)
-                    if (
-                        time.monotonic() - calm_since > MARGIN_SHRINK_S
-                        and self._margin > self._margin_min
-                    ):
-                        self._margin -= 1
-                        calm_since = time.monotonic()
-                if dry_at is not None and not stop.is_set():
-                    self._log_resumed(dry_at, back_at, waiting, trimmed)
-                dry_at = back_at = None
+                    self._trim(frames, margin)
+                    calm_since = self._shrink_margin(calm_since)
                 try:
                     frame = frames.get(timeout=POLL_S)
                 except queue.Empty:
                     if stop.is_set():
                         return  # everything queued has been played
-                    dry_at, back_at = self._ran_dry(), None
-                    calm_since = dry_at or calm_since
                     primed = False
+                    if gap is not None and gap.ended_at is not None:
+                        self._log_gap(gap)  # the next one before its entry
+                        gap = None
+                    if gap is None and written_at is not None:
+                        gap = _Gap(written_at, self.received, self.dropped)
+                        self._ran_dry()
+                        calm_since = time.monotonic()
                     continue
+                continuous = written_at is not None
+                if gap is not None and gap.ended_at is None:
+                    if stop.is_set():
+                        gap = None  # the lease ended in the gap: nothing went on
+                    else:
+                        gap.ended_at = time.monotonic()
+                    continuous = False
                 try:
-                    sink.write(frame)
+                    if sink.write(frame) and continuous:
+                        self.underruns += 1  # not the start, nor a gap logged anyway
                     self.played += 1
                 except Exception:
                     logger.exception("tx_audio_write_failed")
                     return
+                written_at = time.monotonic()
+                if (
+                    gap is not None
+                    and gap.ended_at is not None
+                    and written_at - gap.ended_at >= GAP_SETTLE_S
+                ):
+                    self._log_gap(gap)
+                    gap = None
         finally:
-            abort = getattr(sink, "abort", None)
-            with contextlib.suppress(Exception):
-                if discard is not None and discard.is_set() and callable(abort):
-                    abort()
-                else:
-                    sink.close()
+            if gap is not None and gap.ended_at is not None:
+                self._log_gap(gap)
+            self._close_card(sink, discard)
+
+    @staticmethod
+    def _close_card(sink: PlaybackSink, discard: threading.Event | None) -> None:
+        abort = getattr(sink, "abort", None)
+        with contextlib.suppress(Exception):
+            if discard is not None and discard.is_set() and callable(abort):
+                abort()
+            else:
+                sink.close()

@@ -2,7 +2,9 @@
 """The station log (stage 9, decisions.md D30, D50): one log per account, ADIF,
 and no path to the radio."""
 
+import threading
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +81,13 @@ def test_dupes_and_worked_before(log: Logbook) -> None:
     assert second["dupe"] is True
     assert other_band["dupe"] is False
     assert len(log.worked_before("SP1ABC", "dl1abc")) == 3
+
+
+def test_the_export_for_a_worker_thread_is_the_same(log: Logbook) -> None:
+    log.add("SP1ABC", QSO)
+    station = Station("SP1ABC", "JO82lj")
+    with ThreadPoolExecutor(1) as worker:
+        assert worker.submit(log.export_adif_apart, station).result() == log.export_adif(station)
 
 
 def test_adif_round_trip(log: Logbook, tmp_path: Path) -> None:
@@ -182,6 +191,24 @@ async def test_adif_export_and_import_over_http(
     assert await imported.json() == {"ok": True, "added": 1, "skipped": 0, "failed": 0}
     assert (await ask(ws, "log_list"))["total"] == 2
     await ws.close()
+
+
+async def test_the_export_runs_beside_the_event_loop(
+    site: tuple[System, TestClient[Any, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audio review 2026-12-23: a large log held up the audio and the lease renewals."""
+    _, client = site
+    threads: list[threading.Thread] = []
+    export = Logbook.export_adif
+
+    def watched(self: Logbook, *args: Any) -> str:
+        threads.append(threading.current_thread())
+        return export(self, *args)
+
+    monkeypatch.setattr(Logbook, "export_adif", watched)
+    assert (await client.get("/api/logbook.adi", headers=OURS)).status == 200
+    assert threads
+    assert threading.current_thread() not in threads
 
 
 async def test_the_cli_has_no_log(site: tuple[System, TestClient[Any, Any]]) -> None:
