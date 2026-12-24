@@ -66,6 +66,12 @@ section 11:
 
 ### Fixed
 
+- **On a slow link the waterfall no longer holds the audio back.** Its lines
+  piled up on the way and the audio waited behind them, at 64 kbit/s for over
+  20 s, as did the server's answer to PTT, so transmitting did not start. The
+  page now tells the server which lines came, and the server sends no more of
+  them than the link carries: the waterfall slows down, the audio does not
+  wait. On a link that is fast enough nothing changes.
 - Exporting a large station log (10,000 QSOs) held the whole server up for a
   third of a second, with the audio and the lease renewals; it now runs beside
   them.

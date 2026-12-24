@@ -66,6 +66,7 @@ from remoteg90ctl.server.audio_service import (
 from remoteg90ctl.server.core import ClientContext, Message, ServerCore, Session
 from remoteg90ctl.server.emcomm import EmcommLog
 from remoteg90ctl.server.js8_mailbox import Mailbox
+from remoteg90ctl.server.line_flow import FRAME_LINE_ACK, LineFlow
 from remoteg90ctl.server.logbook import MAX_IMPORT_BYTES, Logbook, LogbookError, Station
 from remoteg90ctl.server.logbuffer import LOG_BUFFER
 from remoteg90ctl.server.outbox import Outbox
@@ -98,6 +99,7 @@ from remoteg90ctl.server.waterfall import (
     MIN_BINS,
     SPEEDS,
     Subscriber,
+    line_seq,
 )
 from remoteg90ctl.server.wire import Wire, WireMeter
 
@@ -1019,6 +1021,10 @@ class _WebClient:
         # TX", owner's decision 2026-12-21): the I/Q output does not carry the
         # transmitted signal (g90-measurements.md item 3).
         self._pause_tx = False
+        # Lines the page acknowledges: no more under way than the link carries.
+        self._flow = LineFlow()
+        self._acks = False
+        self._acknowledged = asyncio.Event()
         self._listener: Listener | None = None
         self._frames = 1  # audio frames per message (BUNDLE_FRAMES)
         self._gaps_logged_at: float | None = None  # the last audio_gaps logged
@@ -1078,12 +1084,16 @@ class _WebClient:
                 self._ended("server_closed")
                 break
             if message.type is WSMsgType.BINARY:
-                # Audio for the radio (stage 4): played only during this session's lease.
                 self._count("received", len(message.data))
+                if message.data[:1] == bytes([FRAME_LINE_ACK]):
+                    self._flow.acknowledged(message.data)
+                    self._acknowledged.set()
+                    continue
+                # Audio for the radio (stage 4): played only during this session's lease.
                 self._core.tx_audio_frame(self._session, message.data)
                 continue
             if message.type is not WSMsgType.TEXT:
-                # text requests and binary audio only; anything else ends the session
+                # text requests and binary frames only; anything else ends the session
                 self._ended("bad_message")
                 break
             self._count("received", len(message.data))
@@ -1206,10 +1216,14 @@ class _WebClient:
         pause_tx = request.fields.get("pause_tx", False)
         if not isinstance(pause_tx, bool):
             return error(request.id, INVALID_VALUE, "'pause_tx' must be true or false")
+        acks = request.fields.get("acks", False)
+        if not isinstance(acks, bool):
+            return error(request.id, INVALID_VALUE, "'acks' must be true or false")
         every = SPEEDS[speed]
         self._unsubscribe()
         self._subscriber = hub.subscribe(bins, every, level_step)
         self._pause_tx = pause_tx
+        self._acks = acks
         self._tasks.append(asyncio.create_task(self._send_lines(self._subscriber)))
         return ok(
             request.id,
@@ -1217,6 +1231,7 @@ class _WebClient:
             speed=speed,
             level_step=level_step,
             pause_tx=pause_tx,
+            acks=acks,
             line_rate=iq.config.line_rate / every,
         )
 
@@ -1439,11 +1454,24 @@ class _WebClient:
                 await self._ws.close()
                 return
 
+    async def _room_for_a_line(self) -> None:
+        """Until the link has carried enough of the lines sent before (line_flow.py);
+        meanwhile the subscriber's queue drops the oldest."""
+        while self._acks and (wait_s := self._flow.wait_s()) != 0:
+            self._acknowledged.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._acknowledged.wait(), wait_s)
+
     async def _send_lines(self, subscriber: Subscriber) -> None:
         while self._subscriber is subscriber:
+            await self._room_for_a_line()
+            if self._subscriber is not subscriber:
+                return
             frame = await subscriber.queue.get()
             if self._pause_tx and self._core.transmitting:
                 continue
+            if self._acks:
+                self._flow.sent(line_seq(frame))
             self._count("waterfall", len(frame))
             try:
                 await asyncio.wait_for(self._ws.send_bytes(frame), SEND_TIMEOUT_S)

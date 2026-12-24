@@ -153,6 +153,7 @@ import { CREDIT, HeardBy, HeardByConsent, type HeardReport } from "./heard-by.js
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing, tooLong, TxLease } from "./lease.js";
 import { describeImport, HEARD_BY_CONSENT_KEY, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
+import { LineAcks } from "./line-ack.js";
 import { changesOnly, diffLines } from "./line-diff.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
@@ -1338,6 +1339,7 @@ class Connection {
       speed: this.speedSelect.value,
       level_step,
       pause_tx: this.pauseTx.checked,
+      acks: true,
     });
   }
 
@@ -1408,7 +1410,10 @@ class Connection {
           return;
         }
         const line = parseLine(e.data);
-        if (line !== null) this.view.add(line);
+        if (line !== null) {
+          this.lineAcks.got(line.seq);
+          this.view.add(line);
+        }
         return;
       }
       const message = JSON.parse(String(e.data)) as ServerMessage;
@@ -1439,6 +1444,7 @@ class Connection {
     ws.onclose = () => {
       this.onClose();
       this.ws = null;
+      this.lineAcks.reset();
       for (const resolve of this.pending.values()) {
         resolve({ ok: false, error: "disconnected", message: "the connection to the server broke" });
       }
@@ -1467,6 +1473,8 @@ class Connection {
     }, this.delay);
     this.delay = Math.min(10000, this.delay * 2);
   }
+
+  private readonly lineAcks = new LineAcks((frame) => this.sendBinary(frame));
 
   // Bytes queued in the browser for this connection, not yet sent.
   get bufferedAmount(): number {
