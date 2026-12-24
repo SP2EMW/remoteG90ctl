@@ -572,7 +572,10 @@ PSK until now; QPSK stays out.
 - **Reception** in the browser, on the audio before the browser's processing
   (as D52): one signal at a time, chosen by a click on the waterfall, with
   AFC; the speed is chosen in the window. The audio comes at 48 kbit/s, as
-  for RTTY.
+  for RTTY. The AFC turned off leaves the tone on the station it found; with
+  the AFC off, a click looks once for the station there and sets the tone on
+  it. Transmission is on the tone set, so then on the station's (owner,
+  2026-12-24).
 - **Transmission** from the server (as D53, D61): the page sends the text, the
   server makes the signal within the page's lease, through the limiter and
   the audio path to the radio. A transmission begins with about a second of

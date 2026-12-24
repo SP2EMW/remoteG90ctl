@@ -212,6 +212,70 @@ test("without the AFC a station off the tone is not read, on it it is", () => {
   assert.ok(on.text.includes(TEXT), JSON.stringify(on.text));
 });
 
+test("the AFC turned off on a station stays on it", () => {
+  const audio = signal(`${TEXT} ${TEXT}`, { hz: 1017 });
+  const decoder = new PskDecoder(RATE);
+  let text = "";
+  decoder.onText = (t) => (text += t);
+  decoder.push(audio.subarray(0, RATE * 5));
+  text = "";
+  decoder.afc = false;
+  assert.equal(decoder.tone, 1017);
+  assert.equal(decoder.toneNow, 1017);
+  decoder.push(audio.subarray(RATE * 5));
+  assert.ok(text.includes(TEXT), JSON.stringify(text));
+});
+
+test("the AFC turned off with no signal goes back to the set tone", () => {
+  const decoder = new PskDecoder(RATE);
+  decoder.push(signal("abc", { hz: 1017 }));
+  decoder.push(addNoise(new Float32Array(RATE * 5), 0.3, 5));
+  decoder.afc = false;
+  assert.equal(decoder.toneNow, 1000);
+});
+
+test("a click without the AFC finds the station once and stays there", () => {
+  for (const speed of [31, 63]) {
+    for (const hz of [985, 1012, 1000 + PSK_BAUD[speed] / 2]) {
+      const decoder = new PskDecoder(RATE);
+      decoder.speed = speed;
+      decoder.afc = false;
+      decoder.seek();
+      const found = [];
+      let text = "";
+      decoder.onFound = (f) => found.push(f);
+      decoder.onText = (t) => (text += t);
+      decoder.push(signal(`${TEXT} ${TEXT}`, { hz, speed }));
+      assert.equal(found.length, 1, `${speed} ${hz}`);
+      assert.ok(Math.abs(found[0] - hz) <= 1, `${found} for ${hz}`);
+      assert.ok(text.endsWith(TEXT), JSON.stringify(text));
+      // Found: another station near is not followed.
+      decoder.push(signal(TEXT, { hz: hz + 12, speed }));
+      assert.equal(decoder.toneNow, found[0]);
+    }
+  }
+});
+
+test("a click where there is no station leaves the tone, also for one that comes later", () => {
+  const decoder = new PskDecoder(RATE);
+  decoder.afc = false;
+  decoder.seek();
+  decoder.onFound = () => assert.fail("found");
+  decoder.push(addNoise(new Float32Array(RATE * 11), 0.3, 9));
+  decoder.push(signal(TEXT, { hz: 1015 }));
+  assert.equal(decoder.toneNow, 1000);
+});
+
+test("typing a tone ends the search", () => {
+  const decoder = new PskDecoder(RATE);
+  decoder.afc = false;
+  decoder.seek();
+  decoder.stopSeeking();
+  decoder.onFound = () => assert.fail("found");
+  decoder.push(signal(TEXT, { hz: 1015 }));
+  assert.equal(decoder.toneNow, 1000);
+});
+
 test("noise alone prints nothing", () => {
   const noise = addNoise(new Float32Array(RATE * 30), 0.3, 7);
   const { text } = decode(noise);

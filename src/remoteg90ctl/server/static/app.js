@@ -8167,6 +8167,11 @@ class PskWindow {
             if (this.lease === null && !this.starting)
                 this.append(text, false); // not our own signal
         };
+        this.decoder.onFound = (hz) => {
+            this.toneInput.value = String(hz);
+            this.keep();
+        };
+        this.toneInput.addEventListener("input", () => this.decoder.stopSeeking()); // typed: exactly this tone
         modeWindows.set("psk", () => this.stop());
         this.openButton.addEventListener("click", () => void this.start());
         el("psk-close").addEventListener("click", () => this.stop());
@@ -8281,13 +8286,15 @@ class PskWindow {
         }
     }
     keep() {
-        const tone = clampPskTone(Number(this.toneInput.value) || PSK_TONE_HZ);
+        let tone = clampPskTone(Number(this.toneInput.value) || PSK_TONE_HZ);
         const speed = this.speedSelect.value === "63" ? 63 : 31;
-        this.toneInput.value = String(tone);
         if (speed !== this.stored.speed)
             this.decoder.speed = speed;
-        if (tone !== this.stored.tone || speed !== this.stored.speed)
+        if (tone !== this.decoder.tone || speed !== this.stored.speed)
             this.decoder.tone = tone;
+        this.decoder.afc = this.afcBox.checked;
+        tone = clampPskTone(this.decoder.tone); // turned off, the AFC leaves it on the station
+        this.toneInput.value = String(tone);
         const level = Number(this.levelInput.value);
         const nr = Number(el("psk-nr").value);
         this.stored = {
@@ -8301,7 +8308,6 @@ class PskWindow {
             nr: Number.isFinite(nr) && nr >= 1 ? Math.floor(nr) : 1,
         };
         this.levelInput.value = String(this.stored.level);
-        this.decoder.afc = this.stored.afc;
         saveSetting(PSK_KEY, JSON.stringify(this.stored));
         this.showMark();
     }
@@ -8315,6 +8321,9 @@ class PskWindow {
             return false; // on the other side of the dial: nothing to hear
         this.toneInput.value = String(clampPskTone(toneHz));
         this.keep();
+        // A waterfall column is wider than what is decoded without the AFC.
+        if (!this.stored.afc && this.lease === null && !this.starting)
+            this.decoder.seek();
         return true;
     }
     // -1 when audio frequencies lie below the dial (LSB, L-D), +1 above (USB,
@@ -8583,6 +8592,7 @@ class PskWindow {
             await this.start();
         if (!this.running)
             return;
+        this.decoder.stopSeeking(); // the tone sent on is the one shown now
         const { tone, speed } = this.stored;
         const half = PSK_HALF_WIDTH_HZ[speed];
         if (tone - half < 200 || tone + half > 2800) {
