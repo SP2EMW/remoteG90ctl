@@ -285,13 +285,24 @@ class Logbook:
 
     # ADIF
 
-    def export_adif(self, station: Station) -> str:
-        rows = self._db.execute(
-            "SELECT id, call, qso_date, time_on, freq_hz, band, mode, rst_sent, rst_rcvd,"
-            " name, qth, gridsquare, comment, lotw_sent"
-            " FROM qso WHERE account=? ORDER BY qso_date, time_on, id",
-            (station.callsign,),
-        ).fetchall()
+    def export_adif_apart(self, station: Station) -> str:
+        """export_adif on a connection of its own, for a worker thread: 10,000 QSOs
+        held the event loop, with the audio and the lease renewals, for 0.3 s."""
+        with contextlib.closing(sqlite3.connect(self._path, isolation_level=None)) as db:
+            db.row_factory = sqlite3.Row
+            return self.export_adif(station, db)
+
+    def export_adif(self, station: Station, db: sqlite3.Connection | None = None) -> str:
+        rows = (
+            (db or self._db)
+            .execute(
+                "SELECT id, call, qso_date, time_on, freq_hz, band, mode, rst_sent, rst_rcvd,"
+                " name, qth, gridsquare, comment, lotw_sent"
+                " FROM qso WHERE account=? ORDER BY qso_date, time_on, id",
+                (station.callsign,),
+            )
+            .fetchall()
+        )
         stamp = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y%m%d %H%M%S")
         parts = [
             f"remoteG90ctl log of {station.callsign}\n",

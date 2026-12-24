@@ -32,9 +32,12 @@ from remoteg90ctl.server.audio_service import (
     FRAME_CLOCK,
     FRAME_SAMPLES,
     HEADER,
+    MAX_PENDING_BLOCKS,
     AudioBusyError,
     AudioService,
+    Listener,
     encode_bundle,
+    encode_frame,
 )
 from remoteg90ctl.server.clock import (
     MAX_ERROR_S,
@@ -484,3 +487,51 @@ async def test_other_frame_counts_are_refused(
         "error"
     ] == "invalid_value"
     await ws.close()
+
+
+# Audio review 2026-12-23
+
+
+def test_a_page_that_does_not_read_keeps_the_last_two_seconds() -> None:
+    listener = Listener(CODEC_RAW, None, None)
+    for seq in range(250):
+        listener.offer(encode_frame(CODEC_RAW, seq, b""))
+    waiting = [HEADER.unpack(listener.queue.get_nowait())[3] for _ in range(listener.queue.qsize())]
+    assert waiting == list(range(150, 250))  # 100 frames of 20 ms, the newest
+    assert listener.dropped == 150
+
+
+def test_lost_receive_audio_is_logged_once(caplog: pytest.LogCaptureFixture) -> None:
+    def losses() -> list[dict[str, object]]:
+        found = [r.kv_fields for r in caplog.records if r.msg == "rx_audio_lost"]  # type: ignore[attr-defined]
+        caplog.clear()
+        return found
+
+    class Source:
+        overruns = 2
+
+    class BusyLoop:
+        def call_soon_threadsafe(self, *_args: object) -> None:
+            pass  # never gets round to it
+
+    service = AudioService(SYNTHETIC)
+    service._log_losses()
+    assert losses() == []
+    source = Source()
+    service._source = source  # type: ignore[assignment]
+    service._loop = BusyLoop()  # type: ignore[assignment]
+    listener = service.subscribe("raw", None)
+    for _ in range(MAX_PENDING_BLOCKS + 3):
+        service._from_source_thread(np.zeros((FRAME_SAMPLES, 1), dtype=np.float32))
+    for seq in range(105):
+        listener.offer(encode_frame(CODEC_RAW, seq, b""))
+    service._log_losses()
+    assert losses() == [{"card_overruns": 2, "server_blocks": 3, "link_frames": 5}]
+    service.unsubscribe(listener)
+    service._log_losses()
+    assert losses() == []  # nothing new, though the page is gone
+    source.overruns = 0  # opened anew
+    service._log_losses()
+    source.overruns = 1
+    service._log_losses()
+    assert losses() == [{"card_overruns": 1, "server_blocks": 0, "link_frames": 0}]

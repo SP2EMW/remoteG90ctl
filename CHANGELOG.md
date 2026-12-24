@@ -38,6 +38,15 @@ section 11:
 - EmComm: PSK in the station's own list of frequencies; "Set radio" sets U-D
   with the signal on the tone set in the PSK window.
 
+- The server's log has more about gaps in the audio: a gap in a signal the
+  server makes (FT8/FT4, JS8, RTTY, PSK, SSTV: `tx_signal_gap`), receive audio
+  lost before the page got it (`rx_audio_lost`: the card, the server, the
+  link), how often the radio's sound card ran out of sound
+  (`card_underruns` in `tx_audio_stopped`) and stops of the server from 0.1 s
+  (`loop_stall`, was 0.5 s). `tx_audio_resumed` now counts all the voice that
+  came and was dropped after a gap, and leaves out of `silent_ms` what the
+  card still played.
+
 ### Safety
 
 - RTTY, PSK and SSTV: **a page hidden while the lease was being asked for
@@ -57,6 +66,11 @@ section 11:
 
 ### Fixed
 
+- Exporting a large station log (10,000 QSOs) held the whole server up for a
+  third of a second, with the audio and the lease renewals; it now runs beside
+  them.
+- The simulator's sound card takes sound at a card's pace: every voice
+  transmission on the simulator had gaps.
 - PSK reception: the AFC lost the beginning of the text, mostly the callsigns,
   in up to half of the tries when the station was 5 to 11 Hz (PSK31) or about
   14 to 31 Hz (PSK63) off the set tone; it found the same offset twice. Now

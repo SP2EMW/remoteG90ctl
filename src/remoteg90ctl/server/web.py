@@ -846,7 +846,8 @@ class WebTransport:
             return self._api_error("not_logged_in", "log in first")
         if logbook is None:
             return self._api_error("no_log", "no station log on this server")
-        text = logbook.export_adif(Station(account.callsign, account.locator))
+        station = Station(account.callsign, account.locator)
+        text = await asyncio.to_thread(logbook.export_adif_apart, station)
         name = f"{account.callsign.replace('/', '-')}.adi"
         return web.Response(
             text=text,

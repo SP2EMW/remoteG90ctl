@@ -130,3 +130,36 @@ test("the page's buffer sets the start and the most of the target", () => {
   for (let i = 0; i < 100; i++) play(); // runs out: the target cannot grow
   assert.equal(p.target, 9600);
 });
+
+// Audio review 2026-12-23: breaking these went unnoticed by the tests.
+
+test("the target goes back to its start after calm minutes", () => {
+  const { p, push, play } = player();
+  p.target = 5760; // grown by 20 ms
+  push(new Float32Array(12000).fill(0.1));
+  let quanta = 0;
+  while (p.target > 4800 && quanta < (20 * 60 * 48000) / QUANTUM) {
+    push(new Float32Array(QUANTUM).fill(0.1));
+    play();
+    quanta++;
+  }
+  assert.equal(p.target, 4800);
+  assert.equal(p.underruns, 0);
+});
+
+test("below half the target a sample is repeated, so the buffer lasts longer", () => {
+  const { p, push, play } = player();
+  push(new Float32Array(4800).fill(0.1));
+  while (p.buffered >= 2400) play();
+  const before = p.buffered;
+  for (let i = 0; i < 10; i++) play();
+  assert.equal(before - p.buffered, 10 * (QUANTUM - 1));
+});
+
+test("more than the ring holds: the newest 2 s stay, in order", () => {
+  const { p, push } = player();
+  push(Float32Array.from({ length: 96000 + 500 }, (_, i) => i));
+  assert.equal(p.buffered, 96000);
+  assert.equal(p.ring[p.read], 500);
+  assert.equal(p.ring[(p.read + 95999) % 96000], 96499);
+});
