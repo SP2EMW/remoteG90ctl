@@ -8405,6 +8405,8 @@ class PskWindow {
     check() {
         if (this.sideband() === null)
             this.state.textContent = "set the radio to U-D (or USB) for PSK";
+        else if (this.decoder.carrier)
+            this.state.textContent = "carrier, no PSK";
         else
             this.state.textContent = this.decoder.locked ? `signal ${Math.round(this.decoder.quality * 100)} %` : "no signal";
         this.showMark();
