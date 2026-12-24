@@ -88,6 +88,11 @@ section 11:
   them.
 - The simulator's sound card takes sound at a card's pace: every voice
   transmission on the simulator had gaps.
+- PSK: turning the AFC off no longer loses the station: the tone stays where
+  the AFC found it (it went back to the one set before, and the text ended).
+  With the AFC off, a right click on the waterfall looks once for the station
+  there and sets the tone on it: a waterfall column is wider than the 2-3 Hz
+  needed. Transmission is on the tone shown, so on the station's.
 - PSK reception: the AFC lost the beginning of the text, mostly the callsigns,
   in up to half of the tries when the station was 5 to 11 Hz (PSK31) or about
   14 to 31 Hz (PSK63) off the set tone; it found the same offset twice. Now

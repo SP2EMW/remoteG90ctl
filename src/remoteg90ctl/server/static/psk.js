@@ -94,6 +94,11 @@ const SIDE_LINE = 2; // a line this many times weaker than one half the speed aw
 // Of several signals the one near the set tone is taken: one this far off
 // counts for half its power.
 const AFC_NEAR_HZ = { 31: 10, 63: 20 };
+// A click with the AFC off: the station is looked for once, for at most this
+// long, and the tone stays on it after this many clean symbols (long enough
+// for the search to put right a lock half the speed off).
+const SEEK_S = 10;
+const SEEK_CLEAN = 48;
 // The symbol timing: the amplitude at each of the PER_SYMBOL places in a
 // symbol, averaged over about this many symbols.
 const TIMING_SYMBOLS = 8;
@@ -101,12 +106,16 @@ export class PskDecoder {
     constructor(sampleRate = 48000) {
         this.sampleRate = sampleRate;
         this.onText = () => { };
+        // The station looked for (seek) was found: the tone is on it now.
+        this.onFound = () => { };
         this.gathered = 0;
         this.gatheredCount = 0;
         this.speedValue = 31;
         this.toneValue = PSK_TONE_HZ;
         this.offset = 0;
         this.afcOn = true;
+        this.seekLeft = 0; // symbols left to look for the station; 0: not looking
+        this.seekClean = 0;
         this.loPhase = 0;
         // At WORK_RATE: the mixed signal, kept for the low-pass filter.
         this.down = 0; // WORK_RATE samples per decimated sample
@@ -169,10 +178,53 @@ export class PskDecoder {
     get afc() {
         return this.afcOn;
     }
+    // Turned off on a station, the tone stays where the AFC found it (to a whole
+    // Hz): back on the set one the text would end (owner's report 2026-12-24).
     set afc(on) {
+        if (on === this.afcOn)
+            return;
         this.afcOn = on;
-        if (!on)
-            this.offset = 0;
+        if (on)
+            this.seekLeft = 0; // it follows from where it is
+        else
+            this.settle();
+    }
+    // With the AFC off: looks once for a station near the set tone, as the AFC
+    // does, and then stays on it. Nothing found: the set tone.
+    seek() {
+        if (this.afcOn)
+            return;
+        this.seekLeft = Math.round(SEEK_S * PSK_BAUD[this.speedValue]);
+        this.seekClean = 0;
+    }
+    stopSeeking() {
+        if (this.seekLeft === 0)
+            return;
+        this.seekLeft = 0;
+        this.offset = 0;
+    }
+    get following() {
+        return this.afcOn || this.seekLeft > 0;
+    }
+    // The tone decoded now becomes the set one, when there is a signal on it.
+    settle() {
+        if (this.locked)
+            this.toneValue = Math.round(this.toneNow);
+        this.offset = 0;
+    }
+    seeking() {
+        if (this.seekLeft === 0)
+            return;
+        this.seekLeft--;
+        if (this.qualityValue > AFC_TRACK)
+            this.seekClean++;
+        if (this.seekClean < SEEK_CLEAN && this.seekLeft > 0)
+            return;
+        this.seekLeft = 0;
+        const found = this.locked;
+        this.settle();
+        if (found)
+            this.onFound(this.toneValue);
     }
     // 0..1: how clean the signal is; text shows above the squelch.
     get quality() {
@@ -203,6 +255,7 @@ export class PskDecoder {
         this.reset();
     }
     reset() {
+        this.stopSeeking();
         this.histRe.fill(0);
         this.histIm.fill(0);
         this.histAt = 0;
@@ -257,7 +310,7 @@ export class PskDecoder {
     }
     // One sample at PER_SYMBOL per symbol.
     decimated(re, im) {
-        if (this.afcOn)
+        if (this.following)
             this.gatherSearch(re, im);
         this.mRe[this.mAt] = re;
         this.mIm[this.mAt] = im;
@@ -309,10 +362,11 @@ export class PskDecoder {
             return "";
         const clean = (dRe * dRe - dIm * dIm) / power;
         this.qualityValue += (clean - this.qualityValue) / QUALITY_SYMBOLS;
-        if (this.afcOn && this.qualityValue > AFC_TRACK) {
+        if (this.following && this.qualityValue > AFC_TRACK) {
             const error = Math.atan2(2 * dRe * dIm, dRe * dRe - dIm * dIm) / 2;
             this.move((AFC_GAIN * error * PSK_BAUD[this.speedValue]) / (2 * Math.PI));
         }
+        this.seeking();
         return this.bit(dRe > 0 ? 1 : 0);
     }
     bit(bit) {
