@@ -34,6 +34,7 @@ test("a burst after a stall is taken back to the target at once, without a jump"
   const { p, push, play } = player();
   push(new Float32Array(4800).fill(0.5)); // 100 ms, the first target: playback starts
   play();
+  play(); // faded in by now
   push(new Float32Array(48000).fill(0.5)); // a 1 s burst after a stall
   const out = play();
   assert.ok(p.buffered <= 4800, `buffered ${p.buffered}`);
@@ -63,6 +64,7 @@ test("audio left over the target leaves the buffer in seconds, down to 20 ms abo
   for (; quanta < (15 * 48000) / QUANTUM; quanta++) {
     push(new Float32Array(QUANTUM).fill(0.3));
     const out = play();
+    if (quanta < 2) continue; // fades in
     for (const v of out) assert.ok(Math.abs(v - 0.3) < 1e-6);
     if (quanta === Math.round((5 * 48000) / QUANTUM)) at5 = p.buffered;
   }
@@ -162,4 +164,32 @@ test("more than the ring holds: the newest 2 s stay, in order", () => {
   assert.equal(p.buffered, 96000);
   assert.equal(p.ring[p.read], 500);
   assert.equal(p.ring[(p.read + 95999) % 96000], 96499);
+});
+
+test("the audio fades out before a gap and in after it, a retune starts anew", () => {
+  const { p, push, play } = player();
+  const heard = [];
+  const listen = (quanta) => {
+    for (let i = 0; i < quanta; i++) heard.push(...play());
+  };
+  push(new Float32Array(4800).fill(0.5));
+  listen(50); // plays it all, then silence
+  push(new Float32Array(9600).fill(0.5));
+  listen(50);
+  p.port.onmessage({ data: { type: "flush" } });
+  listen(1);
+  push(new Float32Array(9600).fill(0.5));
+  listen(10);
+  assert.equal(p.underruns, 1);
+  assert.ok(Math.max(...heard) > 0.499); // full level in between
+  // The steepest step up is the 5 ms fade; a retune may cut at once.
+  let up = 0;
+  let down = 0;
+  const retune = 100 * QUANTUM;
+  for (let i = 1; i < heard.length; i++) {
+    up = Math.max(up, heard[i] - heard[i - 1]);
+    if (i !== retune) down = Math.max(down, heard[i - 1] - heard[i]);
+  }
+  assert.ok(heard[0] < 0.01 && up <= 0.5 / 240 + 1e-6, `up ${up}`);
+  assert.ok(down <= 0.5 / 720 + 1e-6, `down ${down}`);
 });

@@ -37,6 +37,10 @@ const CALM_QUANTA = Math.round((60 * 48000) / 128); // a minute
 // until then 200 ms.
 const LIMIT_DEFAULT = 9600;
 const LIMIT_ABOVE_TARGET = 1920; // never closer to the target than 40 ms
+// The audio fades out as the buffer runs empty and in when it goes on: cut
+// within a wave it clicked (audio review 2026-12-23).
+const FADE_OUT = 720; // 15 ms at 48 kHz
+const FADE_IN = 240; // 5 ms
 const SKIP_ABOVE_TARGET = 960; // 20 ms: one audio frame, as they arrive
 const REPORT_EVERY = 64; // quanta of 128 samples: about 0.17 s
 
@@ -53,6 +57,7 @@ class RxPlayer extends AudioWorkletProcessor {
   private write = 0;
   private buffered = 0;
   private playing = false;
+  private gain = 0;
   private quanta = 0;
   private underruns = 0;
   private catchUps = 0;
@@ -81,6 +86,7 @@ class RxPlayer extends AudioWorkletProcessor {
       } else if (data.type === "flush") {
         this.read = this.write = this.buffered = 0;
         this.playing = false;
+        this.gain = 0;
         this.gapFrom = null; // a retune is no gap
       } else if (data.type === "push" && data.samples !== undefined) {
         this.push(data.samples);
@@ -100,6 +106,12 @@ class RxPlayer extends AudioWorkletProcessor {
     }
   }
 
+  // The next sample's gain, with `left` samples in the buffer.
+  private fade(left: number): number {
+    this.gain = Math.min(1, left / FADE_OUT, this.gain + 1 / FADE_IN);
+    return this.gain;
+  }
+
   // Drop the oldest audio down to the target: this quantum fades from where
   // playback was to the new place.
   private catchUp(out: Float32Array): void {
@@ -109,7 +121,8 @@ class RxPlayer extends AudioWorkletProcessor {
     const to = (this.read + jump) % CAPACITY;
     for (let i = 0; i < n; i++) {
       const k = (i + 1) / n;
-      out[i] = this.ring[(from + i) % CAPACITY] * (1 - k) + this.ring[(to + i) % CAPACITY] * k;
+      const sample = this.ring[(from + i) % CAPACITY] * (1 - k) + this.ring[(to + i) % CAPACITY] * k;
+      out[i] = sample * this.fade(this.buffered - i);
     }
     this.read = (to + n) % CAPACITY;
     this.buffered -= jump + n;
@@ -141,6 +154,7 @@ class RxPlayer extends AudioWorkletProcessor {
       this.buffered -= skip;
       for (let i = 0; i < out.length; i++) {
         if (this.buffered === 0) {
+          this.gain = 0;
           this.playing = false; // underrun: wait for the buffer to fill again
           this.underruns++;
           this.gapFrom = this.played + i;
@@ -149,7 +163,7 @@ class RxPlayer extends AudioWorkletProcessor {
           out.fill(0, i);
           break;
         }
-        out[i] = this.ring[this.read];
+        out[i] = this.ring[this.read] * this.fade(this.buffered);
         if (!(hold && i === 0)) {
           this.read = (this.read + 1) % CAPACITY;
           this.buffered--;

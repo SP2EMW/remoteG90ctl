@@ -43,6 +43,15 @@ FRAME_SAMPLES = AUDIO_SAMPLE_RATE * FRAME_MS // 1000
 MARGIN_MIN_MS = 160
 MARGIN_SHRINK_S = 60.0
 TRIM_SLACK = 3
+# What a burst left above the margin (up to TRIM_SLACK) goes a frame at a time,
+# when all this time more than the margin was waiting.
+SURPLUS_S = 0.5
+# The voice does not start or stop within a wave, which clicks, also on the air
+# (audio review 2026-12-23). A margin below FADE_MARGIN frames is too small to
+# tell a gap coming from a frame a little late: then only the start is faded.
+FADE_IN = AUDIO_SAMPLE_RATE * 5 // 1000
+FADE_OUT = AUDIO_SAMPLE_RATE * 15 // 1000
+FADE_MARGIN = 3
 QUEUE_FRAMES = 10  # room above the largest margin
 # The page's "buffer" of the transmit audio (owner's decision 2026-12-21): its
 # start and its most, ms, each 0 to this; the start not above the most.
@@ -190,6 +199,29 @@ class _Gap:
     ended_at: float | None = None  # and the card got one
 
 
+def _fade_in(frame: npt.NDArray[np.int16]) -> npt.NDArray[np.int16]:
+    out = frame.copy()
+    n = min(FADE_IN, len(out))
+    out[:n] = (out[:n] * np.linspace(0.0, 1.0, n)).astype(np.int16)
+    return out
+
+
+def _fade_out(frame: npt.NDArray[np.int16]) -> npt.NDArray[np.int16]:
+    out = frame.copy()
+    n = min(FADE_OUT, len(out))
+    out[-n:] = (out[-n:] * np.linspace(1.0, 0.0, n)).astype(np.int16)
+    return out
+
+
+def _cross(old: npt.NDArray[np.int16], new: npt.NDArray[np.int16]) -> npt.NDArray[np.int16]:
+    """From ``old`` into ``new``: what was between them is left out without a click."""
+    n = min(len(old), len(new))
+    k = np.linspace(0.0, 1.0, n)
+    out = new.copy()
+    out[:n] = (old[:n] * (1.0 - k) + new[:n] * k).astype(np.int16)
+    return out
+
+
 def _drain(frames: FrameQueue) -> None:
     with contextlib.suppress(queue.Empty):
         while True:
@@ -209,6 +241,11 @@ class TxAudio:
         self._default_margins = self._margins(None)
         self._margin_min, self._margin_max = self._default_margins
         self._margin = self._margin_min
+        self._calm_since = time.monotonic()  # the last time the voice ran dry
+        self._surplus_since: float | None = None  # more than the margin waiting since
+        # The voice reaches the card only while the guard's lease is known to
+        # last (``lease_until``); the event that it ended comes a little later.
+        self._lease_until = float("inf")
         self._server_audio = False
         self._queue: FrameQueue = queue.Queue(QUEUE_FRAMES + self._margin_max)
         self._stop_event = threading.Event()
@@ -263,6 +300,10 @@ class TxAudio:
         if margins != (self._margin_min, self._margin_max):
             self._margin_min, self._margin_max = margins
             self._margin = self._margin_min
+            self._calm_since = time.monotonic()
+        self._shrink_margin()  # the time between two transmissions is calm too
+        self._surplus_since = None
+        self._lease_until = float("inf")
         self._queue = queue.Queue(QUEUE_FRAMES + self._margin_max)
         self._server_audio = False
         self._stop_event = threading.Event()
@@ -275,6 +316,10 @@ class TxAudio:
         )
         self._thread.start()
         logger.info("tx_audio_started")
+
+    def lease_until(self, until: float) -> None:
+        """The guard has confirmed the lease up to ``until`` (time.monotonic)."""
+        self._lease_until = until
 
     def end(self, *, play_tail: bool = False) -> None:
         """The lease ended (any reason): nothing more reaches the radio. Returns
@@ -421,23 +466,59 @@ class TxAudio:
         if self._server_audio:
             return
         self._margin = min(self._margin_max, self._margin + 1)
+        self._calm_since = time.monotonic()
         self.ran_dry += 1
         logger.info("tx_audio_ran_dry", extra=kv(margin_ms=self.margin_ms))
 
-    def _trim(self, frames: FrameQueue, margin: int) -> None:
-        """More than the margin waiting (a burst): drop the oldest."""
-        while frames.qsize() > margin + TRIM_SLACK:
-            with contextlib.suppress(queue.Empty):
-                frames.get_nowait()
-                self.dropped += 1
-
-    def _shrink_margin(self, calm_since: float) -> float:
-        """A frame less after MARGIN_SHRINK_S without a gap; the calm starts anew."""
+    def _surplus(self, waiting: int, margin: int) -> int:
+        """How many of ``waiting`` frames to leave out, the oldest first: all over
+        the margin and its slack (a burst); of the slack one at a time, once it
+        has not been needed for SURPLUS_S. So the delay goes back to the margin."""
+        if waiting <= margin:
+            self._surplus_since = None
+            return 0
         now = time.monotonic()
-        if now - calm_since <= MARGIN_SHRINK_S or self._margin <= self._margin_min:
-            return calm_since
-        self._margin -= 1
-        return now
+        if waiting > margin + TRIM_SLACK:
+            self._surplus_since = now
+            return waiting - margin - TRIM_SLACK
+        if self._surplus_since is None:
+            self._surplus_since = now
+        elif now - self._surplus_since >= SURPLUS_S:
+            self._surplus_since = now
+            return 1
+        return 0
+
+    def _shrink_margin(self) -> None:
+        """A frame less for every MARGIN_SHRINK_S since the voice last ran dry."""
+        steps = int((time.monotonic() - self._calm_since) / MARGIN_SHRINK_S)
+        if steps > 0:
+            self._margin = max(self._margin_min, self._margin - steps)
+            self._calm_since += steps * MARGIN_SHRINK_S
+
+    def _voice(
+        self,
+        frames: FrameQueue,
+        frame: npt.NDArray[np.int16],
+        margin: int,
+        *,
+        starts: bool,
+        ending: bool,
+    ) -> tuple[npt.NDArray[np.int16], bool]:
+        """A voice frame as it goes to the card: without what is too much of a
+        delay by now (not at the end of the lease: all of the tail plays), and
+        without a click where the voice starts or stops. True: it was faded out."""
+        newest = frame
+        for _ in range(0 if ending else self._surplus(frames.qsize() + 1, margin)):
+            with contextlib.suppress(queue.Empty):
+                newest = frames.get_nowait()
+                self.dropped += 1
+        if starts:
+            frame = _fade_in(newest)
+        elif newest is not frame:
+            frame = _cross(frame, newest)
+        if margin >= FADE_MARGIN and frames.empty():
+            return _fade_out(frame), True  # nothing after it: a gap, or the end
+        return frame, False
 
     def _log_gap(self, gap: _Gap) -> None:
         """The sound goes on after a gap (owner's request 2026-12-20): how long the
@@ -470,9 +551,9 @@ class TxAudio:
         discard: threading.Event | None = None,
     ) -> None:
         primed = False
-        calm_since = time.monotonic()
         written_at: float | None = None  # the last frame given to the card
         gap: _Gap | None = None
+        starts = True  # the voice starts, or goes on after a gap
         try:
             while True:
                 margin = 0 if self._server_audio else self._margin
@@ -482,23 +563,29 @@ class TxAudio:
                     stop.wait(POLL_S)  # collecting the margin; wakes at once on stop
                     continue
                 primed = True
-                if not self._server_audio and not stop.is_set():
-                    self._trim(frames, margin)
-                    calm_since = self._shrink_margin(calm_since)
+                self._shrink_margin()
                 try:
                     frame = frames.get(timeout=POLL_S)
                 except queue.Empty:
                     if stop.is_set():
                         return  # everything queued has been played
                     primed = False
+                    starts = True
                     if gap is not None and gap.ended_at is not None:
                         self._log_gap(gap)  # the next one before its entry
                         gap = None
                     if gap is None and written_at is not None:
                         gap = _Gap(written_at, self.received, self.dropped)
                         self._ran_dry()
-                        calm_since = time.monotonic()
                     continue
+                if not self._server_audio:
+                    if time.monotonic() >= self._lease_until:
+                        self.dropped += 1  # PTT may be off already (section 3)
+                        starts = True
+                        continue
+                    frame, starts = self._voice(
+                        frames, frame, margin, starts=starts, ending=stop.is_set()
+                    )
                 continuous = written_at is not None
                 if gap is not None and gap.ended_at is None:
                     if stop.is_set():

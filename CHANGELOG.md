@@ -49,6 +49,11 @@ section 11:
 
 ### Safety
 
+- **Voice after the end of the lease:** when a stall of the link outlasted the
+  lease (2 s), the voice held back by it could reach the radio's sound card
+  for a few milliseconds after the guard had released PTT, before the server
+  heard of it. The server now plays the page's voice only as long as the
+  guard's own confirmation of the lease lasts.
 - RTTY, PSK and SSTV: **a page hidden while the lease was being asked for
   went on to transmit**, to the end of the text or picture (a tab changed or a
   phone locked right after TX). It now stops there too, and a lease that comes
@@ -72,6 +77,12 @@ section 11:
   page now tells the server which lines came, and the server sends no more of
   them than the link carries: the waterfall slows down, the audio does not
   wait. On a link that is fast enough nothing changes.
+- Gaps in the audio no longer click, in what is heard and on the air: the
+  sound fades out before a gap and in after it.
+- Transmit audio: after a gap the delay goes back to the buffer's size in a
+  second or two; up to 60 ms more stayed to the end of the transmission. The
+  buffer, grown after gaps, now also shrinks (20 ms a minute) in the time
+  between transmissions; with short ones it never did.
 - Exporting a large station log (10,000 QSOs) held the whole server up for a
   third of a second, with the audio and the lease renewals; it now runs beside
   them.

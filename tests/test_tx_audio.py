@@ -447,6 +447,129 @@ def test_the_margin_shrinks_when_the_voice_comes_in_time(monkeypatch: pytest.Mon
     tx.stop()
 
 
+def level_frame() -> npt.NDArray[np.int16]:
+    return np.full(FRAME_SAMPLES, 10_000, dtype=np.int16)
+
+
+def test_the_voice_fades_at_the_edges_of_a_gap() -> None:
+    """Cut within a wave it clicked, on the air too (audio review 2026-12-23)."""
+    sink = FakeSink()
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    tx.start(owner)
+    for count in (8, 9):  # the first margin, and the one after a gap
+        played = len(sink.frames)
+        for _ in range(count):
+            tx.feed(owner, CODEC_RAW, level_frame().tobytes())
+        wait_for(lambda played=played, count=count: len(sink.frames) == played + count)  # type: ignore[misc]
+        wait_for(lambda count=count: tx.margin_ms == 20 * (count + 1))  # type: ignore[misc]
+    tx.stop()
+    for first, last in ((0, 7), (8, 16)):
+        voice = np.concatenate(sink.frames[first : last + 1]).astype(int)
+        assert voice[0] == voice[-1] == 0
+        assert np.max(voice) == 10_000
+        assert np.max(np.abs(np.diff(voice))) < 100  # was 10,000 at once
+        assert np.all(voice[240:-FRAME_SAMPLES] == 10_000)
+
+
+def test_the_servers_own_signal_is_not_faded() -> None:
+    sink = FakeSink()
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    tx.start(owner)
+    for _ in range(3):
+        tx.feed_pcm(owner, level_frame())
+    tx.stop(play_tail=True)
+    assert np.all(np.concatenate(sink.frames) == 10_000)
+
+
+def test_the_delay_goes_back_to_the_margin_after_a_burst() -> None:
+    """Up to 60 ms above the margin stayed to the end of the transmission
+    (audio review 2026-12-23). What is left out leaves no step in the voice."""
+    sink = PacedSink()
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    tx.start(owner)
+    ramp = np.arange(FRAME_SAMPLES * 400, dtype=np.int64) // 40  # a slow rise
+    frames = ramp.astype(np.int16).reshape(-1, FRAME_SAMPLES)
+    sent = 0
+    for _ in range(8 + 3):
+        tx.feed(owner, CODEC_RAW, frames[sent].tobytes())
+        sent += 1
+    end = time.monotonic() + 6.0
+    seen: list[int] = []
+    while len(seen) < 60 or max(seen[-60:]) > 8:
+        assert time.monotonic() < end, f"still {seen[-5:]} frames waiting"
+        # A frame in for every one played: what waits is 11 less what was left out.
+        if tx.played + 11 > sent:
+            tx.feed(owner, CODEC_RAW, frames[sent].tobytes())
+            sent += 1
+        seen.append(tx._queue.qsize())
+        time.sleep(0.005)
+    assert 2 <= tx.dropped <= 4
+    assert tx.ran_dry == 0
+    tx.stop()
+    voice = np.concatenate(sink.frames[1:]).astype(int)
+    assert np.max(np.abs(np.diff(voice))) <= 5
+
+
+def test_time_between_transmissions_shrinks_the_margin_too() -> None:
+    """It counted from the start of each one: under a minute long, never."""
+    tx = TxAudio(replace(CONFIG, tx_jitter_ms=300.0), sink_factory=lambda _c: FakeSink())
+    tx._margin = 13  # 260 ms, grown before
+    tx._calm_since = time.monotonic() - 125
+    tx.start(object())
+    assert tx.margin_ms == 220  # two whole minutes
+    tx.start(object())
+    assert tx.margin_ms == 220  # the same time does not count twice
+    tx._calm_since = time.monotonic() - 3600
+    tx.start(object())
+    assert tx.margin_ms == 160
+    tx.stop()
+
+
+def test_no_voice_reaches_the_card_past_the_guards_lease() -> None:
+    """Audio review 2026-12-23: a burst right after the lease ran out reached the
+    card before the server heard that the guard had released PTT."""
+    sink = FakeSink()
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    tx.start(owner)
+    tx.lease_until(time.monotonic() - 0.001)
+    for _ in range(12):
+        tx.feed(owner, CODEC_RAW, level_frame().tobytes())
+    wait_for(lambda: tx.dropped == 12)
+    assert sink.frames == []
+    tx.lease_until(time.monotonic() + 2.0)  # renewed after all
+    for _ in range(12):
+        tx.feed(owner, CODEC_RAW, level_frame().tobytes())
+    wait_for(lambda: len(sink.frames) >= 8)
+    tx.stop()
+
+
+async def test_the_voice_may_play_as_long_as_the_guard_renewed_the_lease(
+    web: tuple[System, TestClient[Any, Any], FakeSink],
+) -> None:
+    system, client, _ = web
+    audio = system.core.tx_audio
+    assert audio is not None
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "set_mode", mode="U-D"))["ok"]
+    before = time.monotonic()
+    granted = await ask(ws, "tx_request", purpose="voice")
+    timeout_s = granted["lease_timeout_s"]
+    first = audio._lease_until
+    assert before + timeout_s <= first <= time.monotonic() + timeout_s
+    await asyncio.sleep(0.1)
+    assert audio._lease_until == first  # only a renewal moves it
+    before = time.monotonic()
+    assert (await ask(ws, "tx_renew", lease=granted["lease"]))["ok"]
+    assert before + timeout_s <= audio._lease_until <= time.monotonic() + timeout_s
+    assert (await ask(ws, "tx_renew", lease="wrong"))["error"] == "unknown_lease"
+    assert audio._lease_until < time.monotonic() + timeout_s
+    await ws.close()
+
+
 def test_a_lease_ending_in_a_gap_logs_no_resumption(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO, logger="remoteg90ctl.server.tx_audio")
     sink = FakeSink()
