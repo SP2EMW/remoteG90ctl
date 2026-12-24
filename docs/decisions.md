@@ -606,7 +606,8 @@ PSK until now; QPSK stays out.
   phase reversals and ends with a short unmodulated tone, as the mode is
   used; while the text runs out before its end is asked for, the server sends
   reversals (idle), only during the lease. (The page asks for the end with
-  each text or macro, as for RTTY, so nothing idles on the air today.) The same safeguards as RTTY (AGENTS.md section 10):
+  each text or macro, as for RTTY, so nothing idles on the air today; Enter
+  sends as in D61.) The same safeguards as RTTY (AGENTS.md section 10):
   the lease, the operator watchdog, the duty cycle, the band check, a hidden
   page ends the transmission, the whole signal within 200–2800 Hz (the tone
   ±50 Hz for PSK31, ±100 Hz for PSK63). Macros only on the operator's click;
@@ -1393,6 +1394,16 @@ the browser under a suitable licence; transmit paths are always our own code
 watchdog, the duty cycle, the band check — but unlike FT8 no automation of the
 contact: macros (for ordinary contacts and for contests) transmit only on the
 operator's click.
+
+**Enter sends** (owner, 2026-12-24; RTTY and PSK): Enter in the text field
+starts a transmission of what is typed, with a new line at its end;
+Shift+Enter is a new line. Enter during a transmission adds the text to it.
+Text that comes when the end is already being sent, or that would not fit in
+the 180 s, goes once in the next transmission, with its own lease, right after
+this one; that start does not count as the operator's activity for the
+watchdog. Stop, a hidden page, a lost lease or a refusal starts nothing more:
+text the server has not taken returns to the field, the rest is dropped.
+Each text is sent because the operator pressed Enter; there is no repetition.
 
 ## D60. SSTV reception in the browser
 

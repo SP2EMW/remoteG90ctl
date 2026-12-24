@@ -200,3 +200,18 @@ test("a text too long for one transmission is refused before it, also at a short
   assert.notEqual(tooLong(200, { ok: false }), ""); // the limit not known: AGENTS.md rule 4
   assert.equal(tooLong(100, { ok: false }), "");
 });
+
+test("a transmission that follows by itself is no sign of the operator", async (t) => {
+  const x = setup(t);
+  x.now = 200_000; // the last click was at 0
+  const run = x.tx.begin(false);
+  const got = x.tx.obtain(run);
+  await settle();
+  await x.answer({ ok: true, lease: "A" });
+  await got;
+  x.tx.started(run);
+  x.pass(160_000);
+  assert.deepEqual(x.stops, []);
+  x.pass(500);
+  assert.equal(x.stops.length, 1);
+});

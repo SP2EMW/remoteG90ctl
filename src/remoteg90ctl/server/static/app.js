@@ -36,6 +36,7 @@ import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency
 import { CREDIT, HeardBy, HeardByConsent } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing, tooLong, TxLease } from "./lease.js";
+import { TypedQueue } from "./typed-queue.js";
 import { describeImport, HEARD_BY_CONSENT_KEY, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
 import { LineAcks } from "./line-ack.js";
 import { changesOnly, diffLines } from "./line-diff.js";
@@ -7381,7 +7382,6 @@ async function main() {
 const RTTY_KEY = "rtty";
 const RTTY_TEXT_KEPT = 20000; // characters shown; older text is dropped
 const RTTY_WATCHDOG_MS = 6 * 60 * 1000; // as FT8/FT4 (AGENTS.md section 10)
-const RTTY_TYPE_BATCH_MS = 100; // typed characters go to the server this often
 // RTTY's "zoom": the audio passband beside the dial, as FT8/FT4's view.
 const RTTY_VIEW_HZ = 3200;
 class RttyReceiver {
@@ -7399,7 +7399,7 @@ class RttyReceiver {
     get notReady() {
         if (!this.running)
             return "open the RTTY window first and tune to the net's frequency";
-        if (this.lease !== null || this.starting || this.messageDone !== null)
+        if (this.lease !== null || this.starting || this.queue.pending || this.messageDone !== null)
             return "an RTTY transmission is under way";
         if (this.radio.modeName !== "L-D")
             return "the radio must be in L-D for RTTY";
@@ -7501,10 +7501,19 @@ class RttyReceiver {
             now: () => performance.now(),
         });
         this.ending = false; // RX asked: the rest goes out, then the lease ends
-        this.typed = ""; // typed during a transmission, not yet given to the server
         this.asked = false; // rtty_start sent, and not refused
         this.given = ""; // given to the server in this transmission
         this.keyed = 0; // of which this many are out (rtty_sent)
+        this.status = {}; // the server's, with the guard's limits, at the start
+        this.queue = new TypedQueue({
+            area: this.typeArea,
+            clean: sendable,
+            busy: () => this.lease !== null || this.starting,
+            open: () => this.lease !== null && this.ending && this.messageDone === null,
+            fits: (text) => tooLong(rttySeconds(this.given + text), this.status) === "",
+            give: (text) => this.give(text),
+            transmit: (text, chained) => this.transmit(text, true, chained),
+        });
         this.confirmed = false; // transmitting on the antenna, once per page (D46)
         this.load();
         this.markInput.value = String(this.stored.mark);
@@ -7566,13 +7575,11 @@ class RttyReceiver {
         this.txButton.addEventListener("click", () => {
             // The typed text goes out and the transmission ends after it (owner's
             // request 2026-11-24): no idle carrier while nothing is typed.
-            if (this.lease !== null || this.starting)
+            if (this.lease !== null || this.starting || this.queue.pending)
                 return;
-            if (sendable(this.typeArea.value).trim() === "") {
+            if (!this.queue.enter()) {
                 errorBox.show("RTTY: type the text to send first");
-                return;
             }
-            void this.transmit(this.typeArea.value, true);
         });
         el("rtty-rx").addEventListener("click", () => this.endTx());
         el("rtty-stop").addEventListener("click", () => this.stopTx(""));
@@ -7603,7 +7610,15 @@ class RttyReceiver {
             this.keep();
             this.showMacros();
         });
-        this.typeArea.addEventListener("beforeinput", (e) => this.typing(e));
+        // Enter sends, also during a transmission (owner's request 2026-12-24);
+        // Shift+Enter is a new line.
+        this.typeArea.addEventListener("keydown", (e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.isComposing)
+                return;
+            e.preventDefault();
+            if (!e.repeat)
+                this.queue.enter();
+        });
         for (const kind of ["pointerdown", "keydown"]) {
             document.addEventListener(kind, (e) => {
                 if (isOperatorActivity(e))
@@ -7716,7 +7731,7 @@ class RttyReceiver {
     stop() {
         this.box.hidden = true;
         this.radio.leaveFixedMode("rtty");
-        if (this.lease !== null || this.starting)
+        if (this.lease !== null || this.starting || this.queue.pending)
             this.stopTx("");
         if (!this.running)
             return;
@@ -7886,68 +7901,37 @@ class RttyReceiver {
             errorBox.show(`RTTY macro "${macro.name}": fill in the call (or your name and QTH under "edit macros") first`);
             return;
         }
-        if (this.lease !== null && !this.ending)
-            this.give(text);
-        else if (this.lease === null && !this.starting)
+        if (this.lease === null && !this.starting && !this.queue.pending)
             void this.transmit(text, false);
         else
             errorBox.show(`RTTY macro "${macro.name}": the transmission is finishing; nothing sent (click it again after it ends)`);
     }
     // ---- Transmission
-    // Typing: before a transmission the text area just holds it; during one,
-    // each character goes to the server (in batches of RTTY_TYPE_BATCH_MS) and
-    // cannot be taken back.
-    typing(e) {
-        // Ordinary editing until TX, and again while it finishes: that text waits
-        // for the next transmission (review 2026-11-30, A8).
-        if (this.lease === null || this.ending)
-            return;
-        e.preventDefault();
-        let add = "";
-        if (e.inputType === "insertText" || e.inputType === "insertReplacementText")
-            add = e.data ?? "";
-        else if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")
-            add = "\n";
-        else if (e.inputType === "insertFromPaste")
-            add = e.dataTransfer?.getData("text/plain") ?? e.data ?? "";
-        const text = sendable(add);
-        if (text === "")
-            return;
-        this.typeArea.value += text;
-        this.typed += text;
-        if (this.typeTimer === undefined) {
-            this.typeTimer = window.setTimeout(() => {
-                this.typeTimer = undefined;
-                const batch = this.typed;
-                this.typed = "";
-                if (batch !== "")
-                    this.give(batch);
-            }, RTTY_TYPE_BATCH_MS);
-        }
-    }
-    give(text) {
+    // More text for the transmission under way; false when the server refused it
+    // (its end is already being sent).
+    async give(text) {
         const lease = this.lease;
-        if (lease === null || text === "")
-            return;
+        if (lease === null)
+            return false;
+        const answer = await this.connection.request("rtty_text", { lease, text });
+        if (answer.ok !== true || this.lease !== lease)
+            return false;
         this.given += text;
-        void this.connection.request("rtty_text", { lease, text }).then((answer) => {
-            if (answer.ok !== true && this.lease === lease) {
-                this.stopTx(`RTTY: ${String(answer.message ?? answer.error)}`);
-            }
-        });
+        return true;
     }
-    // Sends `first` and ends the transmission after it. `fromTypeArea`: the
-    // text was typed in the window, which is emptied once it is on its way.
+    // Sends `first` and ends the transmission after it. `typed`: the
+    // text comes from the queue of what was typed in the window; `chained`: it
+    // follows by itself on a transmission that ended.
     // An unexpected error on the way stops and gives the lease back (D9).
-    async transmit(first, fromTypeArea) {
+    async transmit(first, typed, chained = false) {
         try {
-            await this.transmitText(first, fromTypeArea);
+            await this.transmitText(first, typed, chained);
         }
         catch (exc) {
             this.stopTx(`RTTY transmission stopped: ${exc instanceof Error ? exc.message : String(exc)}`);
         }
     }
-    async transmitText(first, fromTypeArea) {
+    async transmitText(first, typed, chained) {
         const text = sendable(first);
         if (!this.running)
             await this.start();
@@ -7959,10 +7943,11 @@ class RttyReceiver {
             if (!this.confirmed)
                 return;
         }
-        const run = this.tx.begin();
+        const run = this.tx.begin(!chained);
         this.txButton.classList.add("transmitting");
         this.txState.textContent = "starting…";
-        const long = tooLong(rttySeconds(text), await this.connection.request("status"));
+        this.status = await this.connection.request("status");
+        const long = tooLong(rttySeconds(text), this.status);
         if (!this.tx.isCurrent(run))
             return; // stopped meanwhile
         if (long !== "") {
@@ -7987,25 +7972,19 @@ class RttyReceiver {
             this.stopTx(`RTTY transmission refused: ${String(answer.message ?? answer.error)}`);
             return;
         }
-        // Typed while it started: already given (or still waiting in `typed`, which
-        // endTx sends); it stays in the echo (review 2026-11-30, A9).
-        this.given = text + this.given;
+        this.given = text;
         this.keyed = 0;
-        if (fromTypeArea)
-            this.typeArea.value = ""; // what was typed is on its way
+        if (typed)
+            this.queue.taken(first);
         this.txState.textContent = "transmitting";
         this.endTx();
+        this.queue.pump(); // typed while it started
     }
     // RX: what waits goes out, then the server says rtty_done and the lease ends.
     endTx() {
         const lease = this.lease;
         if (lease === null || this.ending)
             return;
-        window.clearTimeout(this.typeTimer);
-        this.typeTimer = undefined;
-        if (this.typed !== "")
-            this.give(this.typed);
-        this.typed = "";
         this.ending = true;
         this.txState.textContent = "finishing…";
         void this.connection.request("rtty_end", { lease }).then((answer) => {
@@ -8019,11 +7998,8 @@ class RttyReceiver {
         this.cleanup(why);
     }
     cleanup(why) {
-        window.clearTimeout(this.typeTimer);
-        this.typeTimer = undefined;
         this.tx.forget();
         this.ending = false;
-        this.typed = "";
         // An EmComm message cut short (one sent in full is finished before this).
         // `asked`: the server was given the text, so some of it may have been on
         // the air, also when the answer was not heard any more.
@@ -8034,6 +8010,7 @@ class RttyReceiver {
         this.txButton.classList.remove("transmitting");
         this.txState.textContent = "";
         this.decoder.reset(); // our own signal is not to be decoded
+        this.queue.giveUp();
         if (why !== "")
             errorBox.show(why);
     }
@@ -8048,10 +8025,13 @@ class RttyReceiver {
         }
         else if (message.event === "rtty_done") {
             const lease = this.lease;
-            void this.connection.request("tx_release", { lease });
-            this.append(this.given.slice(this.keyed), true);
-            this.finishMessage({ complete: true, onAir: true, why: "" });
-            this.cleanup("");
+            void this.queue.finished(async () => {
+                const released = this.connection.request("tx_release", { lease });
+                this.append(this.given.slice(this.keyed), true);
+                this.finishMessage({ complete: true, onAir: true, why: "" });
+                this.cleanup("");
+                await released;
+            });
         }
         else if (message.event === "tx_ended") {
             this.cleanup(`RTTY transmission ended: ${String(message.reason)}`);
@@ -8096,7 +8076,7 @@ class PskWindow {
     get notReady() {
         if (!this.running)
             return "open the PSK window first and tune to the net's frequency";
-        if (this.lease !== null || this.starting || this.messageDone !== null)
+        if (this.lease !== null || this.starting || this.queue.pending || this.messageDone !== null)
             return "a PSK transmission is under way";
         if (this.sideband() === null || this.radio.modeName === "USB" || this.radio.modeName === "LSB")
             return "the radio must be in U-D (or L-D) for PSK";
@@ -8192,10 +8172,20 @@ class PskWindow {
             now: () => performance.now(),
         });
         this.ending = false; // RX asked: the rest goes out, then the lease ends
-        this.typed = ""; // typed during a transmission, not yet given to the server
+        this.asked = false; // psk_start sent, and not refused
         this.given = ""; // given to the server in this transmission
         this.keyed = 0; // of which this many are out (psk_sent)
-        this.asked = false; // psk_start sent, and not refused
+        this.keyedSpeed = 31; // of this transmission; the field may change during it
+        this.status = {}; // the server's, with the guard's limits, at the start
+        this.queue = new TypedQueue({
+            area: this.typeArea,
+            clean: pskSendable,
+            busy: () => this.lease !== null || this.starting,
+            open: () => this.lease !== null && this.ending && this.messageDone === null,
+            fits: (text) => tooLong(pskSeconds(this.given + text, this.keyedSpeed), this.status) === "",
+            give: (text) => this.give(text),
+            transmit: (text, chained) => this.transmit(text, true, chained),
+        });
         this.confirmed = false; // transmitting on the antenna, once per page (D46)
         // A message of the EmComm view (D69, D75), sent as any text typed here.
         this.messageDone = null;
@@ -8255,13 +8245,11 @@ class PskWindow {
         });
         this.txButton.addEventListener("click", () => {
             // The typed text goes out and the transmission ends after it, as RTTY.
-            if (this.lease !== null || this.starting)
+            if (this.lease !== null || this.starting || this.queue.pending)
                 return;
-            if (pskSendable(this.typeArea.value).trim() === "") {
+            if (!this.queue.enter()) {
                 errorBox.show("PSK: type the text to send first");
-                return;
             }
-            void this.transmit(this.typeArea.value, true);
         });
         el("psk-rx").addEventListener("click", () => this.endTx());
         el("psk-stop").addEventListener("click", () => this.stopTx(""));
@@ -8293,7 +8281,15 @@ class PskWindow {
             this.keep();
             this.showMacros();
         });
-        this.typeArea.addEventListener("beforeinput", (e) => this.typing(e));
+        // Enter sends, also during a transmission (owner's request 2026-12-24);
+        // Shift+Enter is a new line.
+        this.typeArea.addEventListener("keydown", (e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.isComposing)
+                return;
+            e.preventDefault();
+            if (!e.repeat)
+                this.queue.enter();
+        });
         for (const kind of ["pointerdown", "keydown"]) {
             document.addEventListener(kind, (e) => {
                 if (isOperatorActivity(e))
@@ -8418,7 +8414,7 @@ class PskWindow {
     stop() {
         this.box.hidden = true;
         this.radio.leaveFixedMode("psk");
-        if (this.lease !== null || this.starting)
+        if (this.lease !== null || this.starting || this.queue.pending)
             this.stopTx("");
         if (!this.running)
             return;
@@ -8581,64 +8577,37 @@ class PskWindow {
             errorBox.show(`PSK macro "${macro.name}": fill in the call (or your name and QTH under "edit macros") first`);
             return;
         }
-        if (this.lease !== null && !this.ending)
-            this.give(text);
-        else if (this.lease === null && !this.starting)
+        if (this.lease === null && !this.starting && !this.queue.pending)
             void this.transmit(text, false);
         else
             errorBox.show(`PSK macro "${macro.name}": the transmission is finishing; nothing sent (click it again after it ends)`);
     }
     // ---- Transmission
-    // Typing: before a transmission the text area just holds it; during one,
-    // each character goes to the server (in batches) and cannot be taken back.
-    typing(e) {
-        if (this.lease === null || this.ending)
-            return;
-        e.preventDefault();
-        let add = "";
-        if (e.inputType === "insertText" || e.inputType === "insertReplacementText")
-            add = e.data ?? "";
-        else if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")
-            add = "\n";
-        else if (e.inputType === "insertFromPaste")
-            add = e.dataTransfer?.getData("text/plain") ?? e.data ?? "";
-        const text = pskSendable(add);
-        if (text === "")
-            return;
-        this.typeArea.value += text;
-        this.typed += text;
-        if (this.typeTimer === undefined) {
-            this.typeTimer = window.setTimeout(() => {
-                this.typeTimer = undefined;
-                const batch = this.typed;
-                this.typed = "";
-                if (batch !== "")
-                    this.give(batch);
-            }, RTTY_TYPE_BATCH_MS);
-        }
-    }
-    give(text) {
+    // More text for the transmission under way; false when the server refused it
+    // (its end is already being sent).
+    async give(text) {
         const lease = this.lease;
-        if (lease === null || text === "")
-            return;
+        if (lease === null)
+            return false;
+        const answer = await this.connection.request("psk_text", { lease, text });
+        if (answer.ok !== true || this.lease !== lease)
+            return false;
         this.given += text;
-        void this.connection.request("psk_text", { lease, text }).then((answer) => {
-            if (answer.ok !== true && this.lease === lease)
-                this.stopTx(`PSK: ${String(answer.message ?? answer.error)}`);
-        });
+        return true;
     }
-    // Sends `first` and ends the transmission after it. `fromTypeArea`: the
-    // text was typed in the window, which is emptied once it is on its way.
+    // Sends `first` and ends the transmission after it. `typed`: the
+    // text comes from the queue of what was typed in the window; `chained`: it
+    // follows by itself on a transmission that ended.
     // An unexpected error on the way stops and gives the lease back.
-    async transmit(first, fromTypeArea) {
+    async transmit(first, typed, chained = false) {
         try {
-            await this.transmitText(first, fromTypeArea);
+            await this.transmitText(first, typed, chained);
         }
         catch (exc) {
             this.stopTx(`PSK transmission stopped: ${exc instanceof Error ? exc.message : String(exc)}`);
         }
     }
-    async transmitText(first, fromTypeArea) {
+    async transmitText(first, typed, chained) {
         const text = pskSendable(first);
         if (!this.running)
             await this.start();
@@ -8657,10 +8626,11 @@ class PskWindow {
             if (!this.confirmed)
                 return;
         }
-        const run = this.tx.begin();
+        const run = this.tx.begin(!chained);
         this.txButton.classList.add("transmitting");
         this.txState.textContent = "starting…";
-        const long = tooLong(pskSeconds(text, speed), await this.connection.request("status"));
+        this.status = await this.connection.request("status");
+        const long = tooLong(pskSeconds(text, speed), this.status);
         if (!this.tx.isCurrent(run))
             return; // stopped meanwhile
         if (long !== "") {
@@ -8679,23 +8649,20 @@ class PskWindow {
             this.stopTx(`PSK transmission refused: ${String(answer.message ?? answer.error)}`);
             return;
         }
-        this.given = text + this.given;
+        this.given = text;
+        this.keyedSpeed = speed;
         this.keyed = 0;
-        if (fromTypeArea)
-            this.typeArea.value = ""; // what was typed is on its way
+        if (typed)
+            this.queue.taken(first);
         this.txState.textContent = "transmitting";
         this.endTx();
+        this.queue.pump(); // typed while it started
     }
     // RX: what waits goes out, then the server says psk_done and the lease ends.
     endTx() {
         const lease = this.lease;
         if (lease === null || this.ending)
             return;
-        window.clearTimeout(this.typeTimer);
-        this.typeTimer = undefined;
-        if (this.typed !== "")
-            this.give(this.typed);
-        this.typed = "";
         this.ending = true;
         this.txState.textContent = "finishing…";
         void this.connection.request("psk_end", { lease }).then((answer) => {
@@ -8709,11 +8676,8 @@ class PskWindow {
         this.cleanup(why);
     }
     cleanup(why) {
-        window.clearTimeout(this.typeTimer);
-        this.typeTimer = undefined;
         this.tx.forget();
         this.ending = false;
-        this.typed = "";
         // An EmComm message cut short (one sent in full is finished before this).
         // `asked`: the server was given the text, so some of it may have been on
         // the air, also when the answer was not heard any more.
@@ -8724,6 +8688,7 @@ class PskWindow {
         this.txButton.classList.remove("transmitting");
         this.txState.textContent = "";
         this.decoder.reset(); // our own signal is not to be decoded
+        this.queue.giveUp();
         if (why !== "")
             errorBox.show(why);
     }
@@ -8738,10 +8703,13 @@ class PskWindow {
         }
         else if (message.event === "psk_done") {
             const lease = this.lease;
-            void this.connection.request("tx_release", { lease });
-            this.append(this.given.slice(this.keyed), true);
-            this.finishMessage({ complete: true, onAir: true, why: "" });
-            this.cleanup("");
+            void this.queue.finished(async () => {
+                const released = this.connection.request("tx_release", { lease });
+                this.append(this.given.slice(this.keyed), true);
+                this.finishMessage({ complete: true, onAir: true, why: "" });
+                this.cleanup("");
+                await released;
+            });
         }
         else if (message.event === "tx_ended") {
             this.cleanup(`PSK transmission ended: ${String(message.reason)}`);

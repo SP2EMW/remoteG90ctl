@@ -120,11 +120,12 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   Messages go out by RTTY, PSK or JS8 after a preview, on your click.
   A list of the stations in the net with the last contact, and the hand-over of the duty.
 - **RTTY** (45.45 baud, 170 Hz): reception in the browser, with a right click on
-  the waterfall setting the tones (a left click tunes); transmitting what you type and macros for
+  the waterfall setting the tones (a left click tunes); transmitting what you type (Enter sends, also during a
+  transmission) and macros for
   ordinary contacts and contests, keyed by the server within the page's lease.
 - **PSK31 and PSK63:** reception in the browser, one signal at a time, chosen
   with a right click on the waterfall and followed by the AFC; the window sets
-  the radio to U-D. Transmitting what you type and macros, keyed by the
+  the radio to U-D. Transmitting what you type (Enter, as in RTTY) and macros, keyed by the
   server within the page's lease, as RTTY.
 - **SSTV:** pictures decoded in the browser, with a list of the usual SSTV
   frequencies; sending pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36) from the same

@@ -52,9 +52,17 @@ section 11:
   (`loop_stall`, was 0.5 s). `tx_audio_resumed` now counts all the voice that
   came and was dropped after a gap, and leaves out of `silent_ms` what the
   card still played.
+- RTTY and PSK: **Enter sends** what is typed, with a new line at its end;
+  Shift+Enter is a new line. Enter during a transmission adds the text to it;
+  text that comes too late, or does not fit in the 180 s, goes in the next
+  one. After Stop the text the server had not taken is back in the field.
 
 ### Safety
 
+- RTTY and PSK: text sent with Enter too late for one transmission starts
+  **one more transmission right after it**, with its own lease and all the
+  limits. That start does not count as the operator's activity for the
+  6-minute watchdog. Stop, a hidden page or a lost lease starts nothing more.
 - **Voice after the end of the lease:** when a stall of the link outlasted the
   lease (2 s), the voice held back by it could reach the radio's sound card
   for a few milliseconds after the guard had released PTT, before the server

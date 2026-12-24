@@ -183,9 +183,24 @@ def test_bad_text_and_overflow_are_refused() -> None:
     assert signal.add("a\r\nb") == 3  # CR LF is one new line
     with pytest.raises(PskError, match=str(QUEUE_MAX)):
         signal.add("x" * QUEUE_MAX)
+
+
+def test_text_joins_until_the_tail_begins() -> None:
+    signal = PskTransmitter(1000, 31, -10)
+    signal.add("AB")
     signal.end()
+    while signal.sent < 1:
+        signal.frame()
+    waited = signal.waiting
+    assert signal.add("CD") == waited + 2  # after the end was asked for
+    while signal.sent < 4:
+        assert not signal.done
+        signal.frame()
     with pytest.raises(PskError, match="ending"):
-        signal.add("more")
+        signal.add("E")  # the tail is being keyed
+    while not signal.done:
+        signal.frame()
+    assert signal.sent == 4
 
 
 # ---- The server: only a browser, only within its lease
