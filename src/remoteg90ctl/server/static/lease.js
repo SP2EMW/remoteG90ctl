@@ -36,10 +36,12 @@ export class TxLease {
     operatorActive() {
         this.lastActivity = this.deps.now();
     }
-    // A new attempt, after the operator's click; its number.
-    begin() {
+    // A new attempt, after the operator's click; its number. `byOperator` false:
+    // it follows by itself on one that ended, which is no sign of the operator.
+    begin(byOperator = true) {
         this.opening = true;
-        this.operatorActive();
+        if (byOperator)
+            this.operatorActive();
         return ++this.run;
     }
     isCurrent(run) {

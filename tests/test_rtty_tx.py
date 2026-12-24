@@ -155,9 +155,24 @@ def test_bad_text_and_overflow_are_refused() -> None:
     signal.add("A" * QUEUE_MAX)
     with pytest.raises(RttyError, match="at most"):
         signal.add("B")
+
+
+def test_text_joins_until_the_tail_begins() -> None:
+    signal = RttyTransmitter(2125, False, -10)
+    signal.add("AB")
     signal.end()
+    while signal.sent < 1:
+        signal.frame()
+    waited = signal.waiting
+    assert signal.add("CD") == waited + 2  # after the end was asked for
+    while signal.sent < 4:
+        assert not signal.done
+        signal.frame()
     with pytest.raises(RttyError, match="ending"):
-        signal.add("C")
+        signal.add("E")  # the tail is being keyed
+    while not signal.done:
+        signal.frame()
+    assert signal.sent == 4
 
 
 # ---- Keying at the card's pace
@@ -249,6 +264,22 @@ async def test_the_page_keys_text_within_its_lease(web: Any) -> None:  # noqa: F
     assert peak <= 32767 * 10 ** (-6 / 20) + 1  # the server's limiter (audio.tx_peak_dbfs)
     assert (await ask(ws, "tx_release", lease=lease))["ok"]
     assert not system.ptt_active
+    await ws.close()
+
+
+async def test_text_after_the_end_was_asked_for_joins_the_transmission(web: Any) -> None:  # noqa: F811
+    _, client, sink, _ = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    lease, answer = await start(ws, text="CQ DE SP2EMW\n")
+    assert answer["ok"], answer
+    assert (await ask(ws, "rtty_end", lease=lease))["ok"]
+    assert (await ask(ws, "rtty_text", lease=lease, text="PSE K\n"))["ok"]
+    done = await events(ws, "rtty_done")
+    assert done["sent"] == len("CQ DE SP2EMW\nPSE K\n")
+    assert "PSE K" in demodulate(np.concatenate(sink.frames), 2125)
+    late = await ask(ws, "rtty_text", lease=lease, text="LATE")
+    assert late["error"] == "invalid_value"
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
     await ws.close()
 
 

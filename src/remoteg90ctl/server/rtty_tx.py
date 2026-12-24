@@ -159,8 +159,11 @@ class RttyTransmitter:
         return len(self._text)
 
     def add(self, text: object) -> int:
-        """Queues text; the number waiting. RttyError for bad text or overflow."""
-        if self._ending:
+        """Queues text; the number waiting. RttyError for bad text or overflow.
+
+        Also after ``end``, until the last character is out and the tail begins.
+        """
+        if self._tail_queued:
             raise RttyError("invalid_value", "the transmission is ending")
         clean = clean_text(text)
         if len(self._text) + len(clean) > QUEUE_MAX:

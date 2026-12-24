@@ -122,11 +122,12 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   podglądzie, na Twoje kliknięcie. Lista stacji w sieci z ostatnim kontaktem
   i przekazanie dyżuru.
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
-  przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz, i makra do zwykłych łączności oraz
+  przyciskiem w wodospad ustawia tony (lewym stroi radio); nadawanie tego, co piszesz
+  (Enter wysyła, także w trakcie nadawania), i makra do zwykłych łączności oraz
   zawodów, kluczowane przez serwer w dzierżawie strony.
 - **PSK31 i PSK63:** odbiór w przeglądarce, jeden sygnał naraz, wybierany
   kliknięciem prawym przyciskiem w wodospad i śledzony przez AFC; okno
-  ustawia radio na U-D. Nadawanie tego, co piszesz, i makra, kluczowane
+  ustawia radio na U-D. Nadawanie tego, co piszesz (Enter, jak w RTTY), i makra, kluczowane
   przez serwer w dzierżawie strony, jak w RTTY.
 - **SSTV:** obrazy dekodowane w przeglądarce, z listą zwyczajowych
   częstotliwości SSTV; nadawanie obrazów (Martin 1 i 2, Scottie 1 i 2, Robot 36) z tego
