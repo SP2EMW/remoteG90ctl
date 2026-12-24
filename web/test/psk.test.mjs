@@ -335,6 +335,26 @@ test("the first characters after a fade are shown", () => {
   assert.ok(shown >= 32, `${shown} of 36`);
 });
 
+test("a bare carrier is told from PSK", () => {
+  const carrier = (s) => new Float32Array(RATE * s).map((_, i) => 0.3 * Math.cos((2 * Math.PI * 1005 * i) / RATE));
+  for (const speed of [31, 63]) {
+    const decoder = new PskDecoder(RATE);
+    decoder.speed = speed;
+    decoder.push(addNoise(carrier(4), 0.1));
+    assert.ok(decoder.locked && decoder.carrier, `${speed}: a carrier`);
+    // PSK never: idle, and text with the longest codes and the shortest.
+    const audio = addNoise(signal(`          ${"\u007f~}|".repeat(6)}${TEXT}eeeeeeee`, { speed }), 0.1);
+    const psk = new PskDecoder(RATE);
+    psk.speed = speed;
+    for (let i = 0; i < audio.length - RATE / 2; i += 2400) {
+      psk.push(audio.subarray(i, i + 2400));
+      assert.ok(!psk.carrier, `${speed}: at ${i / RATE} s`);
+    }
+    decoder.push(audio.subarray(0, RATE * 3));
+    assert.ok(!decoder.carrier, `${speed}: PSK after a carrier`);
+  }
+});
+
 test("noise alone prints nothing", () => {
   const noise = addNoise(new Float32Array(RATE * 30), 0.3, 7);
   const { text } = decode(noise);

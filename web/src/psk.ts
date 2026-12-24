@@ -100,6 +100,12 @@ const SIDE_LINE = 2; // a line this many times weaker than one half the speed aw
 // Of several signals the one near the set tone is taken: one this far off
 // counts for half its power.
 const AFC_NEAR_HZ: Readonly<Record<PskSpeed, number>> = { 31: 10, 63: 20 };
+// The part of the symbols that are reversals, averaged over about this many
+// seconds: text has at least one in six, idle nothing else. Below CARRIER it
+// is a bare carrier, as clean in phase as the best signal (owner's report
+// 2026-12-24): shown after about 2 s.
+const REVERSALS_S = 1;
+const CARRIER = 0.05;
 // A station that fades is not lost: for this long after a clean signal the
 // AFC jumps only to a line found at one place (within HOLD_NEAR_HZ) this many
 // searches in a row, not to the noise (owner's report 2026-12-24).
@@ -153,6 +159,7 @@ export class PskDecoder {
   private prevRe = 0;
   private prevIm = 0;
   private qualityValue = 0;
+  private reversals = 0.5;
   private hold = 0; // searches left of HOLD_S
   private seenHz = 0; // the offset the last searches found, and how many of them
   private seenCount = 0;
@@ -263,6 +270,11 @@ export class PskDecoder {
     return this.qualityValue > SQUELCH;
   }
 
+  // A clean signal without PSK: a carrier, no reversals in it.
+  get carrier(): boolean {
+    return this.locked && this.reversals < CARRIER;
+  }
+
   private configure(): void {
     const symbol = this.workRate / PSK_BAUD[this.speedValue];
     this.down = Math.max(1, Math.round(symbol / PER_SYMBOL));
@@ -300,6 +312,7 @@ export class PskDecoder {
     this.prevRe = 0;
     this.prevIm = 0;
     this.qualityValue = 0;
+    this.reversals = 0.5;
     this.hold = 0;
     this.seenCount = 0;
     this.waiting = [];
@@ -398,6 +411,7 @@ export class PskDecoder {
       const error = Math.atan2(2 * dRe * dIm, dRe * dRe - dIm * dIm) / 2;
       this.move((AFC_GAIN * error * PSK_BAUD[this.speedValue]) / (2 * Math.PI));
     }
+    this.reversals += ((dRe > 0 ? 0 : 1) - this.reversals) / (REVERSALS_S * PSK_BAUD[this.speedValue]);
     this.seeking();
     const text = this.judged();
     this.bit(dRe > 0 ? 1 : 0);

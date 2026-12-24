@@ -88,6 +88,8 @@ section 11:
   them.
 - The simulator's sound card takes sound at a card's pace: every voice
   transmission on the simulator had gaps.
+- PSK: a bare carrier is shown as "carrier, no PSK" after about 2 s; it was
+  "signal 99 %" with no text, as if the decoder had stopped.
 - PSK reception of weak signals: in a fade the AFC stays on the station (it
   jumped to the noise, up to 20 Hz off); it goes to another one at once when
   that is clear, else after about a second of it at one place; a click takes
