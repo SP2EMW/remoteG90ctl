@@ -37,6 +37,7 @@ import { CREDIT, HeardBy, HeardByConsent } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing, tooLong, TxLease } from "./lease.js";
 import { TypedQueue } from "./typed-queue.js";
+import { UsualList } from "./usual-frequencies.js";
 import { describeImport, HEARD_BY_CONSENT_KEY, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
 import { LineAcks } from "./line-ack.js";
 import { changesOnly, diffLines } from "./line-diff.js";
@@ -7505,6 +7506,7 @@ class RttyReceiver {
         this.given = ""; // given to the server in this transmission
         this.keyed = 0; // of which this many are out (rtty_sent)
         this.status = {}; // the server's, with the guard's limits, at the start
+        this.usual = null; // the frequency list, once the window is set up
         this.queue = new TypedQueue({
             area: this.typeArea,
             clean: sendable,
@@ -7530,6 +7532,19 @@ class RttyReceiver {
                 this.append(text, false); // not our own signal
         };
         modeWindows.set("rtty", () => this.stop());
+        this.usual = new UsualList(el("rtty-freq"), "RTTY", {
+            dialHz: () => this.radio.frequencyHz,
+            markHz: () => this.stored.mark,
+            transmitting: () => this.lease !== null || this.starting || this.queue.pending,
+            tune: (hz, mode) => {
+                // The frequency first, then the window's mode for it (as a cluster spot).
+                this.radio.tuneTo(hz, true);
+                if (mode !== this.radio.intendedMode)
+                    this.radio.requestMode(mode);
+            },
+            refused: () => errorBox.show("RTTY: the frequency stays while transmitting"),
+        });
+        this.radio.retuneListeners.push(() => window.setTimeout(() => this.usual?.show(), 0)); // once the new one is read
         this.openButton.addEventListener("click", () => void this.start());
         el("rtty-close").addEventListener("click", () => this.stop());
         this.zoomButton.addEventListener("click", () => this.setZoom(!this.zoomed));
@@ -7687,6 +7702,7 @@ class RttyReceiver {
         if (`${this.stored.mark} ${this.stored.reverse}` !== tones)
             this.decoder.setTones(this.stored.mark, this.stored.reverse);
         this.decoder.afc = this.stored.afc;
+        this.usual?.show(); // the mark may have moved
         this.showMarks();
     }
     // -1 when audio frequencies lie below the dial (LSB, L-D), +1 above (USB,
@@ -7704,6 +7720,7 @@ class RttyReceiver {
             return;
         this.radio.enterFixedMode("rtty", (hz) => windowModeFor("RTTY", hz));
         this.box.hidden = false;
+        this.usual?.show();
         if (this.running)
             return;
         if (this.listening === null) {
@@ -8177,6 +8194,7 @@ class PskWindow {
         this.keyed = 0; // of which this many are out (psk_sent)
         this.keyedSpeed = 31; // of this transmission; the field may change during it
         this.status = {}; // the server's, with the guard's limits, at the start
+        this.usual = null; // the frequency list, once the window is set up
         this.queue = new TypedQueue({
             area: this.typeArea,
             clean: pskSendable,
@@ -8213,6 +8231,19 @@ class PskWindow {
         };
         this.toneInput.addEventListener("input", () => this.decoder.stopSeeking()); // typed: exactly this tone
         modeWindows.set("psk", () => this.stop());
+        this.usual = new UsualList(el("psk-freq"), "PSK", {
+            dialHz: () => this.radio.frequencyHz,
+            markHz: () => 0,
+            transmitting: () => this.lease !== null || this.starting || this.queue.pending,
+            tune: (hz, mode) => {
+                // The frequency first, then the window's mode for it (as a cluster spot).
+                this.radio.tuneTo(hz, true);
+                if (mode !== this.radio.intendedMode)
+                    this.radio.requestMode(mode);
+            },
+            refused: () => errorBox.show("PSK: the frequency stays while transmitting"),
+        });
+        this.radio.retuneListeners.push(() => window.setTimeout(() => this.usual?.show(), 0)); // once the new one is read
         this.openButton.addEventListener("click", () => void this.start());
         el("psk-close").addEventListener("click", () => this.stop());
         this.zoomButton.addEventListener("click", () => this.setZoom(!this.zoomed));
@@ -8388,6 +8419,7 @@ class PskWindow {
             return;
         this.radio.enterFixedMode("psk", (hz) => windowModeFor("PSK", hz));
         this.box.hidden = false;
+        this.usual?.show();
         if (this.running)
             return;
         if (this.listening === null) {

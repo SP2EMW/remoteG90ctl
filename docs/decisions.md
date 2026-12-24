@@ -1294,8 +1294,9 @@ automatic change made so far is allowed):
     with the signal on the tone set in the PSK window). Nothing is brought back afterwards, and
     nothing scans the list.
 
-Seek, tuning by a click on the waterfall and the SSB dialog's "This computer"
-are the operator's own actions.
+Seek, tuning by a click on the waterfall, a choice from the frequency list of
+the SSTV, RTTY or PSK window (the mode as in point 4) and the SSB dialog's
+"This computer" are the operator's own actions.
 
 **Why:** the operator must know what the radio does. A program that changes
 settings by itself (scanning, band hopping, measuring, matching a mode) can

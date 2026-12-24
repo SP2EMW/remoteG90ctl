@@ -56,6 +56,10 @@ section 11:
   Shift+Enter is a new line. Enter during a transmission adds the text to it;
   text that comes too late, or does not fit in the 180 s, goes in the next
   one. After Stop the text the server had not taken is back in the field.
+- RTTY and PSK windows: a **frequency list** of where the mode is usually
+  heard (a custom, not an allocation). A choice tunes the radio: for PSK the
+  dial in U-D, for RTTY in L-D so that the listed frequency falls on the mark
+  tone set. Nothing is tuned during a transmission.
 
 ### Safety
 

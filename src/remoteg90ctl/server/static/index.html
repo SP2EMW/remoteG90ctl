@@ -236,6 +236,7 @@
   <aside id="rtty" hidden aria-label="RTTY reception">
     <div id="rtty-title"><span>RTTY</span> <button id="rtty-close" type="button" title="Close (reception stops)" aria-label="Close">×</button></div>
     <div id="rtty-controls">
+      <label title="Where RTTY is usually heard: a custom, not an allocation. The frequencies are of the mark tone; the radio is tuned so that it falls on the mark set here. Listen first; the band plan of your region decides.">frequency <select id="rtty-freq"><option value="">other</option></select></label>
       <label title="Audio frequency of the mark tone, Hz; the space tone is 170 Hz above it. A right click on the waterfall or spectrum sets the pair around the click (a left click tunes the radio)">mark <input id="rtty-mark" class="num" type="number" min="300" max="2500" step="1" value="2125" enterkeyhint="done"> Hz</label>
       <label title="Reverse: swap mark and space, for a station sending the other way round"><input type="checkbox" id="rtty-reverse"> REV</label>
       <label title="AFC: follow a station up to about 100 Hz off the set tones, and a shift other than 170 Hz (200 by some); the orange lines show the tones decoded. Off: only the set tones (e.g. with stations close together). Transmission stays on the set tones."><input type="checkbox" id="rtty-afc"> AFC</label> <span id="rtty-afc-offset"></span>
@@ -269,6 +270,7 @@
   <aside id="psk" hidden aria-label="PSK">
     <div id="psk-title"><span translate="no">PSK</span> <button id="psk-close" type="button" title="Close (reception stops)" aria-label="Close">×</button></div>
     <div id="psk-controls">
+      <label title="Where PSK31 and PSK63 are usually heard: a custom, not an allocation. Dial frequency, U-D; the stations are up to about 3 kHz above it. Listen first; the band plan of your region decides.">frequency <select id="psk-freq"><option value="">other</option></select></label>
       <label title="Audio frequency of the signal, Hz. A right click on the waterfall or spectrum sets it (a left click tunes the radio)">tone <input id="psk-tone" class="num" type="number" min="250" max="2750" step="1" value="1000" enterkeyhint="done"> Hz</label>
       <label title="Speed: PSK31 (31.25 baud) or PSK63 (62.5 baud)">speed <select id="psk-speed" translate="no"><option value="31">PSK31</option><option value="63">PSK63</option></select></label>
       <label title="AFC: find and follow a station up to 30 Hz (PSK31) or 60 Hz (PSK63) off the set tone; the orange lines show the signal decoded. A much stronger station within about 50 Hz (PSK31) or 80 Hz (PSK63) may draw it away: then set the tone exactly and turn the AFC off. Turned off on a station, the tone stays on it. Off: only the set tone; a right click on the waterfall looks once for the station there and sets the tone on it"><input type="checkbox" id="psk-afc"> <span translate="no">AFC</span></label> <span id="psk-afc-offset"></span>
