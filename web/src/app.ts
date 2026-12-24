@@ -122,6 +122,7 @@ import {
 import { countryOf, otherPlaces } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
 import { CwSkimmer, splitCalls, type Skimmed } from "./cw.js";
+import { calibrationResult, correctionInUse } from "./calibration.js";
 import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder, pskSendable, type PskSpeed } from "./psk.js";
 import { makeFloating } from "./floating.js";
 import {
@@ -3000,6 +3001,57 @@ class AboutWindow {
 // not come up. Nothing is sent before the operator has seen the changes.
 const CONFIG_POLL_MS = 2000;
 const CONFIG_WAIT_MS = 150_000;
+
+// The waterfall's frequency scale measured on a carrier the operator tuned to
+// (decisions.md D76): nothing is corrected before "Apply".
+class WaterfallCalibration {
+  private readonly dialog = el<HTMLDialogElement>("calibration-dialog");
+  private readonly button = el<HTMLButtonElement>("calibrate");
+  private readonly result = el<HTMLElement>("calibration-result");
+  private readonly inUse = el<HTMLElement>("calibration-in-use");
+  private readonly applyButton = el<HTMLButtonElement>("calibration-apply");
+  private readonly resetButton = el<HTMLButtonElement>("calibration-reset");
+  private correctionHz: number | null = null;
+
+  constructor(private readonly connection: Connection) {
+    this.button.hidden = false;
+    this.button.addEventListener("click", () => void this.measure());
+    this.applyButton.addEventListener("click", () => void this.set(this.correctionHz));
+    this.resetButton.addEventListener("click", () => void this.set(null));
+    el<HTMLButtonElement>("calibration-close").addEventListener("click", () => this.dialog.close());
+  }
+
+  private async measure(): Promise<void> {
+    this.button.disabled = true;
+    this.button.textContent = "measuring…";
+    const answer = await this.connection.request("waterfall_calibration_measure");
+    const status = await this.connection.request("status");
+    this.button.disabled = false;
+    this.button.textContent = "calibrate";
+    const { text, correctionHz } = calibrationResult(answer);
+    this.result.textContent = text;
+    this.correctionHz = correctionHz;
+    this.applyButton.hidden = correctionHz === null;
+    this.showInUse((status.iq as Record<string, unknown> | null | undefined)?.correction_hz);
+    this.dialog.showModal();
+  }
+
+  private showInUse(hz: unknown): void {
+    this.inUse.textContent = correctionInUse(hz);
+    this.resetButton.hidden = typeof hz !== "number";
+  }
+
+  private async set(correctionHz: number | null): Promise<void> {
+    const answer = await this.connection.request("waterfall_calibration_set", { correction_hz: correctionHz });
+    if (answer.ok !== true) {
+      this.result.textContent = `Not changed: ${String(answer.message ?? answer.error)}.`;
+      return;
+    }
+    this.result.textContent = correctionHz === null ? "Back to the scale of the configuration." : "Corrected.";
+    this.applyButton.hidden = true;
+    this.showInUse(answer.correction_hz);
+  }
+}
 
 class ConfigUpload {
   private readonly dialog = el<HTMLDialogElement>("config-dialog");
@@ -7530,6 +7582,7 @@ async function main(): Promise<void> {
   installLevelControls(view);
   installSpikeControl(view);
   installColorControl(view);
+  if (account.admin) new WaterfallCalibration(connection);
   const listening = installAudioControls(connection, radio);
   installTxControls(connection);
   // After the transmit controls: it chains their connection handlers.

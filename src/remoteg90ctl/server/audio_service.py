@@ -83,6 +83,10 @@ STALL_S = 2.0
 SourceFactory = Callable[[AudioConfig], FrameSource]
 
 
+class AudioCaptureError(Exception):
+    """No sound of the receiver to measure."""
+
+
 class AudioBusyError(Exception):
     """Another browser is listening."""
 
@@ -148,6 +152,10 @@ class AudioService:
         self._last_frames_at = 0.0
         self._error: str | None = "not started"
         self.listener: Listener | None = None
+        # The sound being gathered by capture(), how much is wanted, and its end.
+        self._captured: list[npt.NDArray[np.float32]] | None = None
+        self._capture_samples = 0
+        self._capture_done: asyncio.Event = asyncio.Event()
         # Receive audio lost on the way, and what of it is in the log already.
         self._lost_blocks = 0
         self._link_dropped = 0
@@ -287,6 +295,26 @@ class AudioService:
             if listener.encoder is not None:
                 listener.encoder.close()
 
+    # Measurement (server/calibration.py)
+
+    async def capture(self, seconds: float) -> npt.NDArray[np.float32]:
+        """The next ``seconds`` of the receive audio, as the card gives it."""
+        if self._source is None:
+            raise AudioCaptureError(f"no receive audio: {self._error}")
+        if self._captured is not None:
+            raise AudioCaptureError("a measurement is already in progress")
+        captured: list[npt.NDArray[np.float32]] = []
+        self._captured = captured
+        self._capture_samples = round(seconds * AUDIO_SAMPLE_RATE)
+        self._capture_done.clear()
+        try:
+            await asyncio.wait_for(self._capture_done.wait(), seconds + 5.0)
+        except TimeoutError:
+            raise AudioCaptureError("the receive audio stopped") from None
+        finally:
+            self._captured = None
+        return np.concatenate(captured)
+
     # Frames
 
     def _from_source_thread(self, frames: Frames) -> None:
@@ -304,6 +332,11 @@ class AudioService:
     def _process(self, frames: Frames, received_utc: float) -> None:
         self._pending -= 1
         mono = frames[:, 0] if frames.ndim == 2 else frames
+        if self._captured is not None and self._capture_samples > 0:
+            self._captured.append(mono.astype(np.float32))
+            self._capture_samples -= len(mono)
+            if self._capture_samples <= 0:
+                self._capture_done.set()
         pcm = np.clip(mono * 32767.0, -32768, 32767).astype(np.int16)
         self._track_time(received_utc - (len(self._buffer) + len(pcm)) / AUDIO_SAMPLE_RATE)
         self._buffer = np.concatenate((self._buffer, pcm))

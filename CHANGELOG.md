@@ -38,6 +38,12 @@ section 11:
 - EmComm: PSK in the station's own list of frequencies; "Set radio" sets U-D
   with the signal on the tone set in the PSK window.
 
+- Waterfall: **"calibrate"** (administrator, D76) puts its frequency scale in
+  line with the audio: with one steady carrier heard in U-D or L-D the server
+  compares its place in both for 10 s, shows how far the waterfall is off and
+  corrects it on "Apply", at once and for every band and mode; "Reset" goes
+  back to the configuration's scale. The radio is not changed and nothing is
+  transmitted.
 - The server's log has more about gaps in the audio: a gap in a signal the
   server makes (FT8/FT4, JS8, RTTY, PSK, SSTV: `tx_signal_gap`), receive audio
   lost before the page got it (`rx_audio_lost`: the card, the server, the

@@ -411,6 +411,16 @@
       <button type="button" id="config-apply">Apply and restart</button>
     </div>
   </dialog>
+  <dialog id="calibration-dialog" aria-label="Waterfall calibration">
+    <h2>Waterfall calibration</h2>
+    <p id="calibration-result" role="status"></p>
+    <p id="calibration-in-use"></p>
+    <div class="dialog-buttons">
+      <button type="button" id="calibration-close">Close</button>
+      <button type="button" id="calibration-reset" title="Back to the scale of the configuration ([iq.center_offset_hz])">Reset</button>
+      <button type="button" id="calibration-apply" title="Corrects the waterfall for the whole station, at once; kept after a restart">Apply</button>
+    </div>
+  </dialog>
   <dialog id="heard-dialog" aria-label="Heard by">
     <h2>Heard by</h2>
     <p>This shows which stations reported your FT8 and FT4 signals to PSK Reporter. For it this browser connects to a service on the internet that is not a part of this program: <strong>mqtt.pskreporter.info</strong>, run by volunteers.</p>
@@ -630,6 +640,7 @@
       <label title="DX cluster spots of the last 15 minutes, as filtered in the DX cluster window, written at the top of the spectrum; a click on a call tunes to it"><input type="checkbox" id="spots-show"> spots</label>
       <label title="No waterfall lines while transmitting or tuning: less data on the link then. The radio's I/Q output does not show the transmitted signal anyway."><input type="checkbox" id="waterfall-pause-tx"> pause on TX</label>
       <button id="colors-open" type="button" title="The waterfall's colors, in a window">colors</button>
+      <button id="calibrate" type="button" hidden title="Puts the waterfall's frequency scale in line with the audio, so that a click on a station gives its exact tone. First tune the radio in U-D or L-D so that you hear one steady carrier (a plain tone of 200-2800 Hz, e.g. a time signal station such as RWM or WWV); its exact frequency does not matter. A click then listens for 10 s and shows how far the waterfall is off; it is corrected only when you press Apply. One measurement holds for all bands and modes. It changes nothing in the radio and does not transmit. Administrator only">calibrate</button>
     </fieldset>
     <div class="col-handle" data-bar="1" role="separator" aria-orientation="vertical" title="Drag to change the widths of the blocks beside it; double-click: default widths"></div>
     <fieldset id="rx-dsp" title="Listening, and the processing of the received audio in this browser (stage 8)">

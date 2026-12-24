@@ -41,6 +41,8 @@ FORBIDDEN = "forbidden"
 INTERNAL_ERROR = "internal_error"
 IQ_UNAVAILABLE = "iq_unavailable"
 IQ_OFF = 'no I/Q input: no [iq] section, or [iq] source = "none"'
+# The waterfall was not measured (D76): the message says why.
+CALIBRATION_FAILED = "calibration_failed"
 AUDIO_UNAVAILABLE = "audio_unavailable"
 AUDIO_BUSY = "audio_busy"
 # Setting the RF power (D44): no safety.max_rf_power_w, or the radio reports
@@ -111,6 +113,9 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "port_open": frozenset(),
     "radio_resume": frozenset(),
     "iq_record": frozenset({"seconds"}),
+    # The waterfall's frequency scale measured on a carrier, and corrected (D76).
+    "waterfall_calibration_measure": frozenset(),
+    "waterfall_calibration_set": frozenset({"correction_hz"}),
     # WebSocket only (docs/server-protocol.md): binary waterfall lines.
     "waterfall_subscribe": frozenset({"bins", "speed", "level_step", "pause_tx", "acks"}),
     "waterfall_unsubscribe": frozenset(),
@@ -253,6 +258,9 @@ REQUEST_PERMISSIONS: dict[str, Permission] = {
     # Fills the disk (17 MB per 30 s): the administrator and the CLI only
     # (security review 2026-11-14, Z9).
     "iq_record": Permission.ADMIN,
+    # One scale for the whole station (D76).
+    "waterfall_calibration_measure": Permission.ADMIN,
+    "waterfall_calibration_set": Permission.ADMIN,
     "waterfall_subscribe": Permission.RECEIVE,
     "waterfall_unsubscribe": Permission.RECEIVE,
     "audio_subscribe": Permission.RECEIVE,
