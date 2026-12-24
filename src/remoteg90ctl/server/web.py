@@ -977,10 +977,15 @@ def _stage(where: ConfigFiles, data: bytes) -> None:
 LEASE_KEEPING = frozenset({"tx_renew", "tx_release"})
 
 
-def _lease_keeping(text: str) -> bool:
-    """Whether a text request renews or releases a lease; anything unparsable is not."""
+# Answered beside the page's other requests too: takes about 10 s (D76).
+LONG_REQUESTS = frozenset({"waterfall_calibration_measure"})
+
+
+def _not_in_order(text: str) -> bool:
+    """Whether a text request renews or releases a lease, or takes long;
+    anything unparsable does not."""
     try:
-        return parse_request(text.encode()).type in LEASE_KEEPING
+        return parse_request(text.encode()).type in LEASE_KEEPING | LONG_REQUESTS
     except RequestError:
         return False
 
@@ -1097,7 +1102,7 @@ class _WebClient:
                 self._ended("bad_message")
                 break
             self._count("received", len(message.data))
-            if _lease_keeping(message.data):
+            if _not_in_order(message.data):
                 # Renewing or releasing the lease never waits behind this page's
                 # other requests: one waiting for the radio (up to a CAT timeout
                 # each, in the shared CAT queue) would hold a renewal back past

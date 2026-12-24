@@ -34,12 +34,16 @@ from remoteg90ctl.checklist_record import RECORD as CHECKLIST_RECORD
 from remoteg90ctl.checklist_record import checklist_state
 from remoteg90ctl.civ import AGC_MODES, NB_LEVEL_STEPS, RF_GAIN_MAX, RF_GAIN_MIN, Mode
 from remoteg90ctl.config import Backend, Config, IqSourceKind
-from remoteg90ctl.iq.dsp import Spectrum
+from remoteg90ctl.iq.dsp import Spectrum, frames_to_iq
 from remoteg90ctl.logging_setup import kv
-from remoteg90ctl.server import emcomm_freq, js8_relay
+from remoteg90ctl.server import calibration, emcomm_freq, js8_relay
 from remoteg90ctl.server.accounts import AccountsError, AccountStore
 from remoteg90ctl.server.alc import level_to_display
-from remoteg90ctl.server.audio_service import FRAME_TX_AUDIO, AudioService
+from remoteg90ctl.server.audio_service import (
+    FRAME_TX_AUDIO,
+    AudioCaptureError,
+    AudioService,
+)
 from remoteg90ctl.server.audio_service import HEADER as TX_HEADER
 from remoteg90ctl.server.callsign import looks_like_callsign
 from remoteg90ctl.server.cat import SILENT_MESSAGE, Cat, CatError
@@ -87,6 +91,7 @@ from remoteg90ctl.server.protocol import (
     ALL_PERMISSIONS,
     ATU_MISMATCH,
     AUDIO_UNAVAILABLE,
+    CALIBRATION_FAILED,
     CLOCK_NOT_SYNCHRONIZED,
     CONFIG_CHANGING,
     DUMMY_LOAD_REQUIRED,
@@ -380,6 +385,9 @@ class ServerCore:
     # one only; taken by sstv_start. Made at the first picture.
     _sstv_pictures: "dict[str, tuple[str, SstvMode, Rgb]] | None" = None
     _config_change_until: float | None = None  # monotonic (D72)
+    # The waterfall's correction measured on a carrier (D76); None: none.
+    calibration_hz: float | None = None
+    _calibrating = False
     _tuning = False  # an antenna tuning the guard has not ended yet (D74)
 
     def __init__(
@@ -1219,8 +1227,8 @@ class ServerCore:
                 return self._account_request(request)
             case "log_list" | "log_worked" | "log_add" | "log_update" | "log_delete":
                 return self._log_request(session, request)
-            case "iq_record":
-                return await self._iq_record(request)
+            case "iq_record" | "waterfall_calibration_measure" | "waterfall_calibration_set":
+                return await self._iq_request(request)
             case _:
                 return await self._dispatch_transmit(session, request)
 
@@ -1368,7 +1376,7 @@ class ServerCore:
     def _iq_status(self) -> dict[str, object] | None:
         """``status.iq``: the I/Q input, the switched-off one, or None without [iq]."""
         if self.iq is not None:
-            return self.iq.status()
+            return {**self.iq.status(), "correction_hz": self.calibration_hz}
         iq = self._config.iq
         if iq is None:
             return None
@@ -1379,6 +1387,11 @@ class ServerCore:
             "sample_rate": iq.sample_rate,
             "passband_hz": {mode: list(edges) for mode, edges in iq.passband_hz.items()},
         }
+
+    async def _iq_request(self, request: Request) -> Message:
+        if request.type == "iq_record":
+            return await self._iq_record(request)
+        return await self._waterfall_calibration(request)
 
     async def _iq_record(self, request: Request) -> Message:
         seconds = request.fields.get("seconds")
@@ -1396,6 +1409,101 @@ class ServerCore:
         return ok(
             request.id, path=str(path), sample_rate=iq.sample_rate, sample_bits=iq.sample_bits
         )
+
+    async def _waterfall_calibration(self, request: Request) -> Message:
+        """The waterfall's frequency scale (D76). Measuring changes nothing; the
+        correction applies when the administrator sets it (null: none)."""
+        if self.iq is None:
+            return error(request.id, IQ_UNAVAILABLE, IQ_OFF)
+        if request.type == "waterfall_calibration_measure":
+            try:
+                measured = await self._measure_waterfall(self.iq)
+            except (calibration.CalibrationError, IqUnavailableError, AudioCaptureError) as exc:
+                return error(request.id, CALIBRATION_FAILED, str(exc))
+            logger.info(
+                "waterfall_measured",
+                extra=kv(
+                    correction_hz=measured.correction_hz,
+                    in_use_hz=self.calibration_hz,
+                    spread_hz=measured.spread_hz,
+                ),
+            )
+            return ok(
+                request.id,
+                correction_hz=measured.correction_hz,
+                in_use_hz=self.calibration_hz,
+                tone_hz=measured.tone_hz,
+                spread_hz=measured.spread_hz,
+            )
+        hz = request.fields.get("correction_hz")
+        if hz is not None and (
+            isinstance(hz, bool)
+            or not isinstance(hz, int | float)
+            or not abs(hz) <= calibration.MAX_CORRECTION_HZ
+        ):
+            most = f"{calibration.MAX_CORRECTION_HZ:g}"
+            return error(
+                request.id, INVALID_VALUE, f"'correction_hz' must be -{most} to {most}, or null"
+            )
+        correction = None if hz is None else float(hz)
+        try:
+            calibration.save(
+                self._config.server.state_dir, correction, self.iq.config.center_offset_hz
+            )
+        except OSError as exc:
+            return error(request.id, INVALID_VALUE, f"not saved: {exc}")
+        self.calibration_hz = correction
+        logger.warning("waterfall_calibrated", extra=kv(correction_hz=correction))
+        return ok(request.id, correction_hz=correction)
+
+    async def _measure_waterfall(self, iq: IqService) -> calibration.Measured:
+        """The carrier heard now, in the audio and in the I/Q; the radio must
+        stay as it is and receive."""
+        side = {"USB": 1, "LSB": -1}.get(base_mode(self.radio_mode) or "")
+        if side is None or self.radio_hz is None:
+            raise calibration.CalibrationError("set the radio to U-D or L-D first")
+        if self.audio is None:
+            raise calibration.CalibrationError("no receive audio on this server")
+        if self._calibrating:
+            raise calibration.CalibrationError("a measurement is already in progress")
+
+        def problem() -> str | None:
+            if self.transmitting or self.rf_active:
+                return "the radio transmits"
+            if (self.radio_hz, self.radio_mode) != radio:
+                return "the radio was retuned during the measurement"
+            return None
+
+        radio = (self.radio_hz, self.radio_mode)
+        self._calibrating = True
+        both = asyncio.gather(
+            self.audio.capture(calibration.MEASURE_S), iq.capture(calibration.MEASURE_S)
+        )
+        try:
+            while True:
+                if (why := problem()) is not None:
+                    raise calibration.CalibrationError(why)
+                done, _ = await asyncio.wait({both}, timeout=0.1)
+                if done:
+                    break
+            audio, frames = both.result()
+            config = iq.config
+            return await asyncio.to_thread(
+                lambda: calibration.measure(
+                    audio,
+                    frames_to_iq(
+                        frames, swap_channels=config.swap_channels, invert_q=config.invert_q
+                    ),
+                    config.sample_rate,
+                    side=side,
+                    offset_hz=config.center_offset_hz.get(base_mode(radio[1]) or "", 0.0),
+                )
+            )
+        finally:
+            both.cancel()
+            with contextlib.suppress(asyncio.CancelledError, IqUnavailableError, AudioCaptureError):
+                await both
+            self._calibrating = False
 
     # Transmit lease relay
 
@@ -2899,6 +3007,9 @@ class ServerCore:
         """Lines from the I/Q input to the browsers; computed only while one watches."""
         if self.iq is None:
             return None
+        self.calibration_hz = calibration.load(
+            self._config.server.state_dir, self.iq.config.center_offset_hz
+        )
         hub = WaterfallHub(self._waterfall_center, self.iq.config.sample_rate)
         self.iq.on_line = self._on_iq_line
         self.iq.wanted = hub.wanted
@@ -2965,9 +3076,11 @@ class ServerCore:
             return None, False
         offsets = self.iq.config.center_offset_hz
         mode = base_mode(self.radio_mode)
+        centre = self.radio_hz + (self.calibration_hz or 0.0)
         if mode is None or mode not in offsets:
-            return float(self.radio_hz), False
-        return self.radio_hz + offsets[mode], True
+            # Without the configured offsets a calibration holds for SSB alone.
+            return centre, self.calibration_hz is not None and mode in ("USB", "LSB")
+        return centre + offsets[mode], True
 
     async def _follow_radio(self) -> None:
         """Read frequency and mode, and the other VFO and the settings (tuner,

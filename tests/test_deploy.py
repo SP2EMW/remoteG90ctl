@@ -23,6 +23,7 @@ from remoteg90ctl.checklist_record import RECORD
 from remoteg90ctl.config import load_config
 from remoteg90ctl.server import (
     accounts,
+    calibration,
     cluster,
     emcomm,
     emcomm_freq,
@@ -1305,6 +1306,7 @@ def test_restore_knows_every_file_the_server_keeps() -> None:
         emcomm.EMCOMM_FILE,
         emcomm_freq.FREQUENCIES_FILE,
         js8_mailbox.MAILBOX_FILE,
+        calibration.CALIBRATION_FILE,
         js8_relay.RELAY_FILE,
         logbook.LOGBOOK_FILE,
         mixer.OUTPUT_FILE,

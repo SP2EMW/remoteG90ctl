@@ -563,6 +563,30 @@ outside. No locator or no frequency reading means refusal.
   band, and a lease could key for a moment before the check after the grant
   ended it.
 
+## D76. The waterfall calibrated on a carrier
+
+**Decision** (owner, 2026-12-24): a "calibrate" button under Waterfall, for the
+administrator. The operator tunes the radio to a steady carrier in U-D or L-D;
+the server compares, second by second for 10 s, where it lies in the receive
+audio and in the I/Q, and shows the difference. "Apply" corrects the scale at
+once; "Reset" returns to the configuration's.
+
+- **Why:** `[iq.center_offset_hz]` was measured against an instrument with an
+  error of its own (g90-measurements.md, item 2a). On 2026-12-24 signals were
+  drawn about 20 Hz too low, so a click on a PSK station set the tone that far
+  off.
+- **The carrier's frequency need not be known.** Audio and I/Q come from the
+  same reception: an error of the radio's oscillator, drift and Doppler shift
+  are the same in both. So one correction serves every band; it is added to
+  the configured offset of every mode, whose differences are the CW pitch and
+  the like. The radio's own dial error is not corrected.
+- **Kept beside the configuration**, which the server cannot write (D72), with
+  the offsets it was measured for: when those change, it no longer applies, so
+  that the same error is not corrected twice.
+- **Refused** without one clear, steady carrier, when the radio is retuned or
+  transmits meanwhile, and for more than 100 Hz.
+- It changes nothing in the radio (D64) and has no path to transmitting.
+
 ## D75. PSK31 and PSK63: reception in the browser, transmission from the server
 
 **Decision** (owner, 2026-12-23): BPSK at 31.25 baud (PSK31) and 62.5 baud

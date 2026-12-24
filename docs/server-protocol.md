@@ -83,6 +83,8 @@ Messages have the same envelope as the guard protocol:
 | `port_open` | — | `port` |
 | `radio_resume` | — | — ; the radio is on: ask it again after `radio_silent` (D74) |
 | `iq_record` | `seconds` (0 < s ≤ 30) | `path`, `sample_rate`, `sample_bits`; records raw I/Q to a WAV file on the server (measurement tool, `AGENTS.md` section 8) |
+| `waterfall_calibration_measure` | — | after about 10 s `correction_hz` (to add to `[iq.center_offset_hz]`), `in_use_hz` (the one in use, or `null`), `tone_hz` (the carrier in the audio), `spread_hz`; changes nothing. Needs one steady carrier heard in USB/LSB/U-D/L-D; `calibration_failed` with the reason otherwise, also when the radio is retuned or transmits meanwhile (D76). A page's other requests do not wait for it |
+| `waterfall_calibration_set` | `correction_hz` (-100 to 100, or `null`: none) | `correction_hz`; applies at once to the lines' centre frequency and is kept on the server |
 
 Mode codes and the set of modes the G90 accepts are UNVERIFIED (AGENTS.md
 section 8). Changing frequency or mode during a transmission is refused
@@ -209,7 +211,7 @@ in `server/protocol.py`); a request without it is answered with `forbidden`:
 | `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete`, `emcomm_stations`, `emcomm_station_in`, `emcomm_station_heard`, `emcomm_station_out`, `emcomm_station_remove`, `emcomm_hand_over` (the station's EmComm log, D69) |
 | `tune` | `atu_tune` (an antenna tuning transmits a short carrier, decisions.md D43) |
 | `transmit` | `tx_request`, `tx_renew`, `tx_release`, `ft8_transmit`, `js8_transmit`, `js8_mailbox_delivered`, `rtty_start`, `rtty_text`, `rtty_end`, `psk_start`, `psk_text`, `psk_end`, `tx_unlock`, `port_open`, `set_tx_output` |
-| `admin` | `server_restart`, `iq_record` (fills the disk), `log_subscribe`, `log_unsubscribe` (the server's log shows logins), `cluster_config`, `cluster_set` (which DX cluster, and with which callsign), `js8_relay_set` (relay for the whole station), `emcomm_frequency_add`, `emcomm_frequency_delete` (the station's emergency frequencies, D69) — the administrator, i.e. the first account, and the CLI |
+| `admin` | `server_restart`, `iq_record` (fills the disk), `waterfall_calibration_measure`, `waterfall_calibration_set` (one scale for the station, D76), `log_subscribe`, `log_unsubscribe` (the server's log shows logins), `cluster_config`, `cluster_set` (which DX cluster, and with which callsign), `js8_relay_set` (relay for the whole station), `emcomm_frequency_add`, `emcomm_frequency_delete` (the station's emergency frequencies, D69) — the administrator, i.e. the first account, and the CLI |
 
 Clients of the Unix socket (members of group `remoteg90ctl`) have every
 permission, `accounts` included (decisions.md D24.11). A browser has none until
@@ -227,7 +229,8 @@ then not computed, to save CPU), `level_dbfs` (mean power of the last block,
 after correction; while idle straight from the card),
 `overruns` (card overflows), `dropped_blocks` (blocks dropped because the
 server fell behind), `center_offset_hz` and `calibrated` (`false` until the
-centre offset has been measured and configured). A source that cannot be
+centre offset has been measured and configured), `correction_hz` (the
+correction measured with "calibrate", D76, or `null`). A source that cannot be
 opened, or stops delivering, is retried every 5 s; the page shows `error` over
 the waterfall and asks for `status` again until lines come.
 
@@ -497,7 +500,7 @@ Reading only — no process is signalled or changed.
 | 1 | u8 | flags: bit 0 = centre frequency calibrated (offset known for the mode); bit 1 = blanked (taken while the radio transmits or just after, not a receive line) |
 | 2 | u16 | number of bins `n` |
 | 4 | u32 | line sequence number |
-| 8 | f64 | centre frequency in Hz (CAT frequency + `iq.center_offset_hz` of the mode), NaN if unknown |
+| 8 | f64 | centre frequency in Hz (CAT frequency + `iq.center_offset_hz` of the mode + the calibration, D76), NaN if unknown |
 | 16 | f32 | span in Hz (the sample rate) |
 | 20 | f32 | dB value of byte 0 |
 | 24 | f32 | dB value of byte 255 |

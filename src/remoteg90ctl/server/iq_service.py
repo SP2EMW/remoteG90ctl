@@ -176,8 +176,8 @@ class IqService:
 
     # Recording (measurement tool, AGENTS.md section 8)
 
-    async def record(self, seconds: float) -> Path:
-        """Record ``seconds`` of raw card frames to a WAV file; return its path."""
+    async def capture(self, seconds: float) -> Frames:
+        """The next ``seconds`` of raw card frames."""
         if not 0 < seconds <= MAX_RECORD_S:
             raise ValueError(f"seconds must be between 0 and {MAX_RECORD_S:g}")
         if self._source is None or not self._source.alive:
@@ -190,12 +190,16 @@ class IqService:
         self._record_done = asyncio.get_running_loop().create_future()
         try:
             await asyncio.wait_for(self._record_done, seconds + 5.0)
-            frames = np.concatenate(self._recording)[: self._record_frames]
+            return np.concatenate(self._recording)[: self._record_frames]
         except TimeoutError:
             raise IqUnavailableError("no I/Q data arrived during the recording") from None
         finally:
             self._recording = None
             self._record_done = None
+
+    async def record(self, seconds: float) -> Path:
+        """Record ``seconds`` of raw card frames to a WAV file; return its path."""
+        frames = await self.capture(seconds)
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         path = self.config.recordings_dir / f"iq-{stamp}-{self.config.sample_rate}.wav"
         try:

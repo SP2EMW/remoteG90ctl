@@ -590,6 +590,10 @@ sudo apt install libportaudio2
    częstotliwość z radia. Pomarańczowa plakietka „scale not calibrated”
    (skala nieskalibrowana) —
    dla bieżącego trybu brak wpisu w `[iq.center_offset_hz]`.
+   Jeśli sygnały nie leżą tam, gdzie je słychać (w oknie PSK pomarańczowe linie
+   stoją obok stacji), administrator stroi się w U-D na stałą nośną i klika
+   „calibrate” w sekcji Waterfall; „Apply” poprawia skalę dla wszystkich pasm
+   i trybów (`docs/decisions.md` D76).
    Jasny pas przy VFO to pasmo odbioru bieżącego trybu z `[iq.passband_hz]`.
    G90 nie podaje i nie przyjmuje swojego filtra przez CAT (`docs/decisions.md`
    D37). Pola filtra „from” (od) i „to” (do) obok widma odbioru przesuwają pas na ekranie tak, żeby

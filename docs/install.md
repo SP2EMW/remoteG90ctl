@@ -615,7 +615,10 @@ sudo apt install libportaudio2
    Tuning during a transmission is refused (a message in the error window). The scale follows the VFO (read every 0.5 s, also after turning
    the knob). The red line is the frequency from the radio. An orange "scale
    not calibrated" badge — there is no entry in `[iq.center_offset_hz]` for
-   the current mode. The light band at the VFO is the receive passband of the
+   the current mode. If signals are not where they are heard (in the PSK window
+   the orange lines stand beside the station), the administrator tunes to a
+   steady carrier in U-D and presses "calibrate" under Waterfall; "Apply"
+   corrects the scale for every band and mode (`docs/decisions.md` D76). The light band at the VFO is the receive passband of the
    current mode from `[iq.passband_hz]`. The G90 neither reports nor accepts
    its filter over CAT (`docs/decisions.md` D37). The "from" and "to"
    filter fields beside the receive audio spectrum move the band on the
