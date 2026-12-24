@@ -100,6 +100,17 @@ const SIDE_LINE = 2; // a line this many times weaker than one half the speed aw
 // Of several signals the one near the set tone is taken: one this far off
 // counts for half its power.
 const AFC_NEAR_HZ: Readonly<Record<PskSpeed, number>> = { 31: 10, 63: 20 };
+// A station that fades is not lost: for this long after a clean signal the
+// AFC jumps only to a line found at one place (within HOLD_NEAR_HZ) this many
+// searches in a row, not to the noise (owner's report 2026-12-24).
+const HOLD_S = 10;
+const HOLD_SEARCHES = 4;
+const HOLD_NEAR_HZ = 1.5;
+const HOLD_SURE = 30; // a line this many times the average power is no noise: at once
+// A character shows when the quality was above the squelch at it or this many
+// symbols later: the quality is of the symbols before, so after a fade the
+// first good characters would be cut.
+const JUDGE_SYMBOLS = 12;
 // A click with the AFC off: the station is looked for once, for at most this
 // long, and the tone stays on it after this many clean symbols (long enough
 // for the search to put right a lock half the speed off).
@@ -142,6 +153,10 @@ export class PskDecoder {
   private prevRe = 0;
   private prevIm = 0;
   private qualityValue = 0;
+  private hold = 0; // searches left of HOLD_S
+  private seenHz = 0; // the offset the last searches found, and how many of them
+  private seenCount = 0;
+  private waiting: { char: string; quality: number; left: number }[] = []; // JUDGE_SYMBOLS
   private bits = "";
   private zeros = 0;
   // The signal before the matched filter, for the search.
@@ -198,6 +213,7 @@ export class PskDecoder {
   set afc(on: boolean) {
     if (on === this.afcOn) return;
     this.afcOn = on;
+    this.hold = 0;
     if (on) this.seekLeft = 0; // it follows from where it is
     else this.settle();
   }
@@ -208,6 +224,7 @@ export class PskDecoder {
     if (this.afcOn) return;
     this.seekLeft = Math.round(SEEK_S * PSK_BAUD[this.speedValue]);
     this.seekClean = 0;
+    this.hold = 0;
   }
 
   stopSeeking(): void {
@@ -283,6 +300,9 @@ export class PskDecoder {
     this.prevRe = 0;
     this.prevIm = 0;
     this.qualityValue = 0;
+    this.hold = 0;
+    this.seenCount = 0;
+    this.waiting = [];
     this.bits = "";
     this.zeros = 0;
     this.searchAt = 0;
@@ -379,22 +399,33 @@ export class PskDecoder {
       this.move((AFC_GAIN * error * PSK_BAUD[this.speedValue]) / (2 * Math.PI));
     }
     this.seeking();
-    return this.bit(dRe > 0 ? 1 : 0);
+    const text = this.judged();
+    this.bit(dRe > 0 ? 1 : 0);
+    return text;
   }
 
-  private bit(bit: 0 | 1): string {
+  // The characters whose JUDGE_SYMBOLS are over, without those in noise.
+  private judged(): string {
+    let text = "";
+    for (const c of this.waiting) {
+      if (--c.left === 0 && Math.max(c.quality, this.qualityValue) > SQUELCH) text += c.char;
+    }
+    while (this.waiting.length > 0 && this.waiting[0].left === 0) this.waiting.shift();
+    return text;
+  }
+
+  private bit(bit: 0 | 1): void {
     if (bit === 1) {
       if (this.zeros === 1) this.bits += "0";
       this.zeros = 0;
       this.bits += "1";
       if (this.bits.length > 12) this.bits = ""; // no code is longer: noise
-      return "";
+      return;
     }
-    if (++this.zeros < 2) return "";
-    const code = this.bits;
+    if (++this.zeros < 2) return;
+    const char = this.bits === "" ? "" : varicodeChar(this.bits);
     this.bits = "";
-    if (code === "" || !this.locked) return "";
-    return varicodeChar(code);
+    if (char !== "") this.waiting.push({ char, quality: this.qualityValue, left: JUDGE_SYMBOLS });
   }
 
   private move(hz: number): void {
@@ -444,6 +475,8 @@ export class PskDecoder {
       Math.max(line(bin - side), line(bin + side)) <= SIDE_LINE * p &&
       Math.max(line(bin - 2 * side), line(bin + 2 * side)) <= p / 2;
     if (this.qualityValue > AFC_TRACK) {
+      this.hold = Math.round((HOLD_S * PER_SYMBOL * PSK_BAUD[this.speedValue]) / SEARCH_EVERY);
+      this.seenCount = 0;
       // Half the speed off, reversals look like a clean carrier: the true
       // signal is then the line beside this one, with this and the one
       // beyond it as its side lines, alike and weaker.
@@ -468,7 +501,16 @@ export class PskDecoder {
         best = bin;
       }
     }
-    if (best !== 0) this.retune(best * binHz);
+    if (this.hold > 0) this.hold--;
+    if (best === 0) this.seenCount = 0;
+    else if (this.hold === 0 || power[(best + SEARCH_FFT) % SEARCH_FFT] > HOLD_SURE * average || this.steady(this.offset + best * binHz)) this.retune(best * binHz);
+  }
+
+  // Whether the last HOLD_SEARCHES searches found a line at this offset.
+  private steady(hz: number): boolean {
+    this.seenCount = this.seenCount > 0 && Math.abs(hz - this.seenHz) < HOLD_NEAR_HZ ? this.seenCount + 1 : 1;
+    this.seenHz = hz;
+    return this.seenCount >= HOLD_SEARCHES;
   }
 
   // A jump of the frequency mixed to. The samples kept were mixed with the

@@ -88,6 +88,12 @@ section 11:
   them.
 - The simulator's sound card takes sound at a card's pace: every voice
   transmission on the simulator had gaps.
+- PSK reception of weak signals: in a fade the AFC stays on the station (it
+  jumped to the noise, up to 20 Hz off); it goes to another one at once when
+  that is clear, else after about a second of it at one place; a click takes
+  it at once. The squelch no
+  longer cuts the first good characters after a fade; the text shows about
+  0.4 s later (PSK63: 0.2 s).
 - PSK: turning the AFC off no longer loses the station: the tone stays where
   the AFC found it (it went back to the one set before, and the text ended).
   With the AFC off, a right click on the waterfall looks once for the station
