@@ -25,6 +25,7 @@ from remoteg90ctl.iq.dsp import quantize
 from remoteg90ctl.server.accounts import AccountStore
 from remoteg90ctl.server.emcomm import EmcommLog
 from remoteg90ctl.server.js8_mailbox import Mailbox
+from remoteg90ctl.server.line_flow import ACK, FRAME_LINE_ACK, START_LINES
 from remoteg90ctl.server.logbook import Logbook
 from remoteg90ctl.server.main import StartupError, check_startup
 from remoteg90ctl.server.outbox import Outbox
@@ -41,6 +42,7 @@ from remoteg90ctl.server.waterfall import (
     coarser,
     decode_header,
     encode_line,
+    line_seq,
     pool_bins,
 )
 from remoteg90ctl.server.web import (
@@ -284,6 +286,52 @@ async def test_subscribed_browser_receives_lines(
     assert line["span_hz"] == 48_000
     assert line["center_hz"] == 7_074_000  # simulator VFO; no offset configured
     assert line["calibrated"] is False
+    await ws.close()
+
+
+async def test_no_more_lines_than_the_page_acknowledges(
+    web: tuple[System, TestClient[Any, Any]],
+) -> None:
+    """Audio review 2026-12-23: on a slow link the lines piled up before the
+    audio and the answers. A page that acknowledges gets a few, then waits."""
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    response = await ask(ws, "waterfall_subscribe", bins=256, acks=True)
+    assert response["acks"] is True
+    assert await lines_within(ws, 1.0) == START_LINES
+    assert (await ask(ws, "status"))["ok"]  # answers do not wait
+    await ws.send_bytes(b"\x06")  # not an acknowledgement: ignored
+    await ws.send_bytes(ACK.pack(FRAME_LINE_ACK, 0, 0, 2**31))  # nor one of a line sent
+    assert await lines_within(ws, 0.3) == 0
+    assert (await ask(ws, "waterfall_subscribe", bins=256))["acks"] is False
+    assert await lines_within(ws, 1.0) > 10  # without them every line, as before
+    await ws.close()
+
+
+async def test_a_page_that_acknowledges_gets_every_line(
+    web: tuple[System, TestClient[Any, Any]],
+) -> None:
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    assert (await ask(ws, "waterfall_subscribe", bins=256, acks=True))["ok"]
+    seqs = []
+    while len(seqs) < 40:
+        message = await ws.receive(timeout=5)
+        if message.type is WSMsgType.BINARY and message.data[0] == 0x01:
+            seqs.append(line_seq(message.data))
+            await ws.send_bytes(ACK.pack(FRAME_LINE_ACK, 0, 0, seqs[-1]))
+    assert seqs == list(range(seqs[0], seqs[0] + 40))
+    await ws.close()
+
+
+@pytest.mark.parametrize("acks", ["yes", 1, None])
+async def test_acks_must_be_true_or_false(
+    web: tuple[System, TestClient[Any, Any]], acks: object
+) -> None:
+    _, client = web
+    ws = await client.ws_connect("/ws", headers=OURS)
+    response = await ask(ws, "waterfall_subscribe", bins=256, acks=acks)
+    assert response["error"] == "invalid_value"
     await ws.close()
 
 

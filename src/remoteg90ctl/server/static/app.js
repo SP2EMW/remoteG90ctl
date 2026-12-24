@@ -36,6 +36,7 @@ import { CREDIT, HeardBy, HeardByConsent } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing, tooLong, TxLease } from "./lease.js";
 import { describeImport, HEARD_BY_CONSENT_KEY, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
+import { LineAcks } from "./line-ack.js";
 import { changesOnly, diffLines } from "./line-diff.js";
 import { numberField } from "./number-field.js";
 import { passbandWithEdge } from "./passband.js";
@@ -1053,6 +1054,7 @@ class Connection {
         // 4096 points per line without slowing the waterfall: RTTY's "zoom" (owner's
         // decision 2026-12-21).
         this.sharpHolders = new Set();
+        this.lineAcks = new LineAcks((frame) => this.sendBinary(frame));
         // Which answers are refused changes: only those make the page read again.
         this.refused = new RefusedChanges();
         // A request whose answer goes to the caller only (not to the radio display).
@@ -1143,6 +1145,7 @@ class Connection {
             speed: this.speedSelect.value,
             level_step,
             pause_tx: this.pauseTx.checked,
+            acks: true,
         });
     }
     wantedBins() {
@@ -1214,8 +1217,10 @@ class Connection {
                     return;
                 }
                 const line = parseLine(e.data);
-                if (line !== null)
+                if (line !== null) {
+                    this.lineAcks.got(line.seq);
                     this.view.add(line);
+                }
                 return;
             }
             const message = JSON.parse(String(e.data));
@@ -1253,6 +1258,7 @@ class Connection {
         ws.onclose = () => {
             this.onClose();
             this.ws = null;
+            this.lineAcks.reset();
             for (const resolve of this.pending.values()) {
                 resolve({ ok: false, error: "disconnected", message: "the connection to the server broke" });
             }

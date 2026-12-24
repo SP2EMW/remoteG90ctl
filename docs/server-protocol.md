@@ -272,7 +272,7 @@ here:
 
 | Type | Fields | Response fields |
 |---|---|---|
-| `waterfall_subscribe` | `bins`: power of two from 256 to `iq.fft_size`; optional `speed`: `fast` (default), `medium`, `slow`, `slower` or `slowest`; optional `level_step`: 1 (default), 2, 3, 4, 6, 8, 12, 16 or 24; optional `pause_tx`: `true` sends no lines while a lease is held or an antenna tuning lasts (default `false`) | `bins`, `speed`, `level_step`, `pause_tx`, `line_rate` (lines per second actually sent); binary waterfall frames follow |
+| `waterfall_subscribe` | `bins`: power of two from 256 to `iq.fft_size`; optional `speed`: `fast` (default), `medium`, `slow`, `slower` or `slowest`; optional `level_step`: 1 (default), 2, 3, 4, 6, 8, 12, 16 or 24; optional `pause_tx`: `true` sends no lines while a lease is held or an antenna tuning lasts (default `false`); optional `acks`: `true` when the page acknowledges the lines (frame `0x06`, below; default `false`) | `bins`, `speed`, `level_step`, `pause_tx`, `acks`, `line_rate` (lines per second at most; fewer on a slow link with `acks`); binary waterfall frames follow |
 | `audio_subscribe` | `codec` (`opus` or `raw`), `bitrate` (8, 16, 24, 32 or 48 kbit/s for Opus), optional `complexity` (the Opus encoder's 0-10, default 10: lower costs the server less CPU), optional `frames`: 1 (default) or 3 audio frames per message (bundles, below) | `codec`, `bitrate`, `sample_rate` (48000), `frames`; WebSocket only; one listener for the whole server, a second gets `audio_busy` |
 | `audio_unsubscribe` | — | — |
 | `tx_buffer` | `start_ms`, `max_ms`: integers, 0 ≤ `start_ms` ≤ `max_ms` ≤ 500 | `start_ms`, `max_ms`; needs `transmit`. The margin of this page's voice before it goes to the radio, from its next voice lease on: it starts at `start_ms` and grows by 20 ms after each gap up to `max_ms`. Without it: 160 ms up to `[audio] tx_jitter_ms` |
@@ -522,6 +522,25 @@ number and centre frequency of its last line. Sending `waterfall_subscribe`
 again replaces the subscription (e.g. to change the speed); `waterfall_unsubscribe`
 stops the lines altogether (the page's "off" speed, to save the link). A client that does not keep up loses lines: each
 has a queue of a few lines and the oldest is dropped when it is full.
+
+**Acknowledged lines** (`acks`). Everything goes over one connection in order,
+and what the server hands over may wait a long time in the kernel or in
+tailscaled: on a link too slow for the waterfall the audio and the answers, the
+one to `tx_request` too, waited behind the lines. The page acknowledges the
+lines it got, at most ten times a second, for the newest one (the older ones
+are then there as well):
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8 | frame type, `0x06` = line acknowledgement (browser to server) |
+| 1 | u8 | 0 |
+| 2 | u16 | ms since that line came (up to 65535), left out of its delay |
+| 4 | u32 | sequence number of the line |
+
+There is no answer. The server keeps so many lines under way that they come at
+most about 0.1-0.2 s later than usual, and never more than 40; on a slower link
+it sends fewer lines, down to one at a time with a pause between them. Without
+`acks` it sends every line at once.
 
 
 

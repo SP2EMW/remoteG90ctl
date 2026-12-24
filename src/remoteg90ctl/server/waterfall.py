@@ -116,6 +116,11 @@ def encode_line(seq: int, line: Spectrum, info: LineInfo, level_step: int = 1) -
     return header + coarser(quantize(line, info.min_db, info.max_db), level_step).tobytes()
 
 
+def line_seq(frame: bytes) -> int:
+    seq: int = HEADER.unpack_from(frame)[3]
+    return seq
+
+
 def decode_header(frame: bytes) -> dict[str, object]:
     """Inverse of the header part of :func:`encode_line` (tests, tools)."""
     kind, flags, bins, seq, center, span, min_db, max_db = HEADER.unpack_from(frame)
