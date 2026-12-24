@@ -276,6 +276,65 @@ test("typing a tone ends the search", () => {
   assert.equal(decoder.toneNow, 1000);
 });
 
+// The signal with a fade: from `from` s, `length` s long, down to `depth`.
+function faded(audio, from, length, depth) {
+  return audio.map((x, i) => {
+    const t = (i / RATE - from) / length;
+    return t > 0 && t < 1 ? x * depth : x;
+  });
+}
+
+test("a station that fades is not left for the noise", () => {
+  const long = `${TEXT} `.repeat(3);
+  for (let seed = 1; seed <= 6; seed++) {
+    const decoder = new PskDecoder(RATE);
+    const audio = addNoise(faded(signal(long, { hz: 1005 }), 5, 7, 0), 0.3, seed);
+    let farthest = 0;
+    for (let i = 0; i < audio.length; i += 4800) {
+      decoder.push(audio.subarray(i, i + 4800));
+      if (i > RATE * 4) farthest = Math.max(farthest, Math.abs(decoder.toneNow - 1005));
+    }
+    assert.ok(farthest < 3, `seed ${seed}: ${farthest} Hz away`);
+  }
+});
+
+test("another station 20 Hz off is still taken soon after the first ends", () => {
+  const decoder = new PskDecoder(RATE);
+  decoder.push(signal(TEXT, { hz: 990 }));
+  let text = "";
+  decoder.onText = (t) => (text += t);
+  decoder.push(signal(`${TEXT} ${TEXT}`, { hz: 1010 }));
+  assert.ok(Math.abs(decoder.toneNow - 1010) < 1, String(decoder.toneNow));
+  assert.ok(text.includes(TEXT), JSON.stringify(text));
+});
+
+test("a clear signal that jumps is followed at once", () => {
+  // As when the sender retunes: 9 Hz, in the middle of the text.
+  const decoder = new PskDecoder(RATE);
+  decoder.push(signal(TEXT, { hz: 1000 }));
+  decoder.push(signal(TEXT, { hz: 1009 }).subarray(0, RATE * 0.9));
+  assert.ok(Math.abs(decoder.toneNow - 1009) < 1, String(decoder.toneNow));
+});
+
+test("the first characters after a fade are shown", () => {
+  // The quality falls in the noise and is still low at the first good ones:
+  // short letters straight after it, most of them within its 16 symbols.
+  let shown = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const decoder = new PskDecoder(RATE);
+    decoder.afc = false;
+    let text = "";
+    decoder.onText = (t) => (text += t);
+    decoder.push(signal("abc"));
+    decoder.push(addNoise(new Float32Array(RATE * 3), 0.3, seed));
+    text = "";
+    decoder.push(signal("eeeeee SP2EMW").subarray(Math.round((RATE / 31.25) * 36)));
+    assert.ok(text.endsWith(" SP2EMW"), JSON.stringify(text));
+    shown += text.split("e").length - 1;
+  }
+  assert.ok(shown >= 32, `${shown} of 36`);
+});
+
 test("noise alone prints nothing", () => {
   const noise = addNoise(new Float32Array(RATE * 30), 0.3, 7);
   const { text } = decode(noise);
