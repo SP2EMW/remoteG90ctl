@@ -1342,7 +1342,11 @@ decision: PSK is a mode of its own too, told by the word in a comment: PSK
 without a speed, PSK31 and PSK63, which the PSK window reads (D75); the faster
 ones and QPSK stay in DIGI. A click opens the PSK window with reception, at
 the speed the comment names, and tunes U-D with the spot on the tone set
-there; not during a transmission.)
+there; not during a transmission. 25.12.2026, maintainer's decision: "alert"
+in the window plays a short sound in the browser for a new spot that passes
+the filters, once per station, band and mode on the list; never while the
+station transmits or a call is being recorded, as the microphone would pick
+it up.)
 
 The Propagation window (27.11.2026) shows the solar figures (SFI, A, K) of
 the WWV and WCY reports the cluster sends by itself; nothing is asked for

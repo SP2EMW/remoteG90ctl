@@ -136,8 +136,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   10 W: up to 2 minutes of a continuous carrier heats the G90) and a pause of 2 minutes plus the picture's length between pictures.
 - **DX cluster:** spots in a window and over the waterfall, filtered by band
   and mode, with the country next to each call; a click tunes the radio and
-  opens the matching window (FT8/FT4, RTTY, PSK, CW, SSTV). The administrator sets
-  the cluster on the page. Of remoteG90ctl's
+  opens the matching window (FT8/FT4, RTTY, PSK, CW, SSTV); "alert" plays a short
+  sound for a new spot. The administrator sets the cluster on the page. Of remoteG90ctl's
   services only a separate process reaches the internet, and only that cluster;
   it reads spots and, at most once an hour, asks for the solar figures — it
   never posts anything. The cluster sees the station's IP address and the
