@@ -15,7 +15,7 @@ import { CYCLE_MS, CycleCollector, cycleDepth, cycleLabel, cycleNumber, DECODE_B
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, DEFAULT_COLUMNS_NO_IQ, MIN_COLUMN_PX, columnTemplate, dragColumns, parseColumns, } from "./columns.js";
 import { DEFAULT_MACROS, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
-import { atMostEvery, SPOT_BANDS, SPOT_MODES, filterModes, recentSpots, SPOTS_KEPT, spotBand, spotMode, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
+import { atMostEvery, SPOT_BANDS, SPOT_MODES, filterModes, recentSpots, SPOTS_KEPT, spotBand, spotMode, spotPskSpeed, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
 import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
 import { countryOf, otherPlaces } from "./countries.js";
@@ -1377,7 +1377,7 @@ class Radio {
         this.vfo = null;
         this.otherHz = null;
         this.split = false;
-        this.transmitting = false;
+        this.transmitting = false; // any transmission of the station, as the server tells it
         // Preamplifier / attenuator: "off", "pre" or "att" ("" until the radio answers).
         this.frontEnd = el("front-end");
         this.frontEndBadge = el("front-end-badge");
@@ -7290,7 +7290,7 @@ async function main() {
     const psk = new PskWindow(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
     const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator, account.admin);
-    const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
+    const cluster = new ClusterWindow(connection, radio, view, digital, rtty, psk, cw, sstv, account.admin);
     const scan = new Ft8BandScan(radio, listening);
     // Every change of a radio setting from the page passes the band scan first:
     // while it runs, it asks whether to stop (owner's decision 2026-11-27).
@@ -8106,7 +8106,23 @@ class PskWindow {
     get speed() {
         return this.stored.speed;
     }
-    // The tone set in the window: "Set radio" puts a PSK frequency on it.
+    // From the click on TX or Enter to the end of the transmission.
+    get transmitting() {
+        return this.lease !== null || this.starting || this.queue.pending;
+    }
+    // A DX cluster spot (D63): the window opens and reception starts, at the
+    // speed the spot names, if any, and from the tone set: what the AFC found on
+    // the station before does not count for this one.
+    openAt(speed) {
+        if (speed !== null && speed !== this.stored.speed) {
+            this.speedSelect.value = String(speed);
+            this.keep();
+        }
+        this.decoder.tone = this.stored.tone;
+        return this.start();
+    }
+    // The tone set in the window: "Set radio" and a cluster spot put a PSK
+    // frequency on it.
     get toneHz() {
         return this.stored.tone;
     }
@@ -9586,12 +9602,13 @@ class ClusterWindow {
     get allSpots() {
         return this.spots;
     }
-    constructor(connection, radio, view, digital, rtty, cw, sstv, admin) {
+    constructor(connection, radio, view, digital, rtty, psk, cw, sstv, admin) {
         this.connection = connection;
         this.radio = radio;
         this.view = view;
         this.digital = digital;
         this.rtty = rtty;
+        this.psk = psk;
         this.cw = cw;
         this.sstv = sstv;
         this.admin = admin;
@@ -9829,14 +9846,18 @@ class ClusterWindow {
         this.view.setSpots(marks);
     }
     // The radio to the spot (control permission; no transmission follows). An
-    // FT8/FT4, RTTY, CW or SSTV spot also opens its window with reception (owner's
-    // requests 2026-11-26 and 2026-11-27). The window first: opening it closes the others, and
+    // FT8/FT4, RTTY, PSK, CW or SSTV spot also opens its window with reception
+    // (owner's requests 2026-11-26, 2026-11-27 and 2026-12-25). The window first: opening it closes the others, and
     // a closing FT8/FT4 window gives the radio back its frequency from before.
     tune(spot) {
         // A band scan running: one question first; on "go on" the spot does nothing.
         if (this.scanRunning() && !openingModeWindow("spot"))
             return;
         const mode = this.modeOf(spot);
+        if (mode === "PSK" && (this.radio.transmitting || this.psk.transmitting)) {
+            errorBox.show("DX cluster: a PSK spot tunes nothing while transmitting");
+            return;
+        }
         const band = spotBand(spot.freq_khz);
         if ((mode === "FT8" || mode === "FT4") && band !== null && band in DIAL_HZ[mode]) {
             this.digital.openFor(mode, band); // it tunes to the calling frequency itself
@@ -9844,6 +9865,8 @@ class ClusterWindow {
         }
         if (mode === "RTTY")
             void this.rtty.open();
+        if (mode === "PSK")
+            void this.psk.openAt(spotPskSpeed(spot.comment));
         if (mode === "CW")
             void this.cw.open(); // as RTTY (owner's request 2026-11-27)
         if (mode === "SSTV")
@@ -9852,7 +9875,7 @@ class ClusterWindow {
         // request 2026-11-27); a running band scan asks first ("go on": no tuning).
         if ((mode === "SSB" || mode === "?") && !openingModeWindow("ssb"))
             return;
-        const target = tuneFor(spot, mode, this.dials, this.rtty.markHz);
+        const target = tuneFor(spot, mode, this.dials, this.rtty.markHz, this.psk.toneHz);
         // The frequency first: the radio reports the mode with the frequency it is
         // on, and a mode sent first was remembered for the band left behind.
         this.radio.tuneTo(target.hz, true);

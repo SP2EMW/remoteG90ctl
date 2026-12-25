@@ -9,13 +9,15 @@
 // own comment; in an all-mode segment without any of these the mode is not
 // known ("?", owner's decision 2026-11-28); in a narrow (digital) segment it
 // is CW unless a word says otherwise (2026-11-29).
-export const SPOT_MODES = ["CW", "SSB", "FT8", "FT4", "RTTY", "SSTV", "WSPR", "DIGI"];
+export const SPOT_MODES = ["CW", "SSB", "FT8", "FT4", "RTTY", "PSK", "SSTV", "WSPR", "DIGI"];
 // The modes ticked in the filter, as stored, with those the program has learnt
-// since (`known`: the ones it had then). A new mode is shown; WSPR, which was
-// part of DIGI, only where DIGI was (owner's decision 2026-12-20).
+// since (`known`: the ones it had then). A new mode is shown; WSPR and PSK,
+// which were part of DIGI, only where DIGI was (owner's decisions 2026-12-20
+// and 2026-12-25).
+const ONCE_DIGI = ["WSPR", "PSK"];
 export function filterModes(ticked, known) {
     const kept = ticked.filter((m) => typeof m === "string");
-    const added = SPOT_MODES.filter((m) => !known.includes(m) && (m !== "WSPR" || kept.includes("DIGI")));
+    const added = SPOT_MODES.filter((m) => !known.includes(m) && (!ONCE_DIGI.includes(m) || kept.includes("DIGI")));
     return [...kept, ...added];
 }
 // The bands a spot may be in (the G90's, as wide as any ITU region has them), kHz.
@@ -41,7 +43,10 @@ const MODE_WORDS = [
     [/\bRTTY\b/, "RTTY"],
     [/\bSSTV\b/, "SSTV"],
     [/\bWSPR\b/, "WSPR"],
-    [/\b(PSK\d*|JT65|JT9|JS8|OLIVIA|MFSK\d*|FT2|Q65|MSK144|VARA|PACKET|DIGI)\b/, "DIGI"],
+    // What the PSK window reads (D75): PSK31 and PSK63, or PSK without a speed.
+    // The faster ones and QPSK are DIGI.
+    [/\bB?PSK(31|63)?\b(?![ -]?(125|250|500|1000)\b)/, "PSK"],
+    [/\b([BQ]?PSK\d*|JT65|JT9|JS8|OLIVIA|MFSK\d*|FT2|Q65|MSK144|VARA|PACKET|DIGI)\b/, "DIGI"],
     [/\b(CW|WPM)\b/, "CW"],
     [/\b(SSB|USB|LSB|PHONE)\b/, "SSB"],
 ];
@@ -58,6 +63,11 @@ function wordMode(comment) {
         if (word.test(upper))
             return mode;
     return null;
+}
+// The PSK speed a comment names, or null.
+export function spotPskSpeed(comment) {
+    const speed = /\bB?PSK[ -]?(31|63)\b/i.exec(comment)?.[1];
+    return speed === undefined ? null : speed === "63" ? 63 : 31;
 }
 // Another spot of the same station this close (kHz) lends its mode word.
 const HINT_SPAN_KHZ = 1;
@@ -97,7 +107,8 @@ export function spotMode(spot, segments, dials, hints = new Map()) {
 // carries the radio's audio only in U-D and L-D, so every spot tunes one of
 // them: CW and SSB in L-D below 10 MHz and U-D above, CW with its tone at
 // CW_TONE_HZ; FT8/FT4 on their calling frequency in U-D; RTTY in L-D with the
-// mark tone on the spot; SSTV on the spot in its window's mode; WSPR and other
+// mark tone on the spot; PSK in U-D with the tone set in its window on the
+// spot (2026-12-25); SSTV on the spot in its window's mode; WSPR and other
 // digital modes in U-D with the signal at 1.5 kHz.
 export const DIGI_AUDIO_HZ = 1500;
 export const CW_TONE_HZ = 700;
@@ -113,7 +124,7 @@ export function windowModeFor(window, hz) {
         return "U-D"; // on every band (D75)
     return hz < DATA_LSB_BELOW_HZ ? "L-D" : "U-D";
 }
-export function tuneFor(spot, mode, dials, rttyMarkHz) {
+export function tuneFor(spot, mode, dials, rttyMarkHz, pskToneHz = DIGI_AUDIO_HZ) {
     const hz = Math.round(spot.freq_khz * 1000);
     const lower = hz < DATA_LSB_BELOW_HZ;
     switch (mode) {
@@ -133,6 +144,8 @@ export function tuneFor(spot, mode, dials, rttyMarkHz) {
         }
         case "RTTY":
             return { hz: hz + rttyMarkHz, mode: "L-D" };
+        case "PSK":
+            return { hz: hz - pskToneHz, mode: windowModeFor("PSK", hz) };
         case "SSTV":
             // Spotted on its dial frequency, as voice: 1.5 kHz away would put its
             // tones (1.2-2.3 kHz) out of the passband.

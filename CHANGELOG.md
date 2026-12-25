@@ -60,6 +60,12 @@ section 11:
   heard (a custom, not an allocation). A choice tunes the radio: for PSK the
   dial in U-D, for RTTY in L-D so that the listed frequency falls on the mark
   tone set. Nothing is tuned during a transmission.
+- DX cluster window: **PSK is a mode of its own** in the filter, no longer part
+  of DIGI: spots with PSK, PSK31 or PSK63 (also BPSK) in the comment, and spots
+  without a mode of the same station within 1 kHz. Where DIGI was hidden, PSK
+  starts hidden too. A click opens the PSK window with reception, at the speed
+  the comment names, and tunes U-D so that the spot falls on the tone set there.
+  Nothing is tuned during a transmission.
 
 ### Safety
 

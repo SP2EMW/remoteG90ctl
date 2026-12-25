@@ -1337,7 +1337,12 @@ ticked and tuned as SSB — in a CW contest CW stations fill those segments.
 no word for a digital mode is CW, not DIGI, as web clusters take it; FT8/FT4
 are still told by their calling frequencies. 20.12.2026, maintainer's
 decision: WSPR is a mode of its own in the filter, told only by the word in a
-comment, not by the frequency; it is tuned as DIGI.)
+comment, not by the frequency; it is tuned as DIGI. 25.12.2026, maintainer's
+decision: PSK is a mode of its own too, told by the word in a comment: PSK
+without a speed, PSK31 and PSK63, which the PSK window reads (D75); the faster
+ones and QPSK stay in DIGI. A click opens the PSK window with reception, at
+the speed the comment names, and tunes U-D with the spot on the tone set
+there; not during a transmission.)
 
 The Propagation window (27.11.2026) shows the solar figures (SFI, A, K) of
 the WWV and WCY reports the cluster sends by itself; nothing is asked for

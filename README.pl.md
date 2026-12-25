@@ -140,7 +140,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   2 minuty plus długość obrazu między obrazami.
 - **DX cluster:** spoty w oknie i nad wodospadem, z filtrem pasma i emisji,
   z krajem przy każdym znaku; kliknięcie stroi radio i otwiera odpowiednie
-  okno (FT8/FT4, RTTY, CW, SSTV). Klaster ustawia administrator na stronie.
+  okno (FT8/FT4, RTTY, PSK, CW, SSTV). Klaster ustawia administrator na stronie.
   Z usług remoteG90ctl z internetem łączy się tylko osobny proces, i tylko z tym
   klastrem; czyta spoty i najwyżej raz na godzinę pyta o dane słoneczne — niczego
   nie wysyła do sieci klastra. Klaster widzi adres IP stacji i znak, a telnet nie

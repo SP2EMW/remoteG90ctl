@@ -85,6 +85,7 @@ import {
   SPOTS_KEPT,
   spotBand,
   spotMode,
+  spotPskSpeed,
   modeHints,
   tuneFor,
   windowModeFor,
@@ -1579,7 +1580,7 @@ class Radio {
   private vfo: string | null = null;
   private otherHz: number | null = null;
   private split = false;
-  private transmitting = false;
+  transmitting = false; // any transmission of the station, as the server tells it
   // Preamplifier / attenuator: "off", "pre" or "att" ("" until the radio answers).
   private readonly frontEnd = el<HTMLSelectElement>("front-end");
   private readonly frontEndBadge = el<HTMLElement>("front-end-badge");
@@ -7596,7 +7597,7 @@ async function main(): Promise<void> {
   const psk = new PskWindow(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
   const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
   const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator, account.admin);
-  const cluster = new ClusterWindow(connection, radio, view, digital, rtty, cw, sstv, account.admin);
+  const cluster = new ClusterWindow(connection, radio, view, digital, rtty, psk, cw, sstv, account.admin);
   const scan = new Ft8BandScan(radio, listening);
   // Every change of a radio setting from the page passes the band scan first:
   // while it runs, it asks whether to stop (owner's decision 2026-11-27).
@@ -8472,7 +8473,25 @@ class PskWindow {
     return this.stored.speed;
   }
 
-  // The tone set in the window: "Set radio" puts a PSK frequency on it.
+  // From the click on TX or Enter to the end of the transmission.
+  get transmitting(): boolean {
+    return this.lease !== null || this.starting || this.queue.pending;
+  }
+
+  // A DX cluster spot (D63): the window opens and reception starts, at the
+  // speed the spot names, if any, and from the tone set: what the AFC found on
+  // the station before does not count for this one.
+  openAt(speed: PskSpeed | null): Promise<void> {
+    if (speed !== null && speed !== this.stored.speed) {
+      this.speedSelect.value = String(speed);
+      this.keep();
+    }
+    this.decoder.tone = this.stored.tone;
+    return this.start();
+  }
+
+  // The tone set in the window: "Set radio" and a cluster spot put a PSK
+  // frequency on it.
   get toneHz(): number {
     return this.stored.tone;
   }
@@ -9888,6 +9907,7 @@ class ClusterWindow {
     private readonly view: Waterfall,
     private readonly digital: DigitalReceiver,
     private readonly rtty: RttyReceiver,
+    private readonly psk: PskWindow,
     private readonly cw: CwWindow,
     private readonly sstv: SstvWindow,
     private readonly admin: boolean,
@@ -10101,25 +10121,30 @@ class ClusterWindow {
   }
 
   // The radio to the spot (control permission; no transmission follows). An
-  // FT8/FT4, RTTY, CW or SSTV spot also opens its window with reception (owner's
-  // requests 2026-11-26 and 2026-11-27). The window first: opening it closes the others, and
+  // FT8/FT4, RTTY, PSK, CW or SSTV spot also opens its window with reception
+  // (owner's requests 2026-11-26, 2026-11-27 and 2026-12-25). The window first: opening it closes the others, and
   // a closing FT8/FT4 window gives the radio back its frequency from before.
   private tune(spot: Spot): void {
     // A band scan running: one question first; on "go on" the spot does nothing.
     if (this.scanRunning() && !openingModeWindow("spot")) return;
     const mode = this.modeOf(spot);
+    if (mode === "PSK" && (this.radio.transmitting || this.psk.transmitting)) {
+      errorBox.show("DX cluster: a PSK spot tunes nothing while transmitting");
+      return;
+    }
     const band = spotBand(spot.freq_khz);
     if ((mode === "FT8" || mode === "FT4") && band !== null && band in DIAL_HZ[mode]) {
       this.digital.openFor(mode, band); // it tunes to the calling frequency itself
       return;
     }
     if (mode === "RTTY") void this.rtty.open();
+    if (mode === "PSK") void this.psk.openAt(spotPskSpeed(spot.comment));
     if (mode === "CW") void this.cw.open(); // as RTTY (owner's request 2026-11-27)
     if (mode === "SSTV") void this.sstv.open();
     // An SSB spot: the decoding window open closes, with its decoding (owner's
     // request 2026-11-27); a running band scan asks first ("go on": no tuning).
     if ((mode === "SSB" || mode === "?") && !openingModeWindow("ssb")) return;
-    const target = tuneFor(spot, mode, this.dials, this.rtty.markHz);
+    const target = tuneFor(spot, mode, this.dials, this.rtty.markHz, this.psk.toneHz);
     // The frequency first: the radio reports the mode with the frequency it is
     // on, and a mode sent first was remembered for the band left behind.
     this.radio.tuneTo(target.hz, true);
