@@ -345,6 +345,7 @@
     <div id="cluster-title"><span>DX cluster</span> <button id="cluster-close" type="button" title="Close (spots stay over the waterfall while “spots” is checked)" aria-label="Close">×</button></div>
     <div id="cluster-bands" class="cluster-filter" title="Bands shown"></div>
     <div id="cluster-modes" class="cluster-filter" title="Modes shown: from a word in the comment, else the FT8/FT4 calling frequencies, else the band plan segment"></div>
+    <div class="cluster-filter"><label title="A short sound in the browser when a new spot passes the band and mode filters, also with this window closed. A station already on the list on that band in that mode does not sound again; at most one sound in 3 s, none while transmitting or recording a call"><input type="checkbox" id="cluster-alert"> alert</label></div>
     <div id="cluster-admin" hidden>
       <label title="The cluster's host name or IP address">host <input id="cluster-host" spellcheck="false" autocapitalize="off" size="18"></label>
       <label>port <input id="cluster-port" type="number" class="num" min="1" max="65535" enterkeyhint="done"></label>

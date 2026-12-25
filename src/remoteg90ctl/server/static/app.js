@@ -10,6 +10,7 @@
 // docs/third-party.md. No code is copied.
 import { BANDS, bandOf, inBandOfAnyRegion, modeForRetune, stillUnkept, useRegion, voiceMode } from "./bandmode.js";
 import { formatBuffer, orderBuffer, parseBuffer, RX_BUFFER, TX_BUFFER } from "./audio-buffers.js";
+import { alertPlayer, newOnList, SpotAlert } from "./spot-alert.js";
 import { FRAME_AUDIO, FRAME_BUNDLE, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio, unbundle } from "./audio.js";
 import { CYCLE_MS, CycleCollector, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, FT8_TONE_MAX_HZ, FT8_TONE_MIN_HZ, txLevel, txTone, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
@@ -9617,7 +9618,11 @@ class ClusterWindow {
         this.state = el("cluster-state");
         this.rows = el("cluster-rows");
         this.showBox = el("spots-show");
-        this.stored = { bands: SPOT_BANDS.map(([name]) => name), modes: [...SPOT_MODES], show: false };
+        this.alertBox = el("cluster-alert");
+        this.alert = new SpotAlert(alertPlayer(), 
+        // The microphone would pick it up: on the air, or into the recorded call.
+        () => this.radio.transmitting || el("rec-record").classList.contains("recording"));
+        this.stored = { bands: SPOT_BANDS.map(([name]) => name), modes: [...SPOT_MODES], show: false, alert: false };
         this.spots = []; // oldest first
         this.subscribed = false;
         // Other windows that want the cluster's feed (Propagation: its WWV/WCY reports).
@@ -9648,6 +9653,8 @@ class ClusterWindow {
                 }
                 if (typeof saved.show === "boolean")
                     this.stored.show = saved.show;
+                if (typeof saved.alert === "boolean")
+                    this.stored.alert = saved.alert;
             }
         }
         catch {
@@ -9661,6 +9668,14 @@ class ClusterWindow {
             this.keep();
             this.follow();
             this.showOnWaterfall();
+        });
+        this.alertBox.checked = this.stored.alert;
+        this.alertBox.addEventListener("change", () => {
+            this.stored.alert = this.alertBox.checked;
+            this.keep();
+            this.follow();
+            if (this.stored.alert)
+                this.alert.ring(); // what it sounds like
         });
         this.openButton.addEventListener("click", () => this.setOpen(this.box.hidden));
         el("cluster-close").addEventListener("click", () => this.setOpen(false));
@@ -9727,9 +9742,9 @@ class ClusterWindow {
                 void this.loadConfig();
         }
     }
-    // Spots are asked for while the window is open or "spots" is checked.
+    // Spots are asked for while the window is open or "spots" or "alert" is checked.
     follow() {
-        const wanted = !this.box.hidden || this.stored.show || this.wanters.size > 0;
+        const wanted = !this.box.hidden || this.stored.show || this.stored.alert || this.wanters.size > 0;
         if (wanted && !this.subscribed) {
             this.subscribed = true;
             void this.connection.request("cluster_subscribe").then((answer) => {
@@ -9760,6 +9775,8 @@ class ClusterWindow {
             const oldest = Date.now() - SPOTS_KEPT_MS;
             while (this.spots.length > SPOTS_KEPT || (this.spots.length > 0 && this.spots[0].received_ms < oldest))
                 this.spots.shift();
+            if (this.stored.alert)
+                this.alertFor(message.spot);
             this.drawSpots();
         }
         else if (message.event === "cluster_status") {
@@ -9777,6 +9794,14 @@ class ClusterWindow {
         const s = status;
         this.statusText = s === null || typeof s !== "object" ? "" : `${String(s.state ?? "")}: ${String(s.message ?? "")}`;
         this.state.textContent = this.statusText;
+    }
+    // A spot that has just come (not one of the list sent on subscribing).
+    alertFor(spot) {
+        const same = this.spots.filter((s) => s.dx === spot.dx);
+        const hints = modeHints(same);
+        const modeOf = (s) => this.modeOf(s, hints);
+        if (this.shown(spot, modeOf(spot)) && newOnList(spot, same, modeOf))
+            this.alert.ring();
     }
     modeOf(spot, hints = modeHints(this.spots)) {
         return spotMode(spot, this.view.planSegments, this.dials, hints);
