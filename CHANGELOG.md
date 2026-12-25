@@ -66,8 +66,8 @@ section 11:
   starts hidden too. A click opens the PSK window with reception, at the speed
   the comment names, and tunes U-D so that the spot falls on the tone set there.
   Nothing is tuned during a transmission.
-- DX cluster window: **"alert"** plays a short sound in the browser when a new
-  spot passes the band and mode filters, also with the window closed. A station
+- DX cluster window: **"alert"** plays three short rising tones in the browser when
+  a new spot passes the band and mode filters, also with the window closed. A station
   already on the list on that band in that mode does not sound again; at most
   one sound in 3 s, none while the station transmits or a call is being
   recorded. Off until checked; kept on the account.

@@ -42,11 +42,11 @@ test("a burst rings once, a transmission never", () => {
   assert.equal(rung, 3); // and the silent one does not count as a sound
 });
 
-test("the sound is short, quiet and starts and ends at zero", () => {
+test("the sound is short, well below full scale, and starts and ends at zero", () => {
   const samples = alertSamples();
-  assert.equal(samples.length, 0.15 * ALERT_RATE);
+  assert.equal(samples.length, 0.475 * ALERT_RATE);
   const peak = Math.max(...samples.map(Math.abs));
-  assert.ok(peak > 4000 && peak < 5400, String(peak));
+  assert.ok(peak > 11000 && peak < 14000, String(peak));
   assert.equal(Math.abs(samples[0]), 0);
   assert.equal(Math.abs(samples.at(-1)), 0);
 });
