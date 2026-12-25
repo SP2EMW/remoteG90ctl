@@ -81,13 +81,15 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
 ## What it can do
 
 - **Waterfall** from the radio's I/Q output, about ±40 kHz around the dial,
-  with click-to-tune, zoom and the IARU band plan on top.
+  with click-to-tune, zoom and the IARU band plan on top. Its frequency scale
+  can be calibrated on a steady carrier ("calibrate", administrator). On a slow
+  link the waterfall slows down by itself, so that the audio does not wait.
 - **Radio control:** frequency, mode (including the data modes U-D/L-D), VFO
   A/B and split, RF power setting, the antenna tuner, preamp/attenuator, AGC, noise
   blanker, RF gain; S-meter. Power and SWR are shown only as indicators —
   "transmitting" and "high SWR" — not as measurements (see below).
 - **Audio both ways:** listen in the browser, talk through the browser's
-  microphone with push-to-talk.
+  microphone with push-to-talk; record what you hear to a file on your device.
 - **Audio processing in the browser:** filters, manual and automatic notch,
   noise reduction for receive; filters, equaliser, compressor, noise gate and
   presets for transmit; record a CQ and let it call for you.
@@ -396,6 +398,7 @@ removal: [docs/install.md](docs/install.md) (in Polish:
 | [docs/hardware.md](docs/hardware.md) | the hardware it was built and tested with: G90, DE-19, the I/Q sound card, Futro S740 with DietPi |
 | [docs/decisions.md](docs/decisions.md) | why things are the way they are |
 | [docs/server-protocol.md](docs/server-protocol.md), [docs/guard-protocol.md](docs/guard-protocol.md) | protocols of the server and the guard |
+| [docs/cluster-protocol.md](docs/cluster-protocol.md) | protocol of the DX cluster process |
 | [docs/third-party.md](docs/third-party.md) | code and ideas taken from other projects |
 | [CHANGELOG.md](CHANGELOG.md) | what changed in each version |
 

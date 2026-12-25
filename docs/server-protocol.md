@@ -11,7 +11,7 @@ server. The server is the only client of the guard (see
 
 ## Transport
 
-- Stage 1: Unix stream socket at `server.socket_path`, mode `0660`. Members of
+- For the CLI: a Unix stream socket at `server.socket_path`, mode `0660`. Members of
   the service group can connect. The peer's uid and pid (`SO_PEERCRED`) identify
   the client and are recorded as the transmission source in the TX log, e.g.
   `cli uid=1000 pid=4242 session=3fa2b19c`.
@@ -22,9 +22,8 @@ server. The server is the only client of the guard (see
   waiting (e.g. for the radio), so a slow request never holds a renewal back
   past the lease timeout; match responses by `id`.
 - A client that stops reading for 2 s is disconnected.
-- Stage 2b: HTTP and WebSocket for browsers on the TCP addresses in
-  `server.listen` — loopback only until authentication exists (AGENTS.md
-  rule 15); see "Browsers" below.
+- For browsers: HTTP and WebSocket on the TCP addresses in `server.listen`,
+  loopback only (AGENTS.md rule 15); see "Browsers" below.
 
 Messages have the same envelope as the guard protocol:
 
@@ -38,7 +37,7 @@ Messages have the same envelope as the guard protocol:
 
 | Type | Fields | Response fields |
 |---|---|---|
-| `status` | — | `version` (server program version), `backend`, `guard_connected`, `guard` (guard status including its `version`, or `null`), `tx_active`, `tx_yours`, `iq` (I/Q input, below, or `null` without an `[iq]` section), `max_rf_power_w` (highest power `set_rf_power` accepts, or `null` when setting the power is off), `js8` (the `[js8]` automation keys: `heartbeat`, `hb_ack`, `auto_reply`, `mailbox` booleans, `relay` in force — `off`, `ask` or `auto`, the administrator's choice never above the key — and `relay_key`, the configuration's `ask` or `auto`; decisions.md D68), `hardware_checklist` (`null` with the simulator; else `result`: `passed`, `skipped` or `missing` for the configured port, `skipped`: the items left out, `time`; written by `remoteg90ctl setup`, decisions.md D56), `radio_silent` (boolean, the event below) |
+| `status` | — | `version` (server program version), `backend`, `guard_connected`, `guard` (guard status including its `version`, or `null`), `tx_active`, `tx_yours`, `iq` (I/Q input, below, or `null` without an `[iq]` section), `audio` (`running`, `error`, `listening` (a browser listens), `dropped` (frames the listener lost), `clock_synchronized`; `null` without an `[audio]` section), `power` (as the event `radio_power`, and `transmitting`: the power meter shows output), `max_rf_power_w` (highest power `set_rf_power` accepts, or `null` when setting the power is off), `js8` (the `[js8]` automation keys: `heartbeat`, `hb_ack`, `auto_reply`, `mailbox` booleans, `relay` in force — `off`, `ask` or `auto`, the administrator's choice never above the key — and `relay_key`, the configuration's `ask` or `auto`; decisions.md D68), `hardware_checklist` (`null` with the simulator; else `result`: `passed`, `skipped` or `missing` for the configured port, `skipped`: the items left out, `time`; written by `remoteg90ctl setup`, decisions.md D56), `radio_silent` (boolean, the event below) |
 | `get_frequency` | — | `hz` |
 | `set_frequency` | `hz` (positive integer) | — |
 | `get_mode` | — | `mode`, with `U-D`/`L-D` for the data modes (read with `26 00`) |
@@ -177,7 +176,7 @@ its value or a newer one.
 `reason` is one of the guard's reasons (`released`, `lease_expired`,
 `hard_limit`, `port_lost`, `line_mismatch`, `shutdown`, `error`, …) or a
 server reason: `client_silent`, `guard_disconnected`, `server_shutdown`,
-`ft8_playback_failed` and `js8_playback_failed` (an FT8/FT4 or JS8 signal could not be played to the end: the card took no audio for a second) and `audio_unavailable` (the sound card did not open for a browser's lease).
+`ft8_playback_failed`, `js8_playback_failed`, `rtty_playback_failed`, `psk_playback_failed` and `sstv_playback_failed` (the signal could not be made or played to the end, e.g. the card took no audio for a second) and `audio_unavailable` (the sound card did not open for a browser's lease).
 
 ## Error codes
 
@@ -186,7 +185,9 @@ Server codes: `bad_request`, `unsupported_version`, `unknown_type`,
 region, or the region is unknown, D54),
 `invalid_value`, `guard_unavailable`, `dummy_load_required`, `unknown_lease`,
 `tx_busy`, `clock_not_synchronized`, `too_late`, `too_soon` (SSTV, D66; an automatic JS8 heartbeat, D68), `rf_power_disabled`, `rf_power_mismatch`, `atu_mismatch`, `front_end_mismatch`, `nb_mismatch`, `rf_gain_mismatch`, `vfo_mismatch`, `radio_timeout`, `radio_silent` (not asked until `radio_resume`; also refuses `tx_request` and `atu_tune`, D74), `radio_rejected` (radio answered NG),
-`radio_bad_reply`, `forbidden` (the client lacks the permission the request
+`radio_bad_reply`, `not_data_mode` (the radio is not in a mode this transmission may use), `power_too_high`
+(SSTV, D66; the CLI's test on the antenna, D56), `calibration_failed` (D76), `config_changing` (a new `config.toml` is being applied, D72),
+`audio_unavailable`, `audio_busy`, `forbidden` (the client lacks the permission the request
 needs; also a page's `tx_request`, `tx_renew` or `atu_tune` once its login
 session has ended, after which the server closes the page), `internal_error`
 (the server failed on this request; the cause is in its log, and the
@@ -205,18 +206,18 @@ in `server/protocol.py`); a request without it is answered with `forbidden`:
 
 | Permission | Requests |
 |---|---|
-| `receive` | `status`, `get_frequency`, `get_mode`, `get_power_meter`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete`, `emcomm_frequencies` |
-| `control` | `set_frequency`, `set_mode`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split`, `radio_resume` |
+| `receive` | `status`, `get_frequency`, `get_mode`, `get_bandplan`, `get_power_meter`, `get_af`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete`, `emcomm_frequencies`, `waterfall_subscribe`, `waterfall_unsubscribe`, `audio_subscribe`, `audio_unsubscribe`, `audio_gaps`, `system_subscribe`, `system_unsubscribe` |
+| `control` | `set_frequency`, `set_mode`, `set_af`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split`, `radio_resume` |
 | `accounts` | `account_list`, `account_password`, `account_delete`, `account_locator` (CLI only, D48) |
 | `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete`, `emcomm_stations`, `emcomm_station_in`, `emcomm_station_heard`, `emcomm_station_out`, `emcomm_station_remove`, `emcomm_hand_over` (the station's EmComm log, D69) |
 | `tune` | `atu_tune` (an antenna tuning transmits a short carrier, decisions.md D43) |
-| `transmit` | `tx_request`, `tx_renew`, `tx_release`, `ft8_transmit`, `js8_transmit`, `js8_mailbox_delivered`, `rtty_start`, `rtty_text`, `rtty_end`, `psk_start`, `psk_text`, `psk_end`, `tx_unlock`, `port_open`, `set_tx_output` |
+| `transmit` | `tx_request`, `tx_renew`, `tx_release`, `ft8_transmit`, `js8_transmit`, `js8_mailbox_delivered`, `rtty_start`, `rtty_text`, `rtty_end`, `psk_start`, `psk_text`, `psk_end`, `sstv_start`, `tx_buffer`, `tx_unlock`, `port_open`, `set_tx_output` |
 | `admin` | `server_restart`, `iq_record` (fills the disk), `waterfall_calibration_measure`, `waterfall_calibration_set` (one scale for the station, D76), `log_subscribe`, `log_unsubscribe` (the server's log shows logins), `cluster_config`, `cluster_set` (which DX cluster, and with which callsign), `js8_relay_set` (relay for the whole station), `emcomm_frequency_add`, `emcomm_frequency_delete` (the station's emergency frequencies, D69) — the administrator, i.e. the first account, and the CLI |
 
 Clients of the Unix socket (members of group `remoteg90ctl`) have every
 permission, `accounts` included (decisions.md D24.11). A browser has none until
-it logs in to an account, then `receive`, `control`, `tune` and `transmit`
-(D48, "Accounts and login" below). Each session carries a client context
+it logs in to an account, then `receive`, `control`, `tune`, `transmit` and
+`log`, and `admin` for the administrator (D48, "Accounts and login" below). Each session carries a client context
 (`kind`, session id, uid/pid of the CLI process, the account, permissions); the
 account goes into the TX log's `source`.
 
@@ -265,9 +266,9 @@ refused (`reason="proxied request without the tailnet name"`), and it needs the
 identity like the tailnet name. A request with `Tailscale-Funnel-Request` is
 always refused.
 
-**Permissions.** A browser session has `receive` and `control` — never
-`transmit`: every transmit request from a browser is answered with
-`forbidden`.
+**Permissions.** A page opens its WebSocket only with a login session and has
+the permissions of its account ("Permissions" above); it transmits only within
+a lease of its own.
 
 **Text messages** on `/ws` are the requests, responses and events of this
 protocol, as JSON (one message per WebSocket frame). These requests exist only
@@ -291,7 +292,7 @@ here:
 Each account has its own log; a client without an account (the CLI) gets
 `no_log`. The log never talks to the radio. A QSO has `call`, `freq_hz`
 (hertz), `mode` (`SSB`, `USB`, `LSB`, `CW`, `AM`, `FM`, `FT8`, `FT4`, `RTTY`, `PSK31`, `PSK63`,
-`SSTV`),
+`SSTV`, `JS8`),
 `rst_sent`, `rst_rcvd`, `name`, `qth`, `gridsquare`, `comment`, and `qso_date`
 (`YYYYMMDD`) and `time_on` (`HHMM[SS]`), both UTC and set to the moment of
 saving when left out; the server adds `id`, `band` and `dupe` (same call, band
@@ -432,7 +433,8 @@ hour, also across restarts (saved every 5 minutes and when the server stops). A 
 A browser logs in to a station account over plain HTTP JSON routes, then opens
 `/ws` with the session cookie (`remoteg90ctl_session`; 30 days, `HttpOnly`,
 `SameSite=Strict`, `Secure` over HTTPS). `POST` and `DELETE` need our own
-`Origin` (D34). Errors: `{"ok": false, "error", "message"}` with an HTTP status.
+`Origin` (D34). Errors: `{"ok": false, "error", "message"}` with an HTTP status; without a
+login session 401 `not_logged_in`.
 
 | Route | Body | Answer |
 |---|---|---|
@@ -443,7 +445,7 @@ A browser logs in to a station account over plain HTTP JSON routes, then opens
 | `POST /api/logout` | — | the session ends, its pages close (and their lease) |
 | `POST /api/password` | `old_password`, `new_password` | new session cookie; every other session of the account ends |
 | `GET /api/accounts` | — | `accounts` (administrator only) |
-| `POST /api/accounts` | `callsign`, `locator`, `password` | `account` (administrator only, 403 `forbidden` otherwise) |
+| `POST /api/accounts` | `callsign`, `locator`, `password` | `account` (administrator only, 403 `forbidden` otherwise; 409 `account_exists`) |
 | `DELETE /api/accounts/{callsign}` | — | deletes it and closes its pages (administrator only; it cannot delete itself) |
 | `PUT /api/locator` | `locator`, optional `callsign` (default: the administrator's own) | `callsign`, `locator` as kept: an account's QTH locator, the administrator only (403 otherwise), checked as for a new account; 409 `account_busy` while that account transmits, `unknown_account` (D54) |
 | `GET /api/config` | — | `text`, `path`, `helper` (whether the installation can replace the file); administrator only (D72) |
@@ -454,7 +456,8 @@ A browser logs in to a station account over plain HTTP JSON routes, then opens
 | `PUT /api/settings` | `page` (strings, 32 KiB): added to the settings kept, a key sent replacing the kept one; at most 200 in all | — |
 
 **Radio settings on the account.** While an account has pages open, the server
-saves its radio settings every 2 s when they changed (VFO, frequency, mode,
+saves its radio settings every 30 s when they changed, and when its last page
+closes (VFO, frequency, mode,
 split, PRE/ATT, AGC, NB, RF gain, ATU, power in whole watts). When the
 account's first page opens, they are set again through the ordinary requests
 of that page — with its permissions, refused during a transmission, the power
@@ -463,8 +466,8 @@ never above `safety.max_rf_power_w` — and the page gets a
 Nothing is saved before the restore ends, so logging in does not overwrite them.
 
 `/ws` without a valid session is refused with 401, and with 409 while another
-account has pages open. A logged-in page gets `receive`, `control`, `tune` and
-`transmit`. Open pages are checked against their session every 30 s; an ended
+account has pages open. A logged-in page gets `receive`, `control`, `tune`,
+`transmit` and `log`, the administrator's also `admin`. Open pages are checked against their session every 30 s; an ended
 session closes them, which ends their transmit lease (AGENTS.md rule 16).
 
 The CLI (Unix socket) manages accounts with the `accounts` permission, which
@@ -591,7 +594,7 @@ bundle waits at most 0.1 s and goes with what it has:
 | 2 | u16 | 0 |
 | 4 | — | per frame: u16 length, then the frame (audio or clock, as above) |
 
-The listener's queue holds 0.5 s and drops the oldest frame when full. Errors:
+The listener's queue holds 2 s and drops the oldest frame when full. Errors:
 `audio_busy` (another browser listens), `audio_unavailable` (no `[audio]`
 section, or no libopus), `invalid_value`.
 
