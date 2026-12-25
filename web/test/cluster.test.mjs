@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { atMostEvery, filterModes, modeHints, recentSpots, spotBand, spotMode, tuneFor, windowModeFor } from "../../src/remoteg90ctl/server/static/cluster.js";
+import { atMostEvery, filterModes, modeHints, recentSpots, spotBand, spotMode, spotPskSpeed, tuneFor, windowModeFor } from "../../src/remoteg90ctl/server/static/cluster.js";
 
 const DIALS = { FT8: [7_074_000, 14_074_000], FT4: [7_047_500, 14_080_000] };
 // A piece of the IARU Region 1 plan (as the server sends it).
@@ -39,7 +39,8 @@ test("the mode from a word in the comment first", () => {
   assert.equal(spotMode(spot(14080.5, "rtty cq contest"), PLAN, DIALS), "RTTY");
   assert.equal(spotMode(spot(14200, "FT8 -12 dB"), PLAN, DIALS), "FT8"); // the word wins over the segment
   assert.equal(spotMode(spot(14230, "CQ SSTV NA"), PLAN, DIALS), "SSTV"); // its own filter (owner's request 2026-11-26)
-  assert.equal(spotMode(spot(14070.15, "PSK31"), PLAN, DIALS), "DIGI");
+  assert.equal(spotMode(spot(14070.15, "PSK31"), PLAN, DIALS), "PSK");
+  assert.equal(spotMode(spot(14070.15, "OLIVIA 8/250"), PLAN, DIALS), "DIGI");
   assert.equal(spotMode(spot(14025, "usb"), PLAN, DIALS), "SSB");
   assert.equal(spotMode(spot(14200, "CWOPS member"), PLAN, DIALS), "?"); // a word, not a part of one
 });
@@ -52,13 +53,30 @@ test("WSPR is a mode of its own, tuned as the other digital modes", () => {
   assert.deepEqual(tuneFor(named, "WSPR", DIALS, 458), { hz: 14_095_600, mode: "U-D" });
 });
 
-test("the stored filter: a mode new to it is shown, WSPR only where DIGI was", () => {
+test("PSK is a mode of its own: what the PSK window reads", () => {
+  for (const comment of ["PSK", "psk31 cq", "PSK63", "BPSK31", "BPSK63", "PSK-31", "PSK 63", "PSK 599"]) {
+    assert.equal(spotMode(spot(14070.15, comment), PLAN, DIALS), "PSK", comment);
+  }
+  for (const comment of ["PSK125", "PSK 125", "BPSK-250", "QPSK31"]) {
+    assert.equal(spotMode(spot(14070.15, comment), PLAN, DIALS), "DIGI", comment);
+  }
+  assert.equal(spotMode(spot(14070.15, "PSKREPORTER"), PLAN, DIALS), "CW"); // a word, not a part of one
+  assert.equal(spotPskSpeed("cq bpsk63"), 63);
+  assert.equal(spotPskSpeed("PSK-31 599"), 31);
+  for (const comment of ["PSK", "PSK125", "QPSK31", "63 dB", ""]) assert.equal(spotPskSpeed(comment), null, comment);
+  // The tone set in the PSK window lands on the spot, in U-D on every band.
+  assert.deepEqual(tuneFor(spot(14070.9), "PSK", DIALS, 458, 1000), { hz: 14_069_900, mode: "U-D" });
+  assert.deepEqual(tuneFor(spot(3581.2), "PSK", DIALS, 458, 1200), { hz: 3_580_000, mode: "U-D" });
+});
+
+test("the stored filter: a mode new to it is shown, WSPR and PSK only where DIGI was", () => {
   const before = ["CW", "SSB", "FT8", "FT4", "RTTY", "SSTV", "DIGI"]; // known before WSPR
-  assert.deepEqual(filterModes(["CW", "DIGI"], before), ["CW", "DIGI", "WSPR"]);
+  assert.deepEqual(filterModes(["CW", "DIGI"], before), ["CW", "DIGI", "PSK", "WSPR"]);
   assert.deepEqual(filterModes(["CW", "SSB"], before), ["CW", "SSB"]);
   // Once known, the operator's own choice stays.
-  assert.deepEqual(filterModes(["CW", "DIGI"], [...before, "WSPR"]), ["CW", "DIGI"]);
+  assert.deepEqual(filterModes(["CW", "DIGI"], [...before, "WSPR"]), ["CW", "DIGI", "PSK"]);
   assert.deepEqual(filterModes(["WSPR"], [...before, "WSPR"]), ["WSPR"]);
+  assert.deepEqual(filterModes(["CW", "DIGI"], [...before, "WSPR", "PSK"]), ["CW", "DIGI"]);
   // Stored before SSTV had its filter; a value that is no text is dropped.
   assert.deepEqual(filterModes(["CW", 5], ["CW", "SSB", "FT8", "FT4", "RTTY", "DIGI"]), ["CW", "SSTV"]);
 });
