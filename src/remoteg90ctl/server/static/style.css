@@ -374,6 +374,7 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #rtty-text .rtty-sent { color: #ffb070; }
 #rtty-tx, #rtty-macros { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-top: 0.4em; }
 #rtty-call { width: 7em; text-transform: uppercase; }
+#rtty-rst { width: 3.5em; text-transform: uppercase; }
 #rtty-tx input.num { width: 4em; }
 #rtty-txbutton.transmitting { background: #a02828; color: #fff; }
 #rtty-txstate { color: #ffb070; }
@@ -396,6 +397,7 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #psk-text .psk-sent { color: #ffb070; }
 #psk-tx, #psk-macros { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-top: 0.4em; }
 #psk-call { width: 7em; text-transform: uppercase; }
+#psk-rst { width: 3.5em; text-transform: uppercase; }
 #psk-tx input.num { width: 4em; }
 #psk-txbutton.transmitting { background: #a02828; color: #fff; }
 #psk-txstate { color: #ffb070; }

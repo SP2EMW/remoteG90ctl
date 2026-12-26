@@ -358,7 +358,7 @@ export const DEFAULT_MACROS: readonly Macro[] = [
   { name: "answer", text: "\n{CALL} {CALL} DE {MYCALL} {MYCALL} K\n" },
   {
     name: "QSO",
-    text: "\n{CALL} DE {MYCALL} TNX FER CALL. UR RST 599 599. NAME {MYNAME} {MYNAME}. QTH {MYQTH}. LOC {MYLOC}. HW? {CALL} DE {MYCALL} K\n",
+    text: "\n{CALL} DE {MYCALL} TNX FER CALL. UR RST {RST} {RST}. NAME {MYNAME} {MYNAME}. QTH {MYQTH}. LOC {MYLOC}. HW? {CALL} DE {MYCALL} K\n",
   },
   { name: "BTU", text: "\nBTU {CALL} DE {MYCALL} K\n" },
   { name: "73", text: "\n{CALL} TNX FER QSO 73 GL. {CALL} DE {MYCALL} SK\n" },
@@ -367,7 +367,38 @@ export const DEFAULT_MACROS: readonly Macro[] = [
   { name: "TU", text: "\nTU {MYCALL} TEST\n" },
   { name: "AGN", text: "\nAGN AGN\n" },
   { name: "my call", text: "\n{MYCALL}\n" },
+  // Owner's choice 2026-12-26 (ADDED_MACROS: added once to lists saved before).
+  { name: "call de", text: "\n{CALL} DE {MYCALL}\n" },
+  { name: "PSE K", text: "\nPSE K\n" },
+  { name: "call", text: "\n{CALL}\n" },
+  { name: "QRZ?", text: "\nQRZ? DE {MYCALL} K\n" },
+  { name: "RPT", text: "\n{CALL} DE {MYCALL} PSE RPT UR CALL ES RST K\n" },
+  { name: "info", text: "\nRIG XIEGU G90. PWR 10 W. ANT DIPOLE.\n" },
+  { name: "QRL?", text: "\nQRL? DE {MYCALL}\n" },
 ];
+const ADDED_MACROS = 7; // the last ones of DEFAULT_MACROS
+// The QSO macro as it was before {RST}.
+const OLD_QSO_REPORT = "UR RST 599 599.";
+export const MAX_MACROS = 20;
+export const MACRO_SET = 2; // saved with the list: 2 has the macros of 2026-12-26
+
+// The macros from the saved settings, or null when there are none. A list
+// saved before the macros of 2026-12-26 gets them at its end, once: `set` is
+// saved with the list, so later changes stay. The QSO macro gets {RST} only
+// if the operator has not changed it; the operator's own texts stay.
+export function savedMacros(saved: unknown, set: unknown): Macro[] | null {
+  if (!Array.isArray(saved) || !saved.every((m) => typeof m?.name === "string" && typeof m?.text === "string")) return null;
+  const macros = saved.map((m: Macro) => ({ name: m.name, text: m.text }));
+  if (typeof set !== "number" || set < MACRO_SET) {
+    const qso = DEFAULT_MACROS.find((m) => m.name === "QSO");
+    const oldQso = qso?.text.replace("UR RST {RST} {RST}.", OLD_QSO_REPORT);
+    for (const macro of macros) if (qso !== undefined && macro.text === oldQso) macro.text = qso.text;
+    for (const added of DEFAULT_MACROS.slice(-ADDED_MACROS)) {
+      if (!macros.some((m) => m.text.trim() === added.text.trim())) macros.push({ ...added });
+    }
+  }
+  return macros.slice(0, MAX_MACROS);
+}
 
 export interface MacroValues {
   MYCALL: string;
@@ -375,6 +406,7 @@ export interface MacroValues {
   MYNAME: string;
   MYQTH: string;
   CALL: string;
+  RST: string; // the report given to the other station
   NR: number;
 }
 

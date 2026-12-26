@@ -83,6 +83,12 @@ section 11:
   Unchecked, the volume from before comes back, if it is known. The choice is kept
   on the server; until it is used, `radio.mute_speaker` counts. Refused during a
   transmission or a tuning. Listening in the browser does not change.
+- RTTY and PSK windows: seven more macros ("call de", "PSE K", "call", "QRZ?",
+  "RPT", "info", "QRL?") and a "report" field, `{RST}` in macros; it goes to
+  the log as the report sent and is back to 599 after "log". Saved lists get
+  the new macros once, at the end; your own texts stay, and a QSO macro you
+  have not changed now sends the report from the field. Check the power and
+  the antenna in "info" before using it. Up to 20 macros are kept (was 12).
 
 ### Safety
 

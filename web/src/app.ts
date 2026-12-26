@@ -65,6 +65,8 @@ import {
 } from "./columns.js";
 import {
   DEFAULT_MACROS,
+  MACRO_SET,
+  savedMacros,
   expandMacro,
   type Macro,
   RTTY_MARK_HZ,
@@ -7711,6 +7713,7 @@ interface RttyStored {
   qth: string;
   nr: number;
   macros: Macro[];
+  macroSet: number; // MACRO_SET when the list was saved
 }
 
 // RTTY's "zoom": the audio passband beside the dial, as FT8/FT4's view.
@@ -7731,6 +7734,7 @@ class RttyReceiver {
   private readonly text = el<HTMLElement>("rtty-text");
   private readonly toEnd = followEnd(this.text);
   private readonly callInput = el<HTMLInputElement>("rtty-call");
+  private readonly rstInput = el<HTMLInputElement>("rtty-rst");
   private readonly levelInput = el<HTMLInputElement>("rtty-level");
   private readonly txButton = el<HTMLButtonElement>("rtty-txbutton");
   private readonly txState = el<HTMLElement>("rtty-txstate");
@@ -7745,6 +7749,7 @@ class RttyReceiver {
     qth: "",
     nr: 1,
     macros: DEFAULT_MACROS.map((m) => ({ ...m })),
+    macroSet: MACRO_SET,
   };
   private running = false;
   private timer: number | undefined;
@@ -7985,9 +7990,7 @@ class RttyReceiver {
       if (typeof saved.name === "string") this.stored.name = saved.name;
       if (typeof saved.qth === "string") this.stored.qth = saved.qth;
       if (typeof saved.nr === "number" && saved.nr >= 1) this.stored.nr = Math.floor(saved.nr);
-      if (Array.isArray(saved.macros) && saved.macros.every((m) => typeof m?.name === "string" && typeof m?.text === "string")) {
-        this.stored.macros = saved.macros.slice(0, 12);
-      }
+      this.stored.macros = savedMacros(saved.macros, saved.macroSet) ?? this.stored.macros;
     } catch {
       // keep the defaults
     }
@@ -8226,10 +8229,11 @@ class RttyReceiver {
       MYNAME: this.stored.name,
       MYQTH: this.stored.qth,
       CALL: this.callInput.value,
+      RST: this.rstInput.value,
       NR: this.stored.nr,
     });
     if (text === null) {
-      errorBox.show(`RTTY macro "${macro.name}": fill in the call (or your name and QTH under "edit macros") first`);
+      errorBox.show(`RTTY macro "${macro.name}": fill in the call and the report (or your name and QTH under "edit macros") first`);
       return;
     }
     if (this.lease === null && !this.starting && !this.queue.pending) void this.transmit(text, false);
@@ -8363,7 +8367,9 @@ class RttyReceiver {
 
   // The QSO into the station log: call and RTTY; the contest number goes up.
   private logQso(): void {
-    this.log.startQso(this.callInput.value.trim().toUpperCase(), "RTTY");
+    const sent = this.rstInput.value.trim().toUpperCase();
+    this.log.startQso(this.callInput.value.trim().toUpperCase(), "RTTY", sent === "" ? {} : { sent });
+    this.rstInput.value = "599"; // the next station's
     this.stored.nr += 1;
     el<HTMLInputElement>("rtty-nr").value = String(this.stored.nr);
     this.keep();
@@ -8400,6 +8406,7 @@ interface PskStored {
   qth: string;
   nr: number;
   macros: Macro[];
+  macroSet: number; // MACRO_SET when the list was saved
 }
 
 class PskWindow {
@@ -8414,6 +8421,7 @@ class PskWindow {
   private readonly text = el<HTMLElement>("psk-text");
   private readonly toEnd = followEnd(this.text);
   private readonly callInput = el<HTMLInputElement>("psk-call");
+  private readonly rstInput = el<HTMLInputElement>("psk-rst");
   private readonly levelInput = el<HTMLInputElement>("psk-level");
   private readonly txButton = el<HTMLButtonElement>("psk-txbutton");
   private readonly txState = el<HTMLElement>("psk-txstate");
@@ -8428,6 +8436,7 @@ class PskWindow {
     qth: "",
     nr: 1,
     macros: DEFAULT_MACROS.map((m) => ({ ...m })),
+    macroSet: MACRO_SET,
   };
   private running = false;
   private zoomed = false;
@@ -8680,9 +8689,7 @@ class PskWindow {
       if (typeof saved.name === "string") this.stored.name = saved.name;
       if (typeof saved.qth === "string") this.stored.qth = saved.qth;
       if (typeof saved.nr === "number" && saved.nr >= 1) this.stored.nr = Math.floor(saved.nr);
-      if (Array.isArray(saved.macros) && saved.macros.every((m) => typeof m?.name === "string" && typeof m?.text === "string")) {
-        this.stored.macros = saved.macros.slice(0, 12);
-      }
+      this.stored.macros = savedMacros(saved.macros, saved.macroSet) ?? this.stored.macros;
     } catch {
       // keep the defaults
     }
@@ -8918,12 +8925,13 @@ class PskWindow {
         MYNAME: this.stored.name,
         MYQTH: this.stored.qth,
         CALL: this.callInput.value,
+        RST: this.rstInput.value,
         NR: this.stored.nr,
       },
       pskSendable,
     );
     if (text === null) {
-      errorBox.show(`PSK macro "${macro.name}": fill in the call (or your name and QTH under "edit macros") first`);
+      errorBox.show(`PSK macro "${macro.name}": fill in the call and the report (or your name and QTH under "edit macros") first`);
       return;
     }
     if (this.lease === null && !this.starting && !this.queue.pending) void this.transmit(text, false);
@@ -9057,7 +9065,9 @@ class PskWindow {
 
   // The QSO into the station log: call and PSK31 or PSK63; the contest number goes up.
   private logQso(): void {
-    this.log.startQso(this.callInput.value.trim().toUpperCase(), `PSK${this.stored.speed}`);
+    const sent = this.rstInput.value.trim().toUpperCase();
+    this.log.startQso(this.callInput.value.trim().toUpperCase(), `PSK${this.stored.speed}`, sent === "" ? {} : { sent });
+    this.rstInput.value = "599"; // the next station's
     this.stored.nr += 1;
     el<HTMLInputElement>("psk-nr").value = String(this.stored.nr);
     this.keep();
