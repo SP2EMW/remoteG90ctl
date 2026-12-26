@@ -106,6 +106,10 @@ section 11:
 - FT8 band scan: the dialog shows how long the bands and periods chosen take in
   all, and Start waits for at least one band. The time left during the scan now
   counts the wait after tuning on each band too; it was too short.
+- `free TX` in the FT8/FT4 and JS8 windows sets the TX tone to the middle of the
+  widest quiet place heard in the last cycles, signals not decoded included; in
+  FT8/FT4 in the cycles we transmit in. With nothing free it takes the least
+  busy place and says so. It does not transmit.
 
 ### Safety
 
