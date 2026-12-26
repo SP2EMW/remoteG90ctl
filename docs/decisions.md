@@ -1244,9 +1244,13 @@ automatic change made so far is allowed):
 6. With `radio.ssb_data_mode`, USB and LSB become U-D and L-D: on a mode
    change, on the VFO that takes over, and on the other VFO when split is
    switched on (selected for a moment, then back).
-7. With `radio.mute_speaker`, the speaker volume (AF) is set to 0 when the
-   server connects to the guard, and again every 30 s if it was turned up
-   (not during a transmission or a tuning).
+7. While "mute speaker" (Receive audio) is checked, the speaker volume (AF) is
+   set to 0 when the server connects to the guard, and again every 30 s if it
+   was turned up (not during a transmission or a tuning). Unchecking brings back
+   the volume from before the muting; when it is not known, the volume stays
+   at 0 until somebody turns it up. One choice for the station, kept on the
+   server; until it is used, `radio.mute_speaker` counts (owner's decision
+   2026-12-26).
 8. When the radio reports a power above `safety.max_rf_power_w` after a power
    change, the server sets the power to 0 (D44).
 9. The FT8 band scan in the Propagation window (27.11.2026): started only by

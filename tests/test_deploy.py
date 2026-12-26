@@ -31,6 +31,7 @@ from remoteg90ctl.server import (
     js8_relay,
     logbook,
     mixer,
+    speaker,
 )
 from remoteg90ctl.setup.guard_socket import move_socket
 
@@ -1308,6 +1309,7 @@ def test_restore_knows_every_file_the_server_keeps() -> None:
         js8_mailbox.MAILBOX_FILE,
         calibration.CALIBRATION_FILE,
         js8_relay.RELAY_FILE,
+        speaker.SPEAKER_FILE,
         logbook.LOGBOOK_FILE,
         mixer.OUTPUT_FILE,
     }

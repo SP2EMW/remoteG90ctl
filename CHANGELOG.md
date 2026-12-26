@@ -77,6 +77,12 @@ section 11:
   also says to go back to SSB before the station is restarted, as starting the
   guard would send a short carrier. The page neither plays nor transmits audio
   in them, and a band change brings back the band's voice mode.
+- **"mute speaker" in Receive audio:** mutes the speaker of the radio itself, for
+  the whole station (D64). While checked, the server sets the speaker volume to
+  0, also after it was turned up at the radio (within 30 s) and after a restart.
+  Unchecked, the volume from before comes back, if it is known. The choice is kept
+  on the server; until it is used, `radio.mute_speaker` counts. Refused during a
+  transmission or a tuning. Listening in the browser does not change.
 
 ### Safety
 

@@ -47,7 +47,7 @@ GUARD_FILES=(lockout.json running.json tx_history.json)
 SERVER_FILES=(
     accounts.json logbook.sqlite emcomm.sqlite js8-mailbox.sqlite
     emcomm-frequencies.json js8-relay.json cluster.json audio-output.json
-    waterfall-calibration.json
+    waterfall-calibration.json speaker.json
 )
 # In the archive on purpose, not restored on purpose: no warning about them.
 # The sessions: one ended since (a password changed, a logout) would be back.

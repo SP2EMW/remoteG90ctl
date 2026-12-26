@@ -55,7 +55,9 @@ Messages have the same envelope as the guard protocol:
 | `get_rf_gain` | — | `rf_gain` (1–100 %, `14 02`) |
 | `set_rf_gain` | `percent` (integer 1–100) | `rf_gain` (read back); `rf_gain_mismatch` when the radio reports another value; refused during a transmission (`tx_active`) |
 | `get_af` | — | `level` (the radio's speaker volume 0–255, `14 01`) |
-| `set_af` | `level` (integer 0–255) | `level` (read back); used by the CLI (`remoteg90ctl af`); with `radio.mute_speaker` the server itself sets 0 (D64) |
+| `set_af` | `level` (integer 0–255) | `level` (read back); used by the CLI (`remoteg90ctl af`); while the speaker is muted (below) the server sets 0 again (D64) |
+| `get_speaker_mute` | — | `speaker_muted`: whether the server keeps the radio's speaker muted |
+| `set_speaker_mute` | `on` (boolean) | `speaker_muted`; `true` sets the speaker volume to 0 and keeps it there, `false` brings back the volume from before, if it is known (D64). One choice for the station, kept on the server; until it is made, `radio.mute_speaker` counts. Refused during a transmission or a tuning (`tx_active`); `not_saved`: in force, but not kept for the next start |
 | `get_alc` | — | `alc`: `level` (0–255, `15 13`; 0 in receive), `display` (the number on the radio's display, from the measured scale in `server/alc.py`) |
 | `get_s_meter` | — | `s_meter`: `level` (0–255, `15 02`), `db` (relative to S9, from the measured scale), `text` (`S0`–`S9`, `S9+10` …) |
 | `atu_tune` | — | `max_s`, `min_interval_s`; the guard's `atu_tune` (D43): it lasts until the power meter reads zero twice (at least 3 s; over 30 s: lockout), the real time counts towards the duty cycle, the next one 10 s after the end, logged in the TX log; errors as for `tx_request`; from a browser `out_of_band` when the selected VFO is outside the bands of the account's ITU region (D54) |
@@ -167,6 +169,7 @@ its value or a newer one.
 | `radio_s_meter` | `level`, `db`, `text` (as in `get_s_meter`) | all clients; when the level changes (read every 0.5 s with the VFO while a browser watches, not during a transmission) |
 | `radio_vfo` | `vfo`, `other_hz`, `split` (as in `get_vfo`) | all clients; when one changes (the VFOs every 0.5 s, split every 1 s while a browser watches, and before every transmission) |
 | `radio_rf_gain` | `rf_gain` | all clients; when the RF gain changes (read every 1 s while a browser watches) |
+| `speaker_mute` | `speaker_muted` | all clients, after the muting of the radio's speaker was changed |
 | `radio_nb` | `nb_on`, `nb_level` | all clients; when the noise blanker state or level changes (read every 1 s while a browser watches) |
 | `radio_power` | `value`, `watts`, `above`, `setting`, `setting_watts`, `swr_level` (as in `get_power_meter`), `swr_high` (two readings in a row at the end of the SWR scale while emitting — SWR about 2 or more; kept until a later transmission shows less; also logged as `high_swr`) | all clients; when the meter level or the power setting changes (both read every 1 s) |
 | `radio_transmitting` | `active` (a lease is active or the power meter shows output), `leased` (a transmission through this server is active) | all clients; when a lease starts or ends, when the radio's power meter starts showing output, and 3 s after it stops (decisions.md D33, informational only); `active` without `leased` is also logged as `tx_without_lease`; output within 2 s after this server's lease ends counts as that lease's (the meter lags) |
@@ -206,8 +209,8 @@ in `server/protocol.py`); a request without it is answered with `forbidden`:
 
 | Permission | Requests |
 |---|---|
-| `receive` | `status`, `get_frequency`, `get_mode`, `get_bandplan`, `get_power_meter`, `get_af`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete`, `emcomm_frequencies`, `waterfall_subscribe`, `waterfall_unsubscribe`, `audio_subscribe`, `audio_unsubscribe`, `audio_gaps`, `system_subscribe`, `system_unsubscribe` |
-| `control` | `set_frequency`, `set_mode`, `set_af`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split`, `radio_resume` |
+| `receive` | `status`, `get_frequency`, `get_mode`, `get_bandplan`, `get_power_meter`, `get_af`, `get_speaker_mute`, `get_atu`, `get_front_end`, `get_agc`, `get_nb`, `get_rf_gain`, `get_s_meter`, `get_alc`, `get_vfo`, `get_tx_output`, `cluster_subscribe`, `cluster_unsubscribe`, `cluster_query_solar`, `js8_mailbox_list`, `js8_mailbox_add`, `js8_mailbox_read`, `js8_mailbox_delete`, `emcomm_frequencies`, `waterfall_subscribe`, `waterfall_unsubscribe`, `audio_subscribe`, `audio_unsubscribe`, `audio_gaps`, `system_subscribe`, `system_unsubscribe` |
+| `control` | `set_frequency`, `set_mode`, `set_af`, `set_speaker_mute`, `set_atu`, `set_front_end`, `set_agc`, `set_nb`, `set_rf_gain`, `set_rf_power`, `set_vfo`, `set_split`, `radio_resume` |
 | `accounts` | `account_list`, `account_password`, `account_delete`, `account_locator` (CLI only, D48) |
 | `log` | `log_list`, `log_worked`, `log_add`, `log_update`, `log_delete` (an account's own log, D50); `emcomm_list`, `emcomm_get`, `emcomm_add`, `emcomm_update`, `emcomm_mark`, `emcomm_delete`, `emcomm_stations`, `emcomm_station_in`, `emcomm_station_heard`, `emcomm_station_out`, `emcomm_station_remove`, `emcomm_hand_over` (the station's EmComm log, D69) |
 | `tune` | `atu_tune` (an antenna tuning transmits a short carrier, decisions.md D43) |

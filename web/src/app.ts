@@ -1594,6 +1594,9 @@ class Radio {
   private readonly sMeterText = el<HTMLElement>("s-meter-text");
   private readonly sMeterBar = el<HTMLElement>("s-meter-bar");
   private readonly nbOn = el<HTMLInputElement>("nb-on");
+  // One choice for the whole station, kept on the server (D64 point 7).
+  private readonly speakerMute = el<HTMLInputElement>("speaker-mute");
+  private speakerMuted = false;
   private readonly nbLevel = el<HTMLSelectElement>("nb-level");
   private readonly nbBadge = el<HTMLElement>("nb-badge");
   // Tuner state above the waterfall: on, off, or unknown until the radio answers.
@@ -1678,6 +1681,7 @@ class Radio {
     }, () => {
       this.rfGain.value = this.rfGainShown === null ? "" : String(this.rfGainShown);
     });
+    this.speakerMute.addEventListener("change", () => this.send("set_speaker_mute", { on: this.speakerMute.checked }));
     this.nbOn.addEventListener("change", () => this.send("set_nb", { on: this.nbOn.checked }));
     this.nbLevel.addEventListener("change", () => {
       if (this.nbLevel.value !== "") this.send("set_nb", { level: Number(this.nbLevel.value) });
@@ -2122,6 +2126,13 @@ class Radio {
     this.powerInput.value = this.powerShown === null ? "" : String(this.powerShown);
     this.modeSelect.value = this.currentMode ?? "";
     this.splitOn.checked = this.split;
+    this.speakerMute.checked = this.speakerMuted;
+  }
+
+  private showSpeakerMute(muted: boolean): void {
+    this.speakerMuted = muted;
+    this.speakerMute.checked = muted;
+    this.speakerMute.disabled = false;
   }
 
   private showAtu(on: boolean): void {
@@ -2260,6 +2271,8 @@ class Radio {
     }
     if (typeof message.mode === "string") this.showMode(message.mode);
     if (typeof message.on === "boolean") this.showAtu(message.on); // get_atu answer
+    // The status and get_speaker_mute answers, and the event.
+    if (typeof message.speaker_muted === "boolean") this.showSpeakerMute(message.speaker_muted);
     if (typeof message.vfo === "string") this.showVfo(message); // get_vfo, set_vfo, set_split
     if (typeof message.front_end === "string") this.showFrontEnd(message.front_end);
     if (typeof message.agc === "string") this.showAgc(message.agc);

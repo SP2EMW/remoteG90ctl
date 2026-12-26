@@ -105,6 +105,7 @@ from remoteg90ctl.server.protocol import (
     NB_MISMATCH,
     NO_LOG,
     NOT_DATA_MODE,
+    NOT_SAVED,
     OUT_OF_BAND,
     POWER_TOO_HIGH,
     RADIO_SILENT,
@@ -126,6 +127,7 @@ from remoteg90ctl.server.protocol import (
 from remoteg90ctl.server.psk_tx import PskTransmitter
 from remoteg90ctl.server.rtty_tx import KeyedSignal, RttyError, RttyTransmitter, key
 from remoteg90ctl.server.smeter import BELOW_SCALE_FROM, db_to_text, level_to_db
+from remoteg90ctl.server.speaker import SpeakerMute
 from remoteg90ctl.server.sstv_stamp import stamp
 from remoteg90ctl.server.sstv_tx import (
     PAUSE_S,
@@ -167,7 +169,7 @@ POWER_HOLD_S = 3.0
 # the meter is read once a second and still showed power right after PTT was
 # released (owner's radio, 2026-11-08), which raised a false "without a lease".
 LEASE_TAIL_S = 2.0
-# radio.mute_speaker: the volume is read this often and muted again if it is not 0
+# Speaker muting on: the volume is read this often and muted again if it is not 0
 # (owner's request 2026-11-10: somebody may turn the knob at the radio).
 SPEAKER_CHECK_S = 30.0
 # After an antenna tuning the guard refuses changes of the radio for 3 s (the
@@ -388,6 +390,7 @@ class ServerCore:
     # The waterfall's correction measured on a carrier (D76); None: none.
     calibration_hz: float | None = None
     _calibrating = False
+    _mute_task: "asyncio.Task[None] | None" = None  # muting on a new guard connection
     _tuning = False  # an antenna tuning the guard has not ended yet (D74)
 
     def __init__(
@@ -458,7 +461,7 @@ class ServerCore:
         self._s_meter_heard = False  # the last S-meter reading was S1 or more
         self._s_meter_muted_at: float | None = None  # 242 after such a reading
         self.tx_suspected = False  # the S-meter suggests a transmission (yellow bar)
-        self._mute_task: asyncio.Task[None] | None = None
+        self.speaker = SpeakerMute(config.server.state_dir, config.radio.mute_speaker)
         self.warnings_without_lease = 0  # observable by tests: tx_without_lease logged
         self._sessions: set[Session] = set()
         self._tx_state: _Transmission | None = None
@@ -546,8 +549,7 @@ class ServerCore:
             group.create_task(self._watch_silent_clients())
             group.create_task(self._watch_loop())
             group.create_task(self._watch_power())
-            if self._config.radio.mute_speaker:
-                group.create_task(self._watch_speaker())
+            group.create_task(self._watch_speaker())
             group.create_task(self._remember_radio())
             group.create_task(self.cluster.run())
             group.create_task(self.cluster.keep_spots())
@@ -1193,6 +1195,8 @@ class ServerCore:
                 | "atu_tune"
                 | "get_af"
                 | "set_af"
+                | "get_speaker_mute"
+                | "set_speaker_mute"
                 | "get_front_end"
                 | "set_front_end"
                 | "get_agc"
@@ -1331,6 +1335,7 @@ class ServerCore:
             js8=self._js8_keys(),
             hardware_checklist=self.hardware_checklist(),
             radio_silent=self.cat.silent,
+            speaker_muted=self.speaker.muted,
         )
 
     @property
@@ -2386,15 +2391,21 @@ class ServerCore:
         if request.type == "get_alc":
             alc = await self.cat.get_alc()
             return ok(request.id, alc={"level": alc, "display": level_to_display(alc)})
-        if request.type == "get_af":
-            return ok(request.id, level=await self.cat.get_af())
+        if request.type in ("get_af", "set_af", "get_speaker_mute", "set_speaker_mute"):
+            return await self._speaker(request)
+        return await self._atu(session, request)
+
+    async def _speaker(self, request: Request) -> Message:
+        """The speaker volume (14 01) and its muting."""
+        if request.type in ("get_speaker_mute", "set_speaker_mute"):
+            return await self._speaker_mute(request)
         if request.type == "set_af":
             level = request.fields.get("level")
             if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 255:
                 return error(request.id, INVALID_VALUE, "'level' must be an integer 0-255")
             await self.cat.set_af(level)
             return ok(request.id, level=await self.cat.get_af())
-        return await self._atu(session, request)
+        return ok(request.id, level=await self.cat.get_af())
 
     async def _get_power_meter(self, request: Request) -> Message:
         """Power meter, power setting and SWR meter, with their raw replies."""
@@ -2832,15 +2843,14 @@ class ServerCore:
                 logger.warning("guard_unknown_event", extra=kv(event=other))
 
     async def _mute_speaker(self) -> None:
-        """Set the speaker volume to 0 (radio.mute_speaker); a failure is only logged."""
+        """Mute the speaker if that is on (D64 point 7); a failure is only logged."""
         try:
-            await self.cat.set_af(0)
-            logger.info("speaker_muted")
+            await self.speaker.keep_muted(self.cat)
         except (CatError, GuardUnavailableError) as exc:
             logger.warning("speaker_mute_failed", extra=kv(error=exc))
 
     async def _watch_speaker(self) -> None:
-        """Every SPEAKER_CHECK_S: if the speaker is not muted, mute it (radio.mute_speaker).
+        """Every SPEAKER_CHECK_S: a speaker to be muted and turned up is muted again.
 
         Not while a transmission or a tuning is starting or going on: the guard
         refuses every change of the radio then, and nothing is gained by trying.
@@ -2848,19 +2858,11 @@ class ServerCore:
         failing = False
         while True:
             await asyncio.sleep(SPEAKER_CHECK_S)
-            if not self.guard.connected or self._tx is not None or self._tx_starting:
-                continue
-            if self.rf_active:
-                continue
-            tuned = self._tuned_at
-            if tuned is not None and time.monotonic() - tuned < TUNING_HOLD_S:
+            if not self.speaker.muted or not self.guard.connected or self._speaker_must_wait():
                 continue
             try:
-                level = await self.cat.get_af()
-                if level != 0:
-                    logger.warning("speaker_unmuted", extra=kv(level=level))
-                    await self.cat.set_af(0)
-                    logger.info("speaker_muted")
+                if await self.speaker.keep_muted(self.cat):
+                    logger.warning("speaker_unmuted")  # somebody had turned it up
             except (CatError, GuardUnavailableError) as exc:
                 if not failing:  # one line per outage, not one every 30 s
                     logger.warning("speaker_check_failed", extra=kv(error=exc))
@@ -2868,10 +2870,36 @@ class ServerCore:
             else:
                 failing = False
 
+    def _speaker_must_wait(self) -> bool:
+        """A transmission or a tuning, or one just ended (the guard's 3 s)."""
+        tuned = self._tuned_at
+        return (
+            self.transmitting
+            or self.rf_active
+            or (tuned is not None and time.monotonic() - tuned < TUNING_HOLD_S)
+        )
+
+    async def _speaker_mute(self, request: Request) -> Message:
+        """The "mute speaker" checkbox: one choice for the station, kept on the server."""
+        if request.type == "set_speaker_mute":
+            on = request.fields.get("on")
+            if not isinstance(on, bool):
+                return error(request.id, INVALID_VALUE, "'on' must be a boolean")
+            if self._speaker_must_wait():
+                return error(request.id, "tx_active", "not during a transmission or a tuning")
+            try:
+                await self.speaker.choose(on, self.cat)
+            except OSError as exc:
+                logger.error("speaker_not_saved", extra=kv(error=exc))
+                self._broadcast(event("speaker_mute", speaker_muted=on))
+                return error(request.id, NOT_SAVED, f"works until the server restarts: {exc}")
+            self._broadcast(event("speaker_mute", speaker_muted=on))
+        return ok(request.id, speaker_muted=self.speaker.muted)
+
     def _on_guard_connection(self, connected: bool) -> None:
         if connected:
             self._broadcast(event("guard_connected"))
-            if self._config.radio.mute_speaker:
+            if self.speaker.muted:
                 self._mute_task = asyncio.get_running_loop().create_task(self._mute_speaker())
             return
         self._tuning = False

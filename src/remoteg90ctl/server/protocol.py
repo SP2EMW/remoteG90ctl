@@ -24,6 +24,8 @@ INVALID_VALUE = "invalid_value"
 GUARD_UNAVAILABLE = "guard_unavailable"
 DUMMY_LOAD_REQUIRED = "dummy_load_required"
 NOT_DATA_MODE = "not_data_mode"
+# A choice in force that could not be written to the disk.
+NOT_SAVED = "not_saved"
 OUT_OF_BAND = "out_of_band"
 # The CLI's PTT test on the antenna with the radio set above the low power (D56).
 POWER_TOO_HIGH = "power_too_high"
@@ -75,6 +77,8 @@ REQUEST_FIELDS: dict[str, frozenset[str]] = {
     "get_atu": frozenset(),
     "get_af": frozenset(),
     "set_af": frozenset({"level"}),
+    "get_speaker_mute": frozenset(),
+    "set_speaker_mute": frozenset({"on"}),
     "set_atu": frozenset({"on"}),
     "get_front_end": frozenset(),
     "set_front_end": frozenset({"state"}),
@@ -238,6 +242,8 @@ REQUEST_PERMISSIONS: dict[str, Permission] = {
     "get_atu": Permission.RECEIVE,
     "get_af": Permission.RECEIVE,
     "set_af": Permission.CONTROL,
+    "get_speaker_mute": Permission.RECEIVE,
+    "set_speaker_mute": Permission.CONTROL,
     "set_atu": Permission.CONTROL,
     "get_front_end": Permission.RECEIVE,
     "set_front_end": Permission.CONTROL,

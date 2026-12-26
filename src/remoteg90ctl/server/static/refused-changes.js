@@ -44,6 +44,7 @@ export const READ_BACK = {
     set_nb: "get_nb",
     set_rf_gain: "get_rf_gain",
     set_atu: "get_atu",
+    set_speaker_mute: "get_speaker_mute",
     set_vfo: "get_vfo",
     set_split: "get_vfo",
 };
