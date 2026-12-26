@@ -121,6 +121,11 @@ section 11:
 
 ### Fixed
 
+- **Waterfall scale in new installations:** the example configuration's
+  `[iq.center_offset_hz]` was about 21.5 Hz too low in every mode; now USB and
+  LSB 0, CW -800, CW-R +800, AM and FM +100 Hz. An existing configuration is not
+  changed: a station calibrated on the page needs nothing, and changing these
+  values drops its calibration.
 - **On a slow link the waterfall no longer holds the audio back.** Its lines
   piled up on the way and the audio waited behind them, at 64 kbit/s for over
   20 s, as did the server's answer to PTT, so transmitting did not start. The

@@ -250,17 +250,19 @@ line_rate = 20               # waterfall lines per second (1 to 30)
 recordings_dir = "/var/lib/remoteg90ctl-server/recordings"
 
 # I/Q centre minus the CAT frequency, per mode (item 2a); a mode left out has an
-# uncalibrated frequency scale. Measured on the owner's G90 (firmware 1.81,
-# 2026-11-02) against a tinySA Basic, whose own error (tens of Hz) is still in
-# the USB value: CW and CW-R move by the CW pitch (800 Hz in the radio's menu;
-# change both when the pitch changes), AM and FM by +100 Hz.
+# uncalibrated frequency scale. Measured on the owner's G90 (firmware 1.81): in
+# USB and LSB the centre is on the dial (2026-12-24, on a carrier in the radio's
+# own audio); CW and CW-R move by the CW pitch (800 Hz in the radio's menu;
+# change both when the pitch changes), AM and FM by +100 Hz. The few Hz left on
+# your radio are for "calibrate" under Waterfall on the page (decisions.md D76);
+# after a change here, calibrate again.
 [iq.center_offset_hz]
-USB = -21.5
-LSB = -21.5
-CW = -821.5
-CW-R = 778.5
-AM = 78.5
-FM = 78.5
+USB = 0
+LSB = 0
+CW = -800
+CW-R = 800
+AM = 100
+FM = 100
 
 # Receive passband per mode, [low, high] in Hz relative to the dial frequency, shown
 # on the waterfall. The G90 does not report its DSP filter over CAT (decisions.md

@@ -144,7 +144,7 @@ def test_set_keys_keeps_comments_and_uses_commented_lines() -> None:
     parsed = tomllib.loads(out)
     assert parsed["safety"]["max_rf_power_w"] == 5
     assert parsed["newsection"] == {"a": 1}
-    assert parsed["iq"]["center_offset_hz"]["USB"] == -21.5  # subsections untouched
+    assert parsed["iq"]["center_offset_hz"]["CW"] == -800  # subsections untouched
 
 
 def test_card_rule_matches_the_model() -> None:
