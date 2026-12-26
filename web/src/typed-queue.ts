@@ -31,6 +31,7 @@ export function onNewLine(text: string, chained: boolean): string {
 
 export class TypedQueue {
   private waiting = "";
+  private lent = ""; // the field's text in a macro the server does not have yet
   private launching = false;
   private giving = false;
   private refused = false; // this transmission takes no more
@@ -54,6 +55,25 @@ export class TypedQueue {
     if (this.deps.busy()) this.pump();
     else void this.launch(false);
     return true;
+  }
+
+  // For a macro with {TEXT}: takes the text from the field, so that Enter does
+  // not send it again. It returns there if the macro's transmission does not
+  // start (giveUp, giveBack), until the server has it (macroTaken).
+  lend(): void {
+    this.lent = this.deps.area.value;
+    this.deps.area.value = "";
+  }
+
+  macroTaken(): void {
+    this.lent = "";
+  }
+
+  giveBack(): void {
+    if (this.lent === "") return;
+    const typed = this.deps.area.value;
+    this.deps.area.value = typed === "" ? this.lent : `${this.lent.trimEnd()}\n${typed}`;
+    this.lent = "";
   }
 
   // The server has the first `text` of this queue: it is on its way.
@@ -93,6 +113,7 @@ export class TypedQueue {
       this.deps.area.value = this.waiting + this.deps.area.value;
       this.waiting = "";
     }
+    this.giveBack();
     this.fresh();
   }
 

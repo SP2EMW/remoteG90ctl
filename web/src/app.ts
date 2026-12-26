@@ -67,8 +67,11 @@ import {
   DEFAULT_MACROS,
   MACRO_SET,
   savedMacros,
+  composeMacro,
+  usesText,
   expandMacro,
   type Macro,
+  type MacroValues,
   RTTY_MARK_HZ,
   RTTY_MARK_MAX_HZ,
   RTTY_MARK_MIN_HZ,
@@ -7704,6 +7707,11 @@ const RTTY_KEY = "rtty";
 const RTTY_TEXT_KEPT = 20000; // characters shown; older text is dropped
 const RTTY_WATCHDOG_MS = 6 * 60 * 1000; // as FT8/FT4 (AGENTS.md section 10)
 
+const MACRO_NEEDS = 'fill in the call and the report (or your name and QTH under "edit macros") first';
+function macroTitle(macro: Macro): string {
+  return `${macro.text.trim()}\n(Shift and a click: into the text field, nothing is sent)`;
+}
+
 interface RttyStored {
   mark: number;
   reverse: boolean;
@@ -8195,8 +8203,15 @@ class RttyReceiver {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = macro.name;
-      button.title = macro.text.trim();
-      button.addEventListener("click", () => this.macro(index));
+      button.title = macroTitle(macro);
+      // Without this Shift and a click would select the page's text.
+      button.addEventListener("mousedown", (e) => {
+        if (e.shiftKey) e.preventDefault();
+      });
+      button.addEventListener("click", (e) => {
+        if (e.shiftKey) this.compose(index);
+        else this.macro(index);
+      });
       buttons.append(button);
       const label = document.createElement("label");
       const name = document.createElement("input");
@@ -8212,7 +8227,7 @@ class RttyReceiver {
         this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: text.value.replace(/\\n/g, "\n") };
         this.keep();
         button.textContent = this.stored.macros[index].name;
-        button.title = this.stored.macros[index].text.trim();
+        button.title = macroTitle(this.stored.macros[index]);
       };
       name.addEventListener("change", save);
       text.addEventListener("change", save);
@@ -8221,23 +8236,46 @@ class RttyReceiver {
     });
   }
 
-  private macro(index: number): void {
-    const macro = this.stored.macros[index];
-    const text = expandMacro(macro.text, {
+  private get macroValues(): MacroValues {
+    return {
       MYCALL: this.mycall,
       MYLOC: this.locator,
       MYNAME: this.stored.name,
       MYQTH: this.stored.qth,
       CALL: this.callInput.value,
       RST: this.rstInput.value,
+      TEXT: this.typeArea.value,
       NR: this.stored.nr,
-    });
+    };
+  }
+
+  // Shift and a click: the macro goes into the text field, not on the air.
+  private compose(index: number): void {
+    const macro = this.stored.macros[index];
+    const text = composeMacro(macro.text, this.macroValues);
     if (text === null) {
-      errorBox.show(`RTTY macro "${macro.name}": fill in the call and the report (or your name and QTH under "edit macros") first`);
+      errorBox.show(`RTTY macro "${macro.name}": ${MACRO_NEEDS}`);
       return;
     }
-    if (this.lease === null && !this.starting && !this.queue.pending) void this.transmit(text, false);
-    else errorBox.show(`RTTY macro "${macro.name}": the transmission is finishing; nothing sent (click it again after it ends)`);
+    this.typeArea.value = text;
+    this.typeArea.focus();
+    this.typeArea.setSelectionRange(text.length, text.length);
+  }
+
+  private macro(index: number): void {
+    const macro = this.stored.macros[index];
+    const text = expandMacro(macro.text, this.macroValues);
+    if (text === null) {
+      const noText = usesText(macro) && sendable(this.typeArea.value).trim() === "";
+      errorBox.show(`RTTY macro "${macro.name}": ${noText ? "type the text first; it goes in place of {TEXT}" : MACRO_NEEDS}`);
+      return;
+    }
+    if (this.lease === null && !this.starting && !this.queue.pending) {
+      if (usesText(macro)) this.queue.lend();
+      void this.transmit(text, false).then(() => {
+        if (this.lease === null && !this.starting) this.queue.giveBack(); // not begun
+      });
+    } else errorBox.show(`RTTY macro "${macro.name}": the transmission is finishing; nothing sent (click it again after it ends)`);
   }
 
   // ---- Transmission
@@ -8305,6 +8343,7 @@ class RttyReceiver {
     this.given = text;
     this.keyed = 0;
     if (typed) this.queue.taken(first);
+    else this.queue.macroTaken();
     this.txState.textContent = "transmitting";
     this.endTx();
     this.queue.pump(); // typed while it started
@@ -8889,8 +8928,15 @@ class PskWindow {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = macro.name;
-      button.title = macro.text.trim();
-      button.addEventListener("click", () => this.macro(index));
+      button.title = macroTitle(macro);
+      // Without this Shift and a click would select the page's text.
+      button.addEventListener("mousedown", (e) => {
+        if (e.shiftKey) e.preventDefault();
+      });
+      button.addEventListener("click", (e) => {
+        if (e.shiftKey) this.compose(index);
+        else this.macro(index);
+      });
       buttons.append(button);
       const label = document.createElement("label");
       const name = document.createElement("input");
@@ -8906,7 +8952,7 @@ class PskWindow {
         this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: text.value.replace(/\\n/g, "\n") };
         this.keep();
         button.textContent = this.stored.macros[index].name;
-        button.title = this.stored.macros[index].text.trim();
+        button.title = macroTitle(this.stored.macros[index]);
       };
       name.addEventListener("change", save);
       text.addEventListener("change", save);
@@ -8915,27 +8961,46 @@ class PskWindow {
     });
   }
 
-  private macro(index: number): void {
+  private get macroValues(): MacroValues {
+    return {
+      MYCALL: this.mycall,
+      MYLOC: this.locator,
+      MYNAME: this.stored.name,
+      MYQTH: this.stored.qth,
+      CALL: this.callInput.value,
+      RST: this.rstInput.value,
+      TEXT: this.typeArea.value,
+      NR: this.stored.nr,
+    };
+  }
+
+  // Shift and a click: the macro goes into the text field, not on the air.
+  private compose(index: number): void {
     const macro = this.stored.macros[index];
-    const text = expandMacro(
-      macro.text,
-      {
-        MYCALL: this.mycall,
-        MYLOC: this.locator,
-        MYNAME: this.stored.name,
-        MYQTH: this.stored.qth,
-        CALL: this.callInput.value,
-        RST: this.rstInput.value,
-        NR: this.stored.nr,
-      },
-      pskSendable,
-    );
+    const text = composeMacro(macro.text, this.macroValues, pskSendable);
     if (text === null) {
-      errorBox.show(`PSK macro "${macro.name}": fill in the call and the report (or your name and QTH under "edit macros") first`);
+      errorBox.show(`PSK macro "${macro.name}": ${MACRO_NEEDS}`);
       return;
     }
-    if (this.lease === null && !this.starting && !this.queue.pending) void this.transmit(text, false);
-    else errorBox.show(`PSK macro "${macro.name}": the transmission is finishing; nothing sent (click it again after it ends)`);
+    this.typeArea.value = text;
+    this.typeArea.focus();
+    this.typeArea.setSelectionRange(text.length, text.length);
+  }
+
+  private macro(index: number): void {
+    const macro = this.stored.macros[index];
+    const text = expandMacro(macro.text, this.macroValues, pskSendable);
+    if (text === null) {
+      const noText = usesText(macro) && pskSendable(this.typeArea.value).trim() === "";
+      errorBox.show(`PSK macro "${macro.name}": ${noText ? "type the text first; it goes in place of {TEXT}" : MACRO_NEEDS}`);
+      return;
+    }
+    if (this.lease === null && !this.starting && !this.queue.pending) {
+      if (usesText(macro)) this.queue.lend();
+      void this.transmit(text, false).then(() => {
+        if (this.lease === null && !this.starting) this.queue.giveBack(); // not begun
+      });
+    } else errorBox.show(`PSK macro "${macro.name}": the transmission is finishing; nothing sent (click it again after it ends)`);
   }
 
   // ---- Transmission
@@ -9003,6 +9068,7 @@ class PskWindow {
     this.keyedSpeed = speed;
     this.keyed = 0;
     if (typed) this.queue.taken(first);
+    else this.queue.macroTaken();
     this.txState.textContent = "transmitting";
     this.endTx();
     this.queue.pump(); // typed while it started

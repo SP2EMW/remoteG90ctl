@@ -158,3 +158,21 @@ test("a transmission of typed text begins on a new line, once, and not when it f
   assert.equal(onNewLine("\nCQ\n", false), "\nCQ\n");
   assert.equal(onNewLine("CQ\n", true), "CQ\n");
 });
+
+test("text lent to a macro returns to the field until the server has it", () => {
+  const w = window_();
+  w.area.value = "wx cold";
+  w.queue.lend();
+  assert.equal(w.area.value, "");
+  assert.equal(w.queue.enter(), false); // Enter does not send it again
+  w.area.value = "more";
+  w.stop();
+  assert.equal(w.area.value, "wx cold\nmore");
+  w.queue.giveBack(); // once
+  assert.equal(w.area.value, "wx cold\nmore");
+
+  w.queue.lend();
+  w.queue.macroTaken();
+  w.stop();
+  assert.equal(w.area.value, "");
+});

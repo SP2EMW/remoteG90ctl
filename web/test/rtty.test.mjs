@@ -190,7 +190,7 @@ test("only Baudot characters can be sent; lower case goes in capitals", async ()
 
 test("macros fill in their values and refuse a missing call", async () => {
   const { expandMacro, DEFAULT_MACROS } = await import("../../src/remoteg90ctl/server/static/rtty.js");
-  const values = { MYCALL: "sp2emw", MYLOC: "JO82", MYNAME: "Dan", MYQTH: "", CALL: "dl1xyz", RST: "579", NR: 7 };
+  const values = { MYCALL: "sp2emw", MYLOC: "JO82", MYNAME: "Dan", MYQTH: "", CALL: "dl1xyz", RST: "579", TEXT: "wx cold ", NR: 7 };
   assert.equal(expandMacro("{CALL} 599 {NR} {NR}", values), "DL1XYZ 599 007 007");
   assert.equal(expandMacro("{CALL} DE {MYCALL}", { ...values, CALL: " " }), null);
   assert.equal(expandMacro("QTH {MYQTH}", values), null);
@@ -214,12 +214,36 @@ test("a macro list saved before gets the new macros once; the operator's own sta
   own[9] = { name: "over", text: "PSE K" };
   const added = savedMacros(own, undefined);
   assert.deepEqual(added.slice(0, 10), own);
-  assert.equal(added.length, 16);
+  assert.equal(added.length, 22);
   assert.ok(!added.some((m) => m.name === "PSE K"));
+  // Saved with the second set: only the macros of the third come.
+  assert.deepEqual(savedMacros(own, 2).slice(10), DEFAULT_MACROS.slice(17).map((m) => ({ ...m })));
   // Saved since: nothing comes back, nothing changes.
   const since = [{ name: "QSO", text: qso.replace("{RST} {RST}", "599 599") }];
   assert.deepEqual(savedMacros(since, MACRO_SET), since);
-  const many = Array.from({ length: 30 }, (_, i) => ({ name: `M${i}`, text: `T${i}` }));
+  const many = Array.from({ length: 40 }, (_, i) => ({ name: `M${i}`, text: `T${i}` }));
   assert.equal(savedMacros(many, undefined).length, MAX_MACROS);
   for (const wrong of [undefined, "x", [{ name: 1, text: "a" }], [null]]) assert.equal(savedMacros(wrong, undefined), null);
+});
+
+test("{TEXT} is what is typed, and a macro with it needs it", async () => {
+  const { expandMacro, usesText, DEFAULT_MACROS } = await import("../../src/remoteg90ctl/server/static/rtty.js");
+  const { pskSendable } = await import("../../src/remoteg90ctl/server/static/psk.js");
+  const values = { MYCALL: "SP1ABC", MYLOC: "", MYNAME: "", MYQTH: "", CALL: "dl1xyz", RST: "599", TEXT: " wx {CALL}\ncold ", NR: 1 };
+  assert.equal(expandMacro("{CALL} {TEXT} K", values), "DL1XYZ WX CALL\nCOLD K"); // not filled in again
+  assert.equal(expandMacro("{CALL} {TEXT} K", values, pskSendable), "DL1XYZ wx {CALL}\ncold K");
+  assert.equal(expandMacro("{TEXT} K", { ...values, TEXT: " \n" }), null);
+  assert.equal(expandMacro("{TEXT} K", { ...values, TEXT: "\u0142" }), null); // nothing RTTY can send
+  assert.deepEqual(DEFAULT_MACROS.filter(usesText).map((m) => m.name), ["reply"]);
+});
+
+test("Shift and a click: the macro after what is typed, or around it", async () => {
+  const { composeMacro } = await import("../../src/remoteg90ctl/server/static/rtty.js");
+  const values = { MYCALL: "SP1ABC", MYLOC: "", MYNAME: "", MYQTH: "", CALL: "DL1XYZ", RST: "599", TEXT: "", NR: 1 };
+  assert.equal(composeMacro("\nANT DIPOLE.\n", values), "ANT DIPOLE.");
+  assert.equal(composeMacro("\nANT DIPOLE.\n", { ...values, TEXT: "hi " }), "hi ANT DIPOLE.");
+  assert.equal(composeMacro("\nANT DIPOLE.\n", { ...values, TEXT: "hi\n" }), "hi\nANT DIPOLE.");
+  assert.equal(composeMacro("\n{CALL} {TEXT} BTU\n", { ...values, TEXT: "hi" }), "DL1XYZ HI BTU");
+  assert.equal(composeMacro("\n{CALL} {TEXT} BTU\n", values), "DL1XYZ BTU");
+  assert.equal(composeMacro("{CALL} K", { ...values, CALL: "" }), null);
 });
