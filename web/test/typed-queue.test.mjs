@@ -2,7 +2,7 @@
 // Enter in the RTTY and PSK windows (owner's request 2026-12-24).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TypedQueue } from "../../src/remoteg90ctl/server/static/typed-queue.js";
+import { onNewLine, TypedQueue } from "../../src/remoteg90ctl/server/static/typed-queue.js";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -151,4 +151,10 @@ test("a transmission the operator did not confirm leaves the text in the field",
   await settle();
   assert.equal(w.area.value, "ONE\n");
   assert.equal(w.queue.pending, false);
+});
+
+test("a transmission of typed text begins on a new line, once, and not when it follows another", () => {
+  assert.equal(onNewLine("CQ\n", false), "\nCQ\n");
+  assert.equal(onNewLine("\nCQ\n", false), "\nCQ\n");
+  assert.equal(onNewLine("CQ\n", true), "CQ\n");
 });

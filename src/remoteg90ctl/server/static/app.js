@@ -37,7 +37,7 @@ import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency
 import { CREDIT, HeardBy, HeardByConsent } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing, tooLong, TxLease } from "./lease.js";
-import { TypedQueue } from "./typed-queue.js";
+import { onNewLine, TypedQueue } from "./typed-queue.js";
 import { UsualList } from "./usual-frequencies.js";
 import { describeImport, HEARD_BY_CONSENT_KEY, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
 import { LineAcks } from "./line-ack.js";
@@ -7966,7 +7966,7 @@ class RttyReceiver {
         }
     }
     async transmitText(first, typed, chained) {
-        const text = sendable(first);
+        const text = typed ? onNewLine(sendable(first), chained) : sendable(first);
         if (!this.running)
             await this.start();
         if (!this.running)
@@ -8676,7 +8676,7 @@ class PskWindow {
         }
     }
     async transmitText(first, typed, chained) {
-        const text = pskSendable(first);
+        const text = typed ? onNewLine(pskSendable(first), chained) : pskSendable(first);
         if (!this.running)
             await this.start();
         if (!this.running)

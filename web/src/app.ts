@@ -157,7 +157,7 @@ import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit,
 import { CREDIT, HeardBy, HeardByConsent, type HeardReport } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing, tooLong, TxLease } from "./lease.js";
-import { TypedQueue } from "./typed-queue.js";
+import { onNewLine, TypedQueue } from "./typed-queue.js";
 import { UsualList } from "./usual-frequencies.js";
 import { describeImport, HEARD_BY_CONSENT_KEY, makeSettingsFile, parseSettingsFile } from "./settings-file.js";
 import { LineAcks } from "./line-ack.js";
@@ -8266,7 +8266,7 @@ class RttyReceiver {
   }
 
   private async transmitText(first: string, typed: boolean, chained: boolean): Promise<void> {
-    const text = sendable(first);
+    const text = typed ? onNewLine(sendable(first), chained) : sendable(first);
     if (!this.running) await this.start();
     if (!this.running) return;
     if (!this.confirmed) {
@@ -8964,7 +8964,7 @@ class PskWindow {
   }
 
   private async transmitText(first: string, typed: boolean, chained: boolean): Promise<void> {
-    const text = pskSendable(first);
+    const text = typed ? onNewLine(pskSendable(first), chained) : pskSendable(first);
     if (!this.running) await this.start();
     if (!this.running) return;
     this.decoder.stopSeeking(); // the tone sent on is the one shown now

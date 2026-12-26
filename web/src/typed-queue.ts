@@ -21,6 +21,14 @@ export interface TypedQueueDeps {
   transmit(text: string, chained: boolean): Promise<void>;
 }
 
+// What was typed, as it begins a transmission: on a new line, so that at the
+// other end it does not follow what was read from the noise (owner's decision
+// 2026-12-26). Not after a transmission it follows by itself: that one ended
+// with a new line.
+export function onNewLine(text: string, chained: boolean): string {
+  return chained || text.startsWith("\n") ? text : `\n${text}`;
+}
+
 export class TypedQueue {
   private waiting = "";
   private launching = false;
