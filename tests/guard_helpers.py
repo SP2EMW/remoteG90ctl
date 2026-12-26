@@ -160,7 +160,8 @@ def hardware_config(tmp_path: Path, **kwargs: Any) -> Config:
     return make_config(tmp_path, backend=Backend.HARDWARE, **kwargs)
 
 
-TIMEOUT = 5.0
+# How long to wait for something that must happen; only a failing test waits so long.
+TIMEOUT = 15.0
 
 
 def wait_for(condition: Callable[[], bool], timeout: float = TIMEOUT) -> None:

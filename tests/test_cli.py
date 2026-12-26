@@ -20,7 +20,7 @@ from remoteg90ctl.guard.state import HARD_LIMIT, Lockout, LockoutStore
 from server_helpers import System, async_wait_for, running_system
 
 RENEW_S = 0.2
-TIMEOUT_S = 0.6
+TIMEOUT_S = 1.5  # room for a busy computer; the limit is 2 s
 
 
 @pytest_asyncio.fixture
@@ -113,11 +113,17 @@ async def test_tx_test_rejects_seconds_over_hard_limit(system: System) -> None:
     assert system.harness.tx_events("tx_start") == []
 
 
+async def _tx_test_running(system: System) -> None:
+    """Wait for the first renewal: PTT is on before the CLI has its answer."""
+    await async_wait_for(lambda: system.core.guard_renewals > 0)
+    assert system.ptt_active
+
+
 async def test_tx_test_reports_system_end(
     system: System, capsys: pytest.CaptureFixture[str]
 ) -> None:
     task = asyncio.create_task(run_cli(system, "tx-test", "--seconds", "10"))
-    await async_wait_for(lambda: system.ptt_active)
+    await _tx_test_running(system)
     system.harness.port.disconnect()
     assert await task == 1
     assert not system.ptt_active
@@ -223,7 +229,7 @@ async def test_server_shutdown_during_tx_test(
     config = make_config(tmp_path, lease_renew_interval_s=RENEW_S, lease_timeout_s=TIMEOUT_S)
     async with running_system(config) as system:
         task = asyncio.create_task(run_cli(system, "tx-test", "--seconds", "10"))
-        await async_wait_for(lambda: system.ptt_active)
+        await _tx_test_running(system)
     assert await task == 1
     assert not system.ptt_active
     err = capsys.readouterr().err

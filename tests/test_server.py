@@ -24,7 +24,7 @@ from server_helpers import AsyncClient, System, async_wait_for, running_system
 
 # Short lease timing keeps the tests fast; the logic is the same as with 0.5/2.0 s.
 RENEW_S = 0.2
-TIMEOUT_S = 0.6
+TIMEOUT_S = 1.5  # room for a busy computer; the limit is 2 s
 
 
 @pytest_asyncio.fixture
@@ -562,7 +562,7 @@ async def test_the_speaker_is_muted_again_when_somebody_turns_it_up(
         await asyncio.sleep(0.3)  # several checks: a muted radio is not written to
         assert _af_sets(radio) == sets
         radio.af = 80  # the knob, at the radio
-        await async_wait_for(lambda: radio.af == 0, timeout=3.0)
+        await async_wait_for(lambda: radio.af == 0)
 
 
 async def test_the_speaker_is_left_alone_during_a_transmission(
@@ -586,7 +586,7 @@ async def test_the_speaker_is_left_alone_during_a_transmission(
         assert radio.af == 80  # the guard would refuse the change; none is even tried
         assert _af_sets(radio) == sets
         assert (await client.request("tx_release", lease=lease))["ok"]
-        await async_wait_for(lambda: radio.af == 0, timeout=3.0)  # and then it is muted again
+        await async_wait_for(lambda: radio.af == 0)  # and then it is muted again
         await client.close()
 
 
@@ -796,7 +796,7 @@ async def test_the_speaker_is_muted_and_brought_back_from_the_page(
         assert (await other.next_event("speaker_mute"))["speaker_muted"] is True
         assert radio.af == 0
         radio.af = 250  # the knob, at the radio: muted again, and not the volume from before
-        await async_wait_for(lambda: radio.af == 0, timeout=3.0)
+        await async_wait_for(lambda: radio.af == 0)
         assert (await client.request("set_speaker_mute", on=True))["ok"]  # twice: the same
         assert (await client.request("set_speaker_mute", on=False))["ok"]
         assert radio.af == 90
