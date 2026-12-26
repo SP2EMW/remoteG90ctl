@@ -198,6 +198,11 @@ section 11:
   names alone: NB, ATU, AGC, RF, split, Tune, A>B, the modes, the frequency and
   its unit, the window buttons FT8, JS8, RTTY, CW, SSTV and the equaliser's
   "flat" (they became e.g. "NÓTESE BIEN", "Melodía" and "departamento").
+- Tuning, or changing the mode, the noise blanker or the preamp/attenuator,
+  while the server was reading that setting from the radio brought the old value
+  back on the page for a moment; if the last page was closed just then, the old
+  frequency was saved on the account and set again at the next login. Such a
+  late reading is now dropped.
 
 ## [0.14.0rc2] — 2026-12-22
 

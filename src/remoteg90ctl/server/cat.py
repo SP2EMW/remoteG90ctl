@@ -115,6 +115,9 @@ class Cat:
         self._priority_waiting = 0
         self._replies: asyncio.Queue[Frame] | None = None
         self._drain_before_next = False
+        # Counts the commands that change a setting. A reading of several
+        # exchanges is out of date when it moved meanwhile: a change went between.
+        self.changes = 0
         # A radio that is off or starting (D74): after SILENT_AFTER questions
         # in a row without an answer nothing more is sent until resume().
         self.silent = False
@@ -228,7 +231,9 @@ class Cat:
         off) and answers with the new state, not with OK (measured 2026-11-07).
         """
         reply = await self._transact(
-            set_attenuator_request(self._radio, self._controller, True), Command.ATTENUATOR
+            set_attenuator_request(self._radio, self._controller, True),
+            Command.ATTENUATOR,
+            toggle=True,
         )
         return self._decode(attenuator_from_frame, reply)
 
@@ -371,16 +376,24 @@ class Cat:
             self._bus.notify_all()
 
     async def _transact(
-        self, request: bytes, reply_command: int | None, *, priority: bool = False
+        self,
+        request: bytes,
+        reply_command: int | None,
+        *,
+        priority: bool = False,
+        toggle: bool = False,
     ) -> Frame:
         """Send ``request``; wait for a reply with ``reply_command`` or, if None, OK/NG.
 
         ``priority``: go before the exchanges already waiting (tuning).
+        ``toggle``: a change that is answered with the new state instead of OK.
         """
         self._refuse_if_silent()
         await self._acquire(priority=priority)
         try:
             self._refuse_if_silent()  # while this one waited for the bus
+            if reply_command is None or toggle:
+                self.changes += 1
             return await self._exchange(request, reply_command)
         finally:
             await asyncio.shield(self._release())
