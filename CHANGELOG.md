@@ -99,6 +99,10 @@ section 11:
 - Six more macros: "reply", "report" (you answered a CQ), "station", "73 QSL",
   "73 short" and "name?", added to saved lists once, at the end. Check the
   power, the antenna and "LOTW" in them before use.
+- Every window except the error window can fill the page: the button beside ×
+  in its title (or a double click on the title to go back), e.g. for one window
+  on each of several monitors. It is kept in that browser tab, also over a
+  reload; the window's own place and size come back.
 
 ### Safety
 

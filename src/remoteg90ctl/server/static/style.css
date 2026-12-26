@@ -516,8 +516,12 @@ dialog input { font-size: 1em; padding: 0.3em; }
 .floating { box-sizing: border-box; resize: both; overflow: hidden; min-width: 200px; min-height: 80px; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
 .floating > [id$="-title"] { cursor: move; touch-action: none; user-select: none; }
 .floating.placed { max-width: none; max-height: none; }
-#system-log.placed { display: flex; flex-direction: column; }
-#system-log.placed #system-log-lines { height: auto; flex: 1 1 auto; min-height: 2em; }
+#system-log:is(.placed, .maximized) { display: flex; flex-direction: column; }
+#system-log:is(.placed, .maximized) #system-log-lines { height: auto; flex: 1 1 auto; min-height: 2em; }
+/* Filling the page; over the chosen place, which stays in the element's style. */
+.floating.maximized { left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important; transform: none !important; width: 100% !important; height: 100vh !important; height: 100dvh !important; max-width: none !important; max-height: none !important; resize: none; border-radius: 0; }
+.window-buttons { display: inline-flex; align-items: center; gap: 0.4em; }
+.window-maximize { background: none; border: none; color: #c8d3e0; font-size: 16px; line-height: 1; cursor: pointer; padding: 0 0.3em; }
 #resources.floating, #errors.floating, #about.floating { overflow: auto; }
 /* The volume keeps its width in the Receive audio block (its other sliders are narrower). */
 #controls #rx-dsp input#audio-volume[type=range]:not(#rx-eq input) { width: 8em; }
