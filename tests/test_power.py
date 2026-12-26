@@ -114,16 +114,16 @@ async def test_meter_is_read_without_a_browser_and_sees_our_lease(tmp_path: Path
         system.core.power_hold_s = 0.2
         client = await system.client()
         lease = (await client.request("tx_request"))["lease"]
-        seen = await client.next_event("radio_transmitting", timeout=3.0)
+        seen = await client.next_event("radio_transmitting")
         assert seen == {"v": 2, "event": "radio_transmitting", "active": True, "leased": True}
         assert system.core.warnings_without_lease == 0
         # The lease is announced at once; the meter sees the output a moment later.
-        await async_wait_for(lambda: system.core.rf_active, timeout=3.0)
+        await async_wait_for(lambda: system.core.rf_active)
         assert system.core.warnings_without_lease == 0
         status = await client.request("status")
         assert status["power"]["transmitting"] is True
         assert (await client.request("tx_release", lease=lease))["ok"]
-        await async_wait_for(lambda: not system.core.rf_active, timeout=3.0)
+        await async_wait_for(lambda: not system.core.rf_active)
         await client.close()
 
 
@@ -133,7 +133,7 @@ async def test_keying_outside_the_guard_is_seen(tmp_path: Path) -> None:
         system.core.power_interval_s = 0.05
         client = await system.client()
         system.harness.port.radio.keyed = True  # as if keyed on the microphone
-        seen = await client.next_event("radio_transmitting", timeout=3.0)
+        seen = await client.next_event("radio_transmitting")
         assert seen["active"] is True
         assert seen["leased"] is False
         assert system.core.warnings_without_lease == 1
