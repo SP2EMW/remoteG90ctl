@@ -5,6 +5,13 @@
 // 180 s, goes in the next one. Text the server has not taken when it all stops
 // (Stop, a refusal, a lost lease, a hidden page) is back in the text field;
 // what the server had taken is dropped with the transmission.
+// What was typed, as it begins a transmission: on a new line, so that at the
+// other end it does not follow what was read from the noise (owner's decision
+// 2026-12-26). Not after a transmission it follows by itself: that one ended
+// with a new line.
+export function onNewLine(text, chained) {
+    return chained || text.startsWith("\n") ? text : `\n${text}`;
+}
 export class TypedQueue {
     constructor(deps) {
         this.deps = deps;

@@ -89,6 +89,8 @@ section 11:
   the new macros once, at the end; your own texts stay, and a QSO macro you
   have not changed now sends the report from the field. Check the power and
   the antenna in "info" before using it. Up to 20 macros are kept (was 12).
+- RTTY and PSK: a transmission of what you type begins with a new line, as most
+  macros do, so at the other end it does not follow what was read from noise.
 
 ### Safety
 

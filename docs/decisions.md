@@ -1428,6 +1428,9 @@ this one; that start does not count as the operator's activity for the
 watchdog. Stop, a hidden page, a lost lease or a refusal starts nothing more:
 text the server has not taken returns to the field, the rest is dropped.
 Each text is sent because the operator pressed Enter; there is no repetition.
+Since 2026-12-26 (owner) such a transmission also begins with a new line, not
+doubled when the text has one; text added to a transmission, one that follows
+by itself on another, macros and EmComm messages go as they are.
 
 **More macros** (owner, 2026-12-26; RTTY and PSK): "call de", "PSE K", "call",
 "QRZ?", "RPT", "info" and "QRL?", and `{RST}` from a report field (599 unless
