@@ -513,6 +513,14 @@ lost connection, any refusal, an ended lease, and after **6 minutes** without
 operator activity (as WSJT-X's Tx watchdog); enabling transmission needs a
 confirmation that names the frequency and power.
 
+**`free TX`** (owner's request 2026-12-17), also in the JS8 window: on a click
+the page sets the TX tone to the middle of the widest quiet place in the last
+three cycles heard on this frequency (at most 3 minutes old), measured in the
+audio the decoder gets. In FT8/FT4 the cycles we transmit in count; when none
+of them was heard, the others. It is a button, not an automation: a place quiet
+here may be busy at the other station. It transmits nothing, changes no tone
+during a transmission, and the server's 200–2800 Hz limit stays.
+
 **A lease says what it is for** (owner's decision 2026-12-18, server review
 S9): a browser's `tx_request` names its `purpose`. A `voice` lease takes the
 page's audio and none of the server's signals; a `digital` lease takes only

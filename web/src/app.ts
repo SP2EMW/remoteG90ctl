@@ -30,6 +30,7 @@ import {
   FRAME_CLOCK,
   kind,
   cqTarget,
+  cycleIndex,
   Sequencer,
   sender,
   standardCall,
@@ -134,6 +135,7 @@ import { CwSkimmer, splitCalls, type Skimmed } from "./cw.js";
 import { calibrationResult, correctionInUse } from "./calibration.js";
 import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder, pskSendable, type PskSpeed } from "./psk.js";
 import { makeFloating } from "./floating.js";
+import { BandHeard, placeText } from "./free-tone.js";
 import {
   bandSummary,
   BEACON_BANDS,
@@ -5093,6 +5095,7 @@ const FT8_SERVER_STALL_MS = 1000; // MAX_STALL_S of the server's player (ft8_tx.
 
 interface DecodeAnswer {
   mode: DigitalMode;
+  power?: Float32Array; // of the audio, for "free TX"
   startMs: number;
   depth?: number;
   ms: number;
@@ -5204,6 +5207,9 @@ class Js8Window {
   private readonly sendButton = el<HTMLButtonElement>("js8-send");
   private readonly txModeSelect = el<HTMLSelectElement>("js8-tx-mode");
   private readonly toneInput = el<HTMLInputElement>("js8-tone");
+  private readonly freeButton = el<HTMLButtonElement>("js8-free");
+  private readonly bandHeard = new BandHeard(); // for "free TX"
+  private sentUntil = -Infinity; // UTC ms: periods begun earlier hold our own transmission
   private readonly levelInput = el<HTMLInputElement>("js8-level");
   private readonly txState = el<HTMLElement>("js8-txstate");
   private words: Promise<{ encoder: JscEncoder; reader: Jsc }> | null = null;
@@ -5582,6 +5588,7 @@ class Js8Window {
       this.state.textContent = `${off}: reception paused`;
       return;
     }
+    if (!this.sending && answer.startMs >= this.sentUntil) this.bandHeard.add(answer.startMs, this.radio.frequencyHz, answer.power);
     const decodes = answer.decodes ?? [];
     closeStale(this.lines, answer.startMs);
     this.state.textContent = `${when} ${answer.submode}: ${decodes.length} decoded in ${(answer.ms / 1000).toFixed(1)} s`;
@@ -6015,6 +6022,13 @@ class Js8Window {
       this.preview();
     });
     numberField(this.toneInput, (hz) => this.setTone(hz));
+    // The tone only: nothing is sent.
+    this.freeButton.addEventListener("click", () => {
+      const width = (8 * RATE) / this.txSubmode().nsps;
+      const place = this.bandHeard.place(this.serverNow() ?? Date.now(), this.radio.frequencyHz, width);
+      if (place !== null) this.setTone(place.toneHz);
+      this.state.textContent = placeText(place); // the preview writes the transmit line
+    });
     numberField(this.levelInput, (db) => {
       this.stored.level = db;
       this.keep();
@@ -6570,6 +6584,7 @@ class Js8Window {
     // request 2026-12-10); any other message the Send button.
     this.txButton = heartbeat ? el<HTMLButtonElement>("js8-hb") : this.sendButton;
     this.txButton.classList.add("transmitting");
+    this.freeButton.disabled = true;
     this.toneInput.disabled = true; // as JS8Call: the tone stays while a message is sent
     const period = mode.seconds * 1000;
     this.outgoing = { line: null, sent: 0, total: frames.length, text: frames.map((f) => unpackFrame(f.frame, f.flags, reader).text).join("").trim() };
@@ -6674,6 +6689,8 @@ class Js8Window {
 
   private finishTx(state: string): void {
     this.sending = false;
+    this.sentUntil = this.serverNow() ?? Date.now();
+    this.freeButton.disabled = false;
     this.outgoing = null;
     this.waitingFromFields = false;
     this.toneInput.disabled = false;
@@ -6817,6 +6834,7 @@ class DigitalReceiver {
   private txCycles = new Set<number>();
   private lastDecoded: number | null = null; // last cycle start with decodes in
   private serverOffsets: number[] = [];
+  private readonly bandHeard = new BandHeard(); // for "free TX"
   private lastActivity = performance.now();
   private lastMarks: DigitalMark[] = [];
   private collector: CycleCollector | null = null;
@@ -7118,6 +7136,7 @@ class DigitalReceiver {
       errorBox.show(`FT8/FT4 decoder: ${answer.error}`);
       return;
     }
+    this.bandHeard.add(answer.startMs, dial, answer.power);
     const decodes = (answer.decodes ?? []).sort((a, b) => a.freq - b.freq);
     const quick = answer.depth !== undefined && answer.depth < this.stored.depth ? `, depth ${answer.depth} before our TX` : "";
     this.state.textContent = `${label}: ${decodes.length} decoded in ${(answer.ms / 1000).toFixed(1)} s${quick}${lost}`;
@@ -7201,6 +7220,23 @@ class DigitalReceiver {
       this.showMarks();
     };
     for (const input of [this.toneInput, this.levelInput, this.parityInput]) input.addEventListener("change", keep);
+    // The tone only: nothing is sent, and a transmission under way keeps its own.
+    el<HTMLButtonElement>("ft8-free").addEventListener("click", () => {
+      if (this.txStart !== null) {
+        this.state.textContent = "free TX: not during a transmission";
+        return;
+      }
+      const sequencer = this.sequencer;
+      const mode = this.stored.mode;
+      const parity = sequencer !== null && sequencer.step !== null ? sequencer.parity : this.stored.parity;
+      const ours = (startMs: number): boolean => cycleIndex(startMs, mode) % 2 === parity;
+      const place = this.bandHeard.place(this.serverNow() ?? Date.now(), this.radio.frequencyHz, SIGNAL_WIDTH_HZ[mode], ours);
+      if (place !== null) {
+        this.toneInput.value = String(place.toneHz);
+        keep();
+      }
+      this.state.textContent = placeText(place);
+    });
     // A CQ being called moves to the cycles chosen, from the next CQ on (the
     // tone is read at every transmission anyway).
     this.parityInput.addEventListener("change", () => {

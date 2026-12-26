@@ -4,6 +4,7 @@
 // not stall the page's audio and waterfall. One period of one submode in, its
 // frames out, read into text with JSC's word list (loaded once, when the
 // first period comes).
+import { bandPower } from "./free-tone.js";
 import { decodePeriod, SUBMODES, to12k } from "./js8.js";
 import { Jsc, unpackFrame } from "./js8-message.js";
 const scope = self;
@@ -26,11 +27,13 @@ scope.onmessage = async (e) => {
         if (mode === undefined)
             throw new Error(`unknown submode ${submode}`);
         const list = await jsc();
-        const found = decodePeriod(to12k(samples, sampleRate), mode);
+        const audio = to12k(samples, sampleRate);
+        const found = decodePeriod(audio, mode);
         scope.postMessage({
             submode,
             startMs,
             ms: performance.now() - started,
+            power: bandPower(audio),
             decodes: found.map((d) => ({ ...d, ...unpackFrame(d.frame, d.flags, list) })),
         });
     }

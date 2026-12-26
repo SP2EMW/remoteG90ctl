@@ -6,6 +6,7 @@
 // cycles (a7 decoding) between calls, as WSJT-X does.
 
 import { DECODE_BAND_HZ } from "./ft8.js";
+import { bandPower } from "./free-tone.js";
 import { to12k } from "./js8.js";
 import { decodeFT4, decodeFT8, FT8History, HashCallBook } from "./vendor/ft8ts/ft8ts.mjs";
 
@@ -43,6 +44,7 @@ scope.onmessage = (e) => {
       startMs,
       depth,
       ms: performance.now() - started,
+      power: bandPower(audio),
       decodes: decodes.map((d) => ({ freq: d.freq, dt: d.dt, snr: d.snr, msg: d.msg, ap: d.ap ?? 0 })),
     });
   } catch (err) {
