@@ -70,6 +70,7 @@ import {
   composeMacro,
   usesText,
   expandMacro,
+  macroFromField,
   type Macro,
   type MacroValues,
   RTTY_MARK_HZ,
@@ -7961,6 +7962,10 @@ class RttyReceiver {
       if (raw === "") errorBox.show("RTTY: select the message in the received text first");
       else this.onMessageReceived(raw, this.markOnAirHz);
     });
+    const edit = el<HTMLDetailsElement>("rtty-macro-edit");
+    edit.addEventListener("toggle", () => {
+      if (edit.open) edit.scrollIntoView({ block: "start" });
+    });
     el<HTMLButtonElement>("rtty-macro-defaults").addEventListener("click", () => {
       this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
       this.keep();
@@ -8224,7 +8229,7 @@ class RttyReceiver {
       text.setAttribute("aria-label", `macro ${index + 1}: text`);
       text.value = macro.text.replace(/\n/g, "\\n");
       const save = (): void => {
-        this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: text.value.replace(/\\n/g, "\n") };
+        this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: macroFromField(text.value) };
         this.keep();
         button.textContent = this.stored.macros[index].name;
         button.title = macroTitle(this.stored.macros[index]);
@@ -8691,6 +8696,10 @@ class PskWindow {
       if (raw === "") errorBox.show("PSK: select the message in the received text first");
       else this.onMessageReceived(raw, this.onAirHz);
     });
+    const edit = el<HTMLDetailsElement>("psk-macro-edit");
+    edit.addEventListener("toggle", () => {
+      if (edit.open) edit.scrollIntoView({ block: "start" });
+    });
     el<HTMLButtonElement>("psk-macro-defaults").addEventListener("click", () => {
       this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
       this.keep();
@@ -8949,7 +8958,7 @@ class PskWindow {
       text.setAttribute("aria-label", `macro ${index + 1}: text`);
       text.value = macro.text.replace(/\n/g, "\\n");
       const save = (): void => {
-        this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: text.value.replace(/\\n/g, "\n") };
+        this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: macroFromField(text.value) };
         this.keep();
         button.textContent = this.stored.macros[index].name;
         button.title = macroTitle(this.stored.macros[index]);

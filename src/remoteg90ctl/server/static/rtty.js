@@ -389,6 +389,11 @@ export function savedMacros(saved, set) {
     }
     return macros.slice(0, MAX_MACROS);
 }
+// A macro's text from its one-line field: \n is a new line; \N too, as RTTY's
+// field shows it in capitals.
+export function macroFromField(text) {
+    return text.replace(/\\n/gi, "\n");
+}
 // Whether the macro sends what is typed in the text field.
 export function usesText(macro) {
     return macro.text.includes("{TEXT}");

@@ -427,6 +427,12 @@ export interface MacroValues {
   NR: number;
 }
 
+// A macro's text from its one-line field: \n is a new line; \N too, as RTTY's
+// field shows it in capitals.
+export function macroFromField(text: string): string {
+  return text.replace(/\\n/gi, "\n");
+}
+
 // Whether the macro sends what is typed in the text field.
 export function usesText(macro: Macro): boolean {
   return macro.text.includes("{TEXT}");
