@@ -218,7 +218,10 @@ the guard is the last line of defence (D8).
 - If saving the history fails, new transmissions and tunings are refused until
   a save succeeds, and the file is emptied — an empty file is unreadable, so a
   restart in that state also sees a full window, rather than an old file
-  without the latest transmissions.
+  without the latest transmissions. A guard being stopped tries the save once
+  more. A file that cannot even be emptied would hide those transmissions, so
+  the run marker then carries a lockout (`history_not_saved`) to the next start
+  (owner's decision 26 December 2026, from the guard's failure matrix).
 - **The history knows its boot** (owner's decision 18 December 2026, after a
   review of the guard). Each interval is stored in wall-clock time and in the
   monotonic clock of the boot that wrote it (`boot_id` from the kernel), with
@@ -375,7 +378,13 @@ ALIGN-Tony in a fork, fixed in our own code). Until that end the guard also
 refuses changes of the radio and spaces the next tuning from it, and the TX
 log gets the tuning's end; an overrun lockout that cannot be written goes to
 the run marker, as for the hard limit; a tuning frame whose write fails counts
-as sent (18 December 2026, from a review of the guard). The next tuning is allowed 10 s after the end of the
+as sent (18 December 2026, from a review of the guard). The run marker names
+the tuning before its frame goes out, and a tuning that cannot be written there
+is refused: when nothing could be written later, the overrun lockout was
+forgotten at a restart. A guard that crashed during a tuning and starts only
+after its longest end cannot tell whether it ended, so it starts locked, as
+when no end is seen for 30 s; within the 30 s it only holds the radio, as
+above (26 December 2026, from the guard's failure matrix). The next tuning is allowed 10 s after the end of the
 previous one. The server's readings can only shorten the hold, never fake its
 end: only frames from the radio count.
 

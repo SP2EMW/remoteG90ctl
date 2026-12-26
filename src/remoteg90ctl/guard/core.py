@@ -53,6 +53,7 @@ from remoteg90ctl.guard.protocol import ErrorCode, Request, error, event, ok
 from remoteg90ctl.guard.state import (
     ATU_TUNE_OVERRUN,
     HARD_LIMIT,
+    HISTORY_NOT_SAVED,
     TUNE,
     TUNE_HOLD,
     TX,
@@ -218,6 +219,9 @@ class GuardCore:
         # stored monotonic times are used, not the wall clock.
         self._boot_id: str | None = None
         self._history_unsaved = False  # the last save failed: no transmission until one works
+        # The file could not even be emptied: it hides what was transmitted, so
+        # the run marker carries a lockout to the next start.
+        self._history_stale = False
         self._wall_offset = 0.0  # wall-clock seconds minus self._clock(), fixed at start
         self._duty_blocked_until: float | None = None
         self._duty_block_reason = ""
@@ -283,6 +287,8 @@ class GuardCore:
             previous.lease if previous.unclean and previous.tx_active else None,
             unclean=previous.unclean,
         )
+        if previous.tuning is not None:
+            lockout = self._lock_for_unseen_tuning(previous.tuning)
         self._log_tx(
             "guard_start",
             unclean_previous_shutdown=previous.unclean,
@@ -322,9 +328,14 @@ class GuardCore:
         self._log_tx("guard_stop")
         if self._lockout_unsaved and self._lockout is not None:
             self._lockout_unsaved = not self._persist_lockout(self._lockout)
-        if self._lockout_unsaved:
+        if self._history_unsaved:
+            self._save_history(self._clock())  # the disk may take it again now
+        if self._lockout_unsaved or self._history_stale:
             # Keep the marker: it carries the lockout to the next start.
-            logger.error("run_marker_kept_for_unsaved_lockout")
+            logger.error(
+                "run_marker_kept",
+                extra=kv(lockout_unsaved=self._lockout_unsaved, history_stale=self._history_stale),
+            )
             return
         try:
             self._marker.remove()
@@ -652,10 +663,21 @@ class GuardCore:
         port = self._port
         if port is None:
             return error(request.id, ErrorCode.PORT_UNAVAILABLE, self._port_detail)
-        # Durable records first, as for a lease: TX log, then the duty history,
+        # Durable records first, as for a lease: the run marker (without it a
+        # tuning that never ends could lock transmit only until a restart, when
+        # nothing can be written by then), the TX log, then the duty history,
         # which holds the longest tuning until its end is seen (a restart meanwhile
         # keeps that).
         started_ts = self._txlog.timestamp()
+        try:
+            self._marker.write(
+                tx_active=False,
+                pending_lockout=self._pending_lockout(),
+                tuning={"source": source, "frequency_hz": frequency, "started": started_ts},
+            )
+        except OSError as exc:
+            logger.error("run_marker_write_failed", extra=kv(error=exc))
+            return self._refuse_tx(request, ErrorCode.STATE_WRITE_FAILED, f"state not saved: {exc}")
         try:
             self._txlog.write(
                 "atu_tune",
@@ -665,6 +687,7 @@ class GuardCore:
             )
         except OSError as exc:
             logger.error("tx_log_write_failed", extra=kv(error=exc))
+            self._write_marker(tx_active=False)
             return self._refuse_tx(request, ErrorCode.TX_LOG_FAILED, f"TX log not written: {exc}")
         self._record_transmission(Span(now, now + ATU_TUNE_MAX_S, TUNE_HOLD))
         if self._history_unsaved:
@@ -676,9 +699,10 @@ class GuardCore:
                 frequency_hz=frequency,
                 started=started_ts,
                 duration_s=0.0,
-                reason="history_not_saved",
+                reason=HISTORY_NOT_SAVED,
                 emitted=False,
             )
+            self._write_marker(tx_active=False)
             return self._refuse_tx(
                 request,
                 ErrorCode.TX_BLOCKED,
@@ -725,9 +749,8 @@ class GuardCore:
         lockout = Lockout(ATU_TUNE_OVERRUN, self._txlog.timestamp())
         self._lockout_unsaved = not self._persist_lockout(lockout)
         self._lockout = lockout
-        if self._lockout_unsaved:
-            # As for the hard limit: the run marker carries it to the next start.
-            self._write_marker(tx_active=False)
+        # As for the hard limit, the run marker carries a lockout not saved to the
+        # next start; if it cannot be written either, it still names this tuning.
         self._end_tune(now, "overrun")
         self._log_tx("lockout", reason=ATU_TUNE_OVERRUN)
         message = (
@@ -759,6 +782,7 @@ class GuardCore:
             reason=reason,
             emitted=tune.emitted,
         )
+        self._write_marker(tx_active=False)
         logger.warning(
             "atu_tune_end",
             extra=kv(
@@ -1292,6 +1316,29 @@ class GuardCore:
                 detail="guard ended during a tuning; held until its longest end",
             )
 
+    def _lock_for_unseen_tuning(self, tuning: dict[str, object]) -> Lockout | None:
+        """The previous run died during a tuning, or could not record its end.
+
+        Still within its longest time: the radio is held until then
+        (``_hold_tuning``). Later nobody can tell whether it ended, as when no
+        end is seen for ATU_TUNE_MAX_S: transmit is locked until tx_unlock.
+        """
+        if self._lockout is not None or self._tune_hold_until is not None:
+            return self._lockout
+        lockout = Lockout(ATU_TUNE_OVERRUN, self._txlog.timestamp())
+        self._lockout_unsaved = not self._persist_lockout(lockout)
+        self._lockout = lockout
+        self._log_tx(
+            "atu_tune_end",
+            **{k: tuning.get(k) for k in ("source", "frequency_hz", "started")},
+            duration_s=None,
+            reason=UNCLEAN_SHUTDOWN,
+            emitted=None,
+            detail="the end of the tuning was not recorded; transmit locked",
+        )
+        logger.error("tx_locked_unseen_tuning", extra=kv(started=tuning.get("started")))
+        return lockout
+
     def _record_transmission(self, interval: Span) -> None:
         self._history.append(interval)
         # At the present: a tuning's interval ends up to ATU_TUNE_MAX_S ahead, and
@@ -1325,8 +1372,14 @@ class GuardCore:
                 self._history_store.invalidate()
             except OSError as invalidate_exc:
                 logger.error("history_invalidate_failed", extra=kv(error=invalidate_exc))
+                self._history_stale = True
+            else:
+                self._history_stale = False
         else:
             self._history_unsaved = False
+            if self._history_stale:
+                self._history_stale = False
+                self._write_marker(tx_active=False)  # no lockout to carry any more
 
     # Persistence helpers
 
@@ -1342,6 +1395,8 @@ class GuardCore:
     def _pending_lockout(self) -> str | None:
         if self._lockout_unsaved and self._lockout is not None:
             return self._lockout.reason
+        if self._history_stale:
+            return HISTORY_NOT_SAVED
         return None
 
     def _write_marker(self, *, tx_active: bool) -> None:

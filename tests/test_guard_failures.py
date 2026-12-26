@@ -40,12 +40,14 @@ SENT_S = 30.0  # how long the lease transmits before it ends
 STEP_S = 0.5
 KINDS = ("lease", "tuning")
 
-# Which writes fail. "disk": all of them, emptying the history file included
-# (a file system gone read-only); a full disk still lets a file be emptied.
+# Which writes fail. "history_stuck": the history file cannot even be emptied, so
+# it hides what was transmitted; "disk": every write (a file system gone
+# read-only). A full disk still lets a file be emptied.
 _WRITES: dict[str, tuple[tuple[type, str], ...]] = {
     "none": (),
     "tx_log": ((TxLog, "write_at"),),
     "history": ((TxHistory, "save"),),
+    "history_stuck": ((TxHistory, "save"), (TxHistory, "invalidate")),
     "lockout": ((LockoutStore, "save"),),
     "marker": ((RunMarker, "write"),),
     "disk": (
@@ -215,27 +217,13 @@ class Case(NamedTuple):
         return "-".join(part for part in self if part)
 
 
-def _known_gap(case: Case) -> str | None:
-    """Cells where the guard does not do what it should yet. Both need every
-    write to fail, emptying a file included, and to work again later."""
-    if case.failure != "disk" or not case.restart:
-        return None
-    if case.kind == "lease" and case.end != "hard_limit" and case.restart == "clean":
-        return "a clean stop does not save the history that could not be saved before"
-    if case[:2] == ("tuning", "no_end") and case.restart != "clean":
-        return "the lockout of a tuning without an end is kept nowhere when nothing can be written"
-    return None
-
-
 def _cells(restarts: Iterable[str] = ("",)) -> list[Any]:
     cells = []
     for kind, ends in ENDS.items():
         for cell in itertools.product((kind,), ends, FAILURES, KINDS, restarts):
             case = Case(*cell)
             if case.end not in GUARD_DEAD or case.restart.startswith("crash"):
-                gap = _known_gap(case)
-                marks = [] if gap is None else [pytest.mark.xfail(reason=gap, strict=True)]
-                cells.append(pytest.param(case, id=case.id, marks=marks))
+                cells.append(pytest.param(case, id=case.id))
     return cells
 
 
@@ -294,10 +282,9 @@ def test_after_every_end_failure_and_restart(tmp_path: Path, disk: Disk, case: C
         assert refused == "tx_busy"  # the radio may still be tuning
     elif failure == "none":
         assert refused is None
-    elif disk.failing in ("tx_log", "disk") or (kind == "lease" and failure in ("history", "disk")):
-        # Nothing transmits without a TX log, or with what was sent forgotten.
-        assert refused is not None
-    if refused is None:
+    elif disk.failing in ("tx_log", "disk"):
+        assert refused is not None  # nothing transmits without a TX log
+    if refused is None:  # then what was transmitted counts, whatever failed
         used = h.core.status()["duty"]["used_s"]  # type: ignore[index]
         assert used >= (SENT_S if kind == "lease" else 1.0)
 
@@ -321,11 +308,12 @@ def test_the_same_guard_after_every_end_and_failure(tmp_path: Path, disk: Disk, 
         expected = {
             "tx_log": "tx_log_failed",
             "history": "tx_blocked",
+            "history_stuck": "tx_blocked",
             "disk": "tx_blocked",
-            "marker": "state_write_failed" if next_kind == "lease" else None,
+            "marker": "state_write_failed",
         }
         assert refused == expected.get(failure)
-    if failure in ("history", "disk") and refused is not None:
+    if failure in ("history", "history_stuck", "disk") and refused is not None:
         # Not only until the window has passed: until a save succeeds (rule 4).
         h.clock.advance(700)
         h.core.poll()
@@ -338,9 +326,10 @@ BEFORE: dict[str, tuple[str | None, str | None]] = {
     "none": (None, None),
     "tx_log": ("tx_log_failed", "tx_log_failed"),
     "history": (None, "tx_blocked"),
+    "history_stuck": (None, "tx_blocked"),
     "lockout": (None, None),
-    "marker": ("state_write_failed", None),
-    "disk": ("state_write_failed", "tx_log_failed"),
+    "marker": ("state_write_failed", "state_write_failed"),
+    "disk": ("state_write_failed", "state_write_failed"),
     "port_lost": ("tx_blocked", "tx_blocked"),
     "line_fault": ("tx_blocked", "tx_blocked"),
     "stop_signal": ("tx_blocked", "tx_blocked"),
@@ -440,3 +429,58 @@ def test_every_start_in_the_tx_log_has_its_end(tmp_path: Path, disk: Disk, kind:
             # unknown time: the run marker was left as it was, to lock transmit.
             twice = end == "loop_error"
             assert counts == [1, 2 if twice else 1], (end, failure)
+
+
+@pytest.mark.parametrize("next_kind", KINDS)
+@pytest.mark.parametrize("clean", [True, False], ids=["clean", "crash"])
+def test_a_start_long_after_a_tuning_nobody_saw_end(
+    tmp_path: Path, clean: bool, next_kind: str
+) -> None:
+    """After a crash nobody can tell whether the radio stopped: locked, as when no
+    end is seen for 30 s. A guard stopped cleanly holds the radio only until then."""
+    h = _harness(tmp_path)
+    _start(h, "tuning")
+    if clean:
+        h.core.shutdown(clean=True)
+    h.port.close()
+    h.port.reconnect()
+    h.clock.advance(60)
+    h.core = h.new_core()
+    h.core.start()
+    h.core.poll()
+    assert [e["reason"] for e in h.tx_events("atu_tune_end")] == [
+        "shutdown" if clean else "unclean_shutdown"
+    ]
+    assert _refused(h, next_kind) == (None if clean else "tx_locked")
+    if not clean:
+        assert h.send("tx_unlock")["ok"]
+        h.port.close()
+        h.core = h.new_core()  # the lockout does not come back after the unlock
+        h.core.start()
+        h.core.poll()
+        assert _refused(h, next_kind) is None
+
+
+def test_a_lockout_carried_for_the_history_goes_once_it_is_saved(
+    tmp_path: Path, disk: Disk
+) -> None:
+    h = _harness(tmp_path)
+    _ended(h, disk, "lease", "released", "history_stuck")
+    assert h.core.lockout is None  # this guard remembers; only a restart would forget
+    disk.failing = "none"
+    h.clock.advance(700)
+    assert _refused(h, "lease") is None
+    h.core.client_disconnected()
+    _restart(h, disk, "crash", dead=False)
+    assert h.core.lockout is None
+
+
+def test_a_refused_tuning_leaves_nothing_to_lock_for(tmp_path: Path, disk: Disk) -> None:
+    h = _harness(tmp_path)
+    for failure in ("tx_log", "history"):
+        disk.failing = failure
+        assert _refused(h, "tuning") is not None
+    disk.failing = "none"
+    h.clock.advance(60)
+    _restart(h, disk, "crash", dead=False)
+    assert h.core.lockout is None

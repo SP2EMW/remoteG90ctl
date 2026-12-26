@@ -86,6 +86,15 @@ section 11:
 
 ### Safety
 
+- **Guard: nothing is forgotten when the disk fails and works again later**
+  (D31, D43; found by a new test matrix of every way to transmit, end, fail and
+  restart). A guard being stopped tries once more to save a transmission
+  history it could not save; if the history file could not even be emptied, the
+  next start is locked until `tx_unlock`. An antenna tuning is written to the
+  guard's state before it starts (refused when that fails), so the lockout of a
+  tuning that does not end within 30 s outlives a restart also when nothing
+  could be written. After a crash of the guard during a tuning, a start more
+  than 30 s after the tuning began is now locked until `tx_unlock`.
 - RTTY and PSK: text sent with Enter too late for one transmission starts
   **one more transmission right after it**, with its own lease and all the
   limits. That start does not count as the operator's activity for the
