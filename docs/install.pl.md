@@ -591,7 +591,12 @@ sudo apt install libportaudio2
    częstotliwość, dosuniętą do kroku z pola „step” (krok; auto: 10 Hz w CW i CW-R,
    100 Hz w pozostałych trybach; wybór zapamiętany na koncie). W polu
    częstotliwości wpisz ją (np. `21.074`; MHz, kHz albo Hz, do wyboru obok) i
-   naciśnij Enter; „mode” (tryb) przełącza tryb radia. **Szukanie stacji:** „◀ seek” i „seek ▶” obok częstotliwości
+   naciśnij Enter; „mode” (tryb) przełącza tryb radia. W USB, LSB,
+   CW, CW-R, AM i FM DE-19 nie przenosi dźwięku, więc strona pyta, czy zostajesz
+   przy mikrofonie i głośniku radia, czy przełączyć na U-D/L-D. Przed restartem
+   lub aktualizacją stacji wróć na SSB: w CW, CW-R, AM i FM start strażnika
+   wysyła krótką nośną (sekcja 5, krok 6). Zmiana pasma nie przywraca tych
+   czterech trybów. **Szukanie stacji:** „◀ seek” i „seek ▶” obok częstotliwości
    (klawisze `<` i `>`, także `,` i `.` bez Shift albo Alt + PgDn / PgUp) stroją
    na następną stację w dół lub w górę, znalezioną w widmie wodospadu
    (najwyższy poziom z ostatnich 3 s, co najmniej 10 dB nad szumem i 200 Hz

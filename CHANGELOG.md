@@ -71,6 +71,12 @@ section 11:
   already on the list on that band in that mode does not sound again; at most
   one sound in 3 s, none while the station transmits or a call is being
   recorded. Off until checked; kept on the account.
+- **CW, CW-R, AM and FM can be chosen in the "mode" list.** As with USB and LSB,
+  the page then says that the DE-19 carries audio only in U-D and L-D and asks
+  whether to stay or switch (L-D below 10 MHz, U-D above); for these four it
+  also says to go back to SSB before the station is restarted, as starting the
+  guard would send a short carrier. The page neither plays nor transmits audio
+  in them, and a band change brings back the band's voice mode.
 
 ### Safety
 

@@ -48,6 +48,23 @@ export function voiceMode(hz, kept) {
     const mode = band === undefined ? undefined : kept[band];
     return mode ?? (hz < LOWER_SIDEBAND_BELOW_HZ ? "L-D" : "U-D");
 }
+// The mode in which the DE-19 carries the audio to and from the computer, for a
+// radio in `mode`; null when it is in one already. CW, CW-R, AM and FM: the
+// usual one for the frequency (owner's decision 2026-12-26).
+export function computerAudioMode(mode, hz) {
+    if (mode === "USB")
+        return "U-D";
+    if (mode === "LSB")
+        return "L-D";
+    if (!["CW", "CW-R", "AM", "FM"].includes(mode))
+        return null;
+    return hz !== null && hz < LOWER_SIDEBAND_BELOW_HZ ? "L-D" : "U-D";
+}
+// Whether a key-up of the radio without modulation is a carrier: opening the
+// port (a guard start) keys it for an instant (D23), harmless only in SSB.
+export function carrierWhenKeyed(mode) {
+    return ["CW", "CW-R", "AM", "FM"].includes(mode);
+}
 // The mode to send for a retune from the page, or null for none.
 export function modeForRetune(r) {
     if (r.ownMode || r.windowOpen || r.digital)
