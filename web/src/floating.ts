@@ -4,8 +4,10 @@
 // FT8/FT4, the system log, the resources and the error window. Dragged by the
 // title bar, resized from the bottom right corner, brought to the front when
 // touched; a double click on the title puts the window back where it was by
-// default. Place and size are kept on the account. Only the page's look: no
-// request to the server.
+// default. Place and size are kept on the account. A button in the title bar
+// makes a window fill the page (owner's request 2026-12-26: one window on each
+// of several monitors); that is kept in this browser tab only, as each tab
+// shows another window. Only the page's look: no request to the server.
 
 export interface WindowPlace {
   left: number;
@@ -64,6 +66,7 @@ export function makeFloating(
   handle: HTMLElement,
   load: () => string | null,
   save: (text: string | null) => void,
+  maximized?: { load: () => boolean; save: (on: boolean) => void }, // none: no button
 ): void {
   box.classList.add("floating");
   // The place the operator chose (null: the default one). Kept apart from what
@@ -96,8 +99,35 @@ export function makeFloating(
   const saved = parsePlace(load());
   if (saved !== null) place(saved);
 
+  // Filling the page is a class (style.css); the chosen place stays under it.
+  const isMaximized = (): boolean => box.classList.contains("maximized");
+  let maximize = (_on: boolean): void => {};
+  if (maximized !== undefined) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "window-maximize";
+    maximize = (on) => {
+      box.classList.toggle("maximized", on);
+      button.textContent = on ? "\u2750" : "\u25a1";
+      button.title = on ? "Restore: the size and place from before" : "Maximize: the window fills the page";
+      button.setAttribute("aria-label", on ? "Restore" : "Maximize");
+    };
+    button.addEventListener("click", () => {
+      maximize(!isMaximized());
+      maximized.save(isMaximized());
+    });
+    maximize(maximized.load());
+    const close = handle.querySelector(":scope > button");
+    const buttons = document.createElement("span");
+    buttons.className = "window-buttons";
+    handle.append(buttons);
+    buttons.append(button);
+    if (close !== null) buttons.append(close);
+  }
+
   box.addEventListener("pointerdown", (e) => {
     bringToFront(box);
+    if (isMaximized()) return;
     const r = box.getBoundingClientRect();
     if (e.clientX > r.right - GRIP_PX && e.clientY > r.bottom - GRIP_PX) {
       // The resize grip: from now on the size is the operator's (no default limits).
@@ -119,6 +149,7 @@ export function makeFloating(
   handle.addEventListener("pointerdown", (e) => {
     if ((e.target as HTMLElement).closest("button, input, select, a") !== null) return;
     e.preventDefault();
+    if (isMaximized()) return;
     drag = { x: e.clientX, y: e.clientY, from: current(), moved: false };
     handle.setPointerCapture(e.pointerId);
   });
@@ -138,6 +169,11 @@ export function makeFloating(
   handle.addEventListener("pointercancel", drop);
   handle.addEventListener("dblclick", (e) => {
     if ((e.target as HTMLElement).closest("button, input, select, a") !== null) return;
+    if (isMaximized()) {
+      maximize(false);
+      maximized?.save(false);
+      return;
+    }
     for (const key of ["left", "top", "width", "height", "right", "bottom", "transform"] as const) {
       box.style[key] = "";
     }
