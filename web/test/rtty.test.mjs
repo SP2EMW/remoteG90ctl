@@ -247,3 +247,8 @@ test("Shift and a click: the macro after what is typed, or around it", async () 
   assert.equal(composeMacro("\n{CALL} {TEXT} BTU\n", values), "DL1XYZ BTU");
   assert.equal(composeMacro("{CALL} K", { ...values, CALL: "" }), null);
 });
+
+test("a new line in a macro's field may be written \\n or \\N", async () => {
+  const { macroFromField } = await import("../../src/remoteg90ctl/server/static/rtty.js");
+  assert.equal(macroFromField("\\nCQ NOW\\N"), "\nCQ NOW\n");
+});

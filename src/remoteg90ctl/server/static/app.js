@@ -15,7 +15,7 @@ import { FRAME_AUDIO, FRAME_BUNDLE, HeardRecorder, heardFileName, quietLoopUrl, 
 import { CYCLE_MS, CycleCollector, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, FT8_TONE_MAX_HZ, FT8_TONE_MIN_HZ, txLevel, txTone, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, DEFAULT_COLUMNS_NO_IQ, MIN_COLUMN_PX, columnTemplate, dragColumns, parseColumns, } from "./columns.js";
-import { DEFAULT_MACROS, MACRO_SET, savedMacros, composeMacro, usesText, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
+import { DEFAULT_MACROS, MACRO_SET, savedMacros, composeMacro, usesText, expandMacro, macroFromField, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
 import { atMostEvery, SPOT_BANDS, SPOT_MODES, filterModes, recentSpots, SPOTS_KEPT, spotBand, spotMode, spotPskSpeed, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
 import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
@@ -7642,6 +7642,11 @@ class RttyReceiver {
             else
                 this.onMessageReceived(raw, this.markOnAirHz);
         });
+        const edit = el("rtty-macro-edit");
+        edit.addEventListener("toggle", () => {
+            if (edit.open)
+                edit.scrollIntoView({ block: "start" });
+        });
         el("rtty-macro-defaults").addEventListener("click", () => {
             this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
             this.keep();
@@ -7923,7 +7928,7 @@ class RttyReceiver {
             text.setAttribute("aria-label", `macro ${index + 1}: text`);
             text.value = macro.text.replace(/\n/g, "\\n");
             const save = () => {
-                this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: text.value.replace(/\\n/g, "\n") };
+                this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: macroFromField(text.value) };
                 this.keep();
                 button.textContent = this.stored.macros[index].name;
                 button.title = macroTitle(this.stored.macros[index]);
@@ -8383,6 +8388,11 @@ class PskWindow {
             else
                 this.onMessageReceived(raw, this.onAirHz);
         });
+        const edit = el("psk-macro-edit");
+        edit.addEventListener("toggle", () => {
+            if (edit.open)
+                edit.scrollIntoView({ block: "start" });
+        });
         el("psk-macro-defaults").addEventListener("click", () => {
             this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
             this.keep();
@@ -8668,7 +8678,7 @@ class PskWindow {
             text.setAttribute("aria-label", `macro ${index + 1}: text`);
             text.value = macro.text.replace(/\n/g, "\\n");
             const save = () => {
-                this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: text.value.replace(/\\n/g, "\n") };
+                this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: macroFromField(text.value) };
                 this.keep();
                 button.textContent = this.stored.macros[index].name;
                 button.title = macroTitle(this.stored.macros[index]);

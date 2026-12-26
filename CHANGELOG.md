@@ -137,6 +137,9 @@ section 11:
 
 ### Fixed
 
+- RTTY and PSK: all macros can be edited again: what does not fit in the window
+  scrolls, and a macro's name and text are in one line. In RTTY a new line
+  written `\N`, as the field shows it, no longer sends the letter N.
 - **Waterfall scale in new installations:** the example configuration's
   `[iq.center_offset_hz]` was about 21.5 Hz too low in every mode; now USB and
   LSB 0, CW -800, CW-R +800, AM and FM +100 Hz. An existing configuration is not
