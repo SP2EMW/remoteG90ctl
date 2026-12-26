@@ -401,6 +401,7 @@
     <p>Bands to scan. The radio is tuned and set to U-D with PRE and ATT off and RF gain 50 %; afterwards it goes back as it was.</p>
     <div id="scan-bands"></div>
     <p><label title="How many full 15-second FT8 periods are decoded on each band: 1 to 4. Four take about a minute a band and hear more stations; one is the quickest">periods on a band <input id="scan-periods" class="num" type="number" min="1" max="4" step="1" value="4" enterkeyhint="done"></label> (15 s each)</p>
+    <p id="scan-time" role="status" title="All the bands chosen, with the wait on each for a full period after tuning"></p>
     <div class="dialog-buttons">
       <button type="button" id="scan-cancel">Cancel</button>
       <button type="button" id="scan-go">Start</button>

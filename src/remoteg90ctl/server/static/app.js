@@ -18,7 +18,7 @@ import { DEFAULT_COLUMNS, DEFAULT_COLUMNS_NO_IQ, MIN_COLUMN_PX, columnTemplate, 
 import { DEFAULT_MACROS, MACRO_SET, savedMacros, composeMacro, usesText, expandMacro, macroFromField, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
 import { atMostEvery, SPOT_BANDS, SPOT_MODES, filterModes, recentSpots, SPOTS_KEPT, spotBand, spotMode, spotPskSpeed, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
-import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
+import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, scanSeconds, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
 import { countryOf, otherPlaces } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
 import { CwSkimmer, splitCalls } from "./cw.js";
@@ -10445,9 +10445,9 @@ class Ft8BandScan {
             const stopped = this.stoppedWhy === null ? "" : ` (stopped: ${this.stoppedWhy})`;
             return `last scan ${new Date(this.savedAt).toISOString().slice(11, 16)} UTC: ${n} station${n === 1 ? "" : "s"} heard${stopped}`;
         }
-        const left = (this.bands.length - this.index) * this.wanted - this.periods;
         const waiting = this.countFrom === Infinity || this.lastClock < this.countFrom ? ", tuning" : "";
-        return `scanning ${this.bands[this.index]} (${this.index + 1}/${this.bands.length}), period ${Math.min(this.periods + 1, this.wanted)}/${this.wanted}${waiting}; about ${Math.ceil((left * 15) / 60)} min left`;
+        const left = scanSeconds(this.bands.length - this.index - 1, this.wanted, this.wanted - this.periods + (this.periods === 0 ? 1 : 0));
+        return `scanning ${this.bands[this.index]} (${this.index + 1}/${this.bands.length}), period ${Math.min(this.periods + 1, this.wanted)}/${this.wanted}${waiting}; about ${Math.ceil(left / 60)} min left`;
     }
 }
 // The NCDXF/IARU beacon scan (decisions.md D64 point 10; owner's decisions
@@ -10919,8 +10919,23 @@ class PropagationWindow {
                 return label;
             }));
             this.scanPeriods.value = String(scan.chosenPeriods);
+            showScanTime();
             this.scanDialog.showModal();
         });
+        // How long what is chosen takes; Start only with something to scan.
+        const showScanTime = () => {
+            const bands = this.scanBands.querySelectorAll("input:checked").length;
+            const periods = Number(this.scanPeriods.value);
+            const valid = Number.isInteger(periods) && periods >= 1 && periods <= SCAN_PERIODS_MAX;
+            el("scan-time").textContent =
+                bands === 0
+                    ? "nothing chosen"
+                    : valid
+                        ? `about ${Math.ceil(scanSeconds(bands, periods) / 60)} min in all`
+                        : `periods on a band: 1 to ${SCAN_PERIODS_MAX}`;
+            el("scan-go").disabled = bands === 0 || !valid;
+        };
+        this.scanDialog.addEventListener("input", showScanTime);
         el("scan-cancel").addEventListener("click", () => this.scanDialog.close());
         el("scan-go").addEventListener("click", () => {
             const bands = Array.from(this.scanBands.querySelectorAll("input:checked")).map((i) => i.value);
