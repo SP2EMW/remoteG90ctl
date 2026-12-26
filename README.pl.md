@@ -128,7 +128,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   przyciskiem w wodospad ustawia tony (lewym stroi radio), lista
   zwyczajowych częstotliwości; nadawanie tego, co piszesz
   (Enter wysyła, także w trakcie nadawania), i makra do zwykłych łączności oraz
-  zawodów, kluczowane przez serwer w dzierżawie strony.
+  zawodów, z polem raportu, kluczowane przez serwer w dzierżawie strony.
 - **PSK31 i PSK63:** odbiór w przeglądarce, jeden sygnał naraz, wybierany
   kliknięciem prawym przyciskiem w wodospad i śledzony przez AFC, z listą
   zwyczajowych częstotliwości; okno

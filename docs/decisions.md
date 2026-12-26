@@ -1429,6 +1429,11 @@ watchdog. Stop, a hidden page, a lost lease or a refusal starts nothing more:
 text the server has not taken returns to the field, the rest is dropped.
 Each text is sent because the operator pressed Enter; there is no repetition.
 
+**More macros** (owner, 2026-12-26; RTTY and PSK): "call de", "PSE K", "call",
+"QRZ?", "RPT", "info" and "QRL?", and `{RST}` from a report field (599 unless
+changed, also the report sent in the log). A list saved before gets them once,
+at its end; up to 20 are kept. Each is still one transmission on one click.
+
 ## D60. SSTV reception in the browser
 
 The page decodes SSTV pictures from the receive audio, in the browser, before

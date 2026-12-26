@@ -15,7 +15,7 @@ import { FRAME_AUDIO, FRAME_BUNDLE, HeardRecorder, heardFileName, quietLoopUrl, 
 import { CYCLE_MS, CycleCollector, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, FT8_TONE_MAX_HZ, FT8_TONE_MIN_HZ, txLevel, txTone, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, DEFAULT_COLUMNS_NO_IQ, MIN_COLUMN_PX, columnTemplate, dragColumns, parseColumns, } from "./columns.js";
-import { DEFAULT_MACROS, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
+import { DEFAULT_MACROS, MACRO_SET, savedMacros, expandMacro, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
 import { atMostEvery, SPOT_BANDS, SPOT_MODES, filterModes, recentSpots, SPOTS_KEPT, spotBand, spotMode, spotPskSpeed, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
 import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
@@ -7484,6 +7484,7 @@ class RttyReceiver {
         this.text = el("rtty-text");
         this.toEnd = followEnd(this.text);
         this.callInput = el("rtty-call");
+        this.rstInput = el("rtty-rst");
         this.levelInput = el("rtty-level");
         this.txButton = el("rtty-txbutton");
         this.txState = el("rtty-txstate");
@@ -7498,6 +7499,7 @@ class RttyReceiver {
             qth: "",
             nr: 1,
             macros: DEFAULT_MACROS.map((m) => ({ ...m })),
+            macroSet: MACRO_SET,
         };
         this.running = false;
         this.shown = 0; // characters in the text pane
@@ -7683,9 +7685,7 @@ class RttyReceiver {
                 this.stored.qth = saved.qth;
             if (typeof saved.nr === "number" && saved.nr >= 1)
                 this.stored.nr = Math.floor(saved.nr);
-            if (Array.isArray(saved.macros) && saved.macros.every((m) => typeof m?.name === "string" && typeof m?.text === "string")) {
-                this.stored.macros = saved.macros.slice(0, 12);
-            }
+            this.stored.macros = savedMacros(saved.macros, saved.macroSet) ?? this.stored.macros;
         }
         catch {
             // keep the defaults
@@ -7928,10 +7928,11 @@ class RttyReceiver {
             MYNAME: this.stored.name,
             MYQTH: this.stored.qth,
             CALL: this.callInput.value,
+            RST: this.rstInput.value,
             NR: this.stored.nr,
         });
         if (text === null) {
-            errorBox.show(`RTTY macro "${macro.name}": fill in the call (or your name and QTH under "edit macros") first`);
+            errorBox.show(`RTTY macro "${macro.name}": fill in the call and the report (or your name and QTH under "edit macros") first`);
             return;
         }
         if (this.lease === null && !this.starting && !this.queue.pending)
@@ -8072,7 +8073,9 @@ class RttyReceiver {
     }
     // The QSO into the station log: call and RTTY; the contest number goes up.
     logQso() {
-        this.log.startQso(this.callInput.value.trim().toUpperCase(), "RTTY");
+        const sent = this.rstInput.value.trim().toUpperCase();
+        this.log.startQso(this.callInput.value.trim().toUpperCase(), "RTTY", sent === "" ? {} : { sent });
+        this.rstInput.value = "599"; // the next station's
         this.stored.nr += 1;
         el("rtty-nr").value = String(this.stored.nr);
         this.keep();
@@ -8192,6 +8195,7 @@ class PskWindow {
         this.text = el("psk-text");
         this.toEnd = followEnd(this.text);
         this.callInput = el("psk-call");
+        this.rstInput = el("psk-rst");
         this.levelInput = el("psk-level");
         this.txButton = el("psk-txbutton");
         this.txState = el("psk-txstate");
@@ -8206,6 +8210,7 @@ class PskWindow {
             qth: "",
             nr: 1,
             macros: DEFAULT_MACROS.map((m) => ({ ...m })),
+            macroSet: MACRO_SET,
         };
         this.running = false;
         this.zoomed = false;
@@ -8386,9 +8391,7 @@ class PskWindow {
                 this.stored.qth = saved.qth;
             if (typeof saved.nr === "number" && saved.nr >= 1)
                 this.stored.nr = Math.floor(saved.nr);
-            if (Array.isArray(saved.macros) && saved.macros.every((m) => typeof m?.name === "string" && typeof m?.text === "string")) {
-                this.stored.macros = saved.macros.slice(0, 12);
-            }
+            this.stored.macros = savedMacros(saved.macros, saved.macroSet) ?? this.stored.macros;
         }
         catch {
             // keep the defaults
@@ -8635,10 +8638,11 @@ class PskWindow {
             MYNAME: this.stored.name,
             MYQTH: this.stored.qth,
             CALL: this.callInput.value,
+            RST: this.rstInput.value,
             NR: this.stored.nr,
         }, pskSendable);
         if (text === null) {
-            errorBox.show(`PSK macro "${macro.name}": fill in the call (or your name and QTH under "edit macros") first`);
+            errorBox.show(`PSK macro "${macro.name}": fill in the call and the report (or your name and QTH under "edit macros") first`);
             return;
         }
         if (this.lease === null && !this.starting && !this.queue.pending)
@@ -8781,7 +8785,9 @@ class PskWindow {
     }
     // The QSO into the station log: call and PSK31 or PSK63; the contest number goes up.
     logQso() {
-        this.log.startQso(this.callInput.value.trim().toUpperCase(), `PSK${this.stored.speed}`);
+        const sent = this.rstInput.value.trim().toUpperCase();
+        this.log.startQso(this.callInput.value.trim().toUpperCase(), `PSK${this.stored.speed}`, sent === "" ? {} : { sent });
+        this.rstInput.value = "599"; // the next station's
         this.stored.nr += 1;
         el("psk-nr").value = String(this.stored.nr);
         this.keep();

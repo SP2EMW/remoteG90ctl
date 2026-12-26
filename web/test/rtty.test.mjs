@@ -190,13 +190,36 @@ test("only Baudot characters can be sent; lower case goes in capitals", async ()
 
 test("macros fill in their values and refuse a missing call", async () => {
   const { expandMacro, DEFAULT_MACROS } = await import("../../src/remoteg90ctl/server/static/rtty.js");
-  const values = { MYCALL: "sp2emw", MYLOC: "JO82", MYNAME: "Dan", MYQTH: "", CALL: "dl1xyz", NR: 7 };
+  const values = { MYCALL: "sp2emw", MYLOC: "JO82", MYNAME: "Dan", MYQTH: "", CALL: "dl1xyz", RST: "579", NR: 7 };
   assert.equal(expandMacro("{CALL} 599 {NR} {NR}", values), "DL1XYZ 599 007 007");
   assert.equal(expandMacro("{CALL} DE {MYCALL}", { ...values, CALL: " " }), null);
   assert.equal(expandMacro("QTH {MYQTH}", values), null);
+  assert.equal(expandMacro("UR RST {RST} {RST}", values), "UR RST 579 579");
+  assert.equal(expandMacro("UR RST {RST}", { ...values, RST: "" }), null);
   assert.equal(expandMacro("{UNKNOWN} K", values), "UNKNOWN K"); // braces cannot be sent
   for (const macro of DEFAULT_MACROS) {
     const text = expandMacro(macro.text, { ...values, MYQTH: "TORUN" });
     assert.ok(text !== null && text.length > 0, macro.name);
   }
+});
+
+test("a macro list saved before gets the new macros once; the operator's own stay", async () => {
+  const { savedMacros, DEFAULT_MACROS, MACRO_SET, MAX_MACROS } = await import("../../src/remoteg90ctl/server/static/rtty.js");
+  const qso = DEFAULT_MACROS.find((m) => m.name === "QSO").text;
+  const before = DEFAULT_MACROS.slice(0, 10).map((m) => ({ ...m, text: m.text.replace("RST {RST} {RST}.", "RST 599 599.") }));
+  assert.deepEqual(savedMacros(before, undefined), DEFAULT_MACROS.map((m) => ({ ...m })));
+  // Changed by the operator: kept; one with the same text already there is not added again.
+  const own = before.map((m) => ({ ...m }));
+  own[2] = { name: "QSO", text: "UR RST 599 599. MY OWN" };
+  own[9] = { name: "over", text: "PSE K" };
+  const added = savedMacros(own, undefined);
+  assert.deepEqual(added.slice(0, 10), own);
+  assert.equal(added.length, 16);
+  assert.ok(!added.some((m) => m.name === "PSE K"));
+  // Saved since: nothing comes back, nothing changes.
+  const since = [{ name: "QSO", text: qso.replace("{RST} {RST}", "599 599") }];
+  assert.deepEqual(savedMacros(since, MACRO_SET), since);
+  const many = Array.from({ length: 30 }, (_, i) => ({ name: `M${i}`, text: `T${i}` }));
+  assert.equal(savedMacros(many, undefined).length, MAX_MACROS);
+  for (const wrong of [undefined, "x", [{ name: 1, text: "a" }], [null]]) assert.equal(savedMacros(wrong, undefined), null);
 });

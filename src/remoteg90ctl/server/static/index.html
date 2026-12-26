@@ -248,6 +248,7 @@
     <pre id="rtty-text" aria-live="off" title="Received text; what this page sent in orange; callsigns in green. A click on a green callsign puts it in the call field"></pre>
     <div id="rtty-tx">
       <label title="The other station's callsign, for the macros ({CALL}) and the log">call <input id="rtty-call" autocapitalize="characters" spellcheck="false"></label>
+      <label title="The report you give the other station, for the macros ({RST}) and the log; back to 599 after &quot;log&quot;">report <input id="rtty-rst" value="599" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
       <label title="Audio level of the signal sent to the radio, dBFS (the server's limiter still applies). Set it so the radio's ALC barely moves.">level <input id="rtty-level" class="num" type="number" min="-40" max="0" step="1" value="-10" enterkeyhint="done"> dB</label>
       <button id="rtty-txbutton" type="button" title="Transmit on the antenna: what is typed below goes out, then the transmission ends">TX</button>
       <button id="rtty-rx" type="button" title="Send what is still waiting, then stop transmitting">RX</button>
@@ -260,7 +261,7 @@
     <textarea id="rtty-type" rows="2" spellcheck="false" autocapitalize="characters" placeholder="type here, Enter sends (Shift+Enter: new line); Enter during a transmission adds to it" title="Only the Baudot characters: A-Z 0-9 space and - ? : ( ) . , ' / &quot; $ ! &amp; # ;"></textarea>
     <details id="rtty-macro-edit">
       <summary>edit macros</summary>
-      <p class="rtty-help">{MYCALL} {MYLOC} {MYNAME} {MYQTH} {CALL} {NR} (contest number, goes up after "log")</p>
+      <p class="rtty-help">{MYCALL} {MYLOC} {MYNAME} {MYQTH} {CALL} {RST} (the report field) {NR} (contest number, goes up after "log")</p>
       <label>my name <input id="rtty-myname" spellcheck="false"></label>
       <label>my QTH <input id="rtty-myqth" spellcheck="false"></label>
       <label>contest NR <input id="rtty-nr" class="num" type="number" min="1" max="9999" step="1" value="1"></label>
@@ -282,6 +283,7 @@
     <pre id="psk-text" aria-live="off" title="Received text; what this page sent in orange; callsigns in green. A click on a green callsign puts it in the call field"></pre>
     <div id="psk-tx">
       <label title="The other station's callsign, for the macros ({CALL}) and the log">call <input id="psk-call" autocapitalize="characters" spellcheck="false"></label>
+      <label title="The report you give the other station, for the macros ({RST}) and the log; back to 599 after &quot;log&quot;">report <input id="psk-rst" value="599" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
       <label title="Audio level of the signal sent to the radio, dBFS (the server's limiter still applies). Set it so the radio's ALC barely moves.">level <input id="psk-level" class="num" type="number" min="-40" max="0" step="1" value="-10" enterkeyhint="done"> dB</label>
       <button id="psk-txbutton" type="button" translate="no" title="Transmit on the antenna, on the set tone: what is typed below goes out, then the transmission ends">TX</button>
       <button id="psk-rx" type="button" translate="no" title="Send what is still waiting, then stop transmitting">RX</button>
@@ -294,7 +296,7 @@
     <textarea id="psk-type" rows="2" spellcheck="false" placeholder="type here, Enter sends (Shift+Enter: new line); Enter during a transmission adds to it" title="Letters (upper and lower case), figures, signs and new lines: printable ASCII only"></textarea>
     <details id="psk-macro-edit">
       <summary>edit macros</summary>
-      <p class="rtty-help">{MYCALL} {MYLOC} {MYNAME} {MYQTH} {CALL} {NR} (contest number, goes up after "log")</p>
+      <p class="rtty-help">{MYCALL} {MYLOC} {MYNAME} {MYQTH} {CALL} {RST} (the report field) {NR} (contest number, goes up after "log")</p>
       <label>my name <input id="psk-myname" spellcheck="false"></label>
       <label>my QTH <input id="psk-myqth" spellcheck="false"></label>
       <label>contest NR <input id="psk-nr" class="num" type="number" min="1" max="9999" step="1" value="1"></label>
