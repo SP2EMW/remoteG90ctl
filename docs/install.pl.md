@@ -220,6 +220,21 @@ Sprawdź też ścieżki awaryjne: przerwij `tx-test --seconds 30` przez Ctrl+C,
 potem w trakcie `tx-test` wykonaj `sudo systemctl restart remoteg90ctl-server`.
 W obu przypadkach dziennik TX musi pokazać zakończenie nadawania.
 
+Pozostałe polecenia CLI (bez wartości pokazują ustawienie; wszystkie:
+`remoteg90ctl --help`):
+
+| `remoteg90ctl …` | Co robi |
+|---|---|
+| `power [--watch] [--set W]` | miernik mocy albo ustawienie mocy w watach (do `safety.max_rf_power_w`) |
+| `vfo [A\|B]`, `split [on\|off]` | VFO i split |
+| `frontend [off\|pre\|att]` | przedwzmacniacz / tłumik |
+| `agc [off\|fast\|slow\|auto]` | AGC |
+| `nb [on\|off\|level N]` | noise blanker, jego poziom 0–10 |
+| `rfgain [PROCENT]` | RF gain, 1–100 % |
+| `af [POZIOM]` | głośność głośnika radia, 0–255 |
+| `smeter`, `alc` | S-metr; miernik ALC (podczas nadawania) |
+| `atu state\|on\|off\|tune` | tuner antenowy; **`tune` nadaje nośną** |
+
 ## 4. Diagnostyka
 
 Szczegółowy ślad włączasz w konfiguracji i restartem usług:

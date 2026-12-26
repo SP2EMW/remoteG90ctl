@@ -152,6 +152,10 @@ A new dependency needs a reason in the pull request. For the guard, see rule 11.
   src/remoteg90ctl/guard/      # guard process
   src/remoteg90ctl/server/     # server
   src/remoteg90ctl/civ/        # CI-V frame encoding/decoding (pure functions, shared)
+  src/remoteg90ctl/audio/      # receive audio source, Opus
+  src/remoteg90ctl/iq/         # I/Q input and its analysis
+  src/remoteg90ctl/cluster/    # DX cluster process
+  src/remoteg90ctl/setup/      # hardware setup wizard
   src/remoteg90ctl/sim/        # radio simulator
   src/remoteg90ctl/config.py   # configuration loading and validation
   web/                         # TypeScript frontend
@@ -206,7 +210,7 @@ The hardware checklist before connecting a radio is in
 ## 10. Roadmap
 
 Done (0.x releases, see [CHANGELOG.md](CHANGELOG.md)): guard, CAT and CLI;
-I/Q waterfall with click-to-tune; receive audio; voice transmission from the
+I/Q waterfall with click-to-tune, calibrated on a carrier (D76); receive audio; voice transmission from the
 browser; further CI-V commands (power, ATU, preamp/attenuator, AGC, NB, RF gain,
 VFO A/B, split); browser audio processing; station log; accounts and login;
 FT8/FT4 reception and transmission (used on the air); JS8 (D67, D68), RTTY

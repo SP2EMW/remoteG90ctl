@@ -83,13 +83,16 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
 ## Co potrafi
 
 - **Wodospad** z wyjścia I/Q radia, ok. ±40 kHz wokół częstotliwości, ze
-  strojeniem kliknięciem, powiększeniem i planem pasm IARU.
+  strojeniem kliknięciem, powiększeniem i planem pasm IARU. Skalę
+  częstotliwości można skalibrować na stałej nośnej („calibrate”,
+  administrator). Na wolnym łączu wodospad sam zwalnia, żeby dźwięk nie czekał.
 - **Sterowanie radiem:** częstotliwość, emisja (także cyfrowe U-D/L-D), VFO
   A/B i split, ustawianie mocy, tuner antenowy, przedwzmacniacz/tłumik, AGC, NB, RF gain;
   S-metr. Moc i SWR tylko jako wskaźniki — „nadaje” i „wysoki SWR” — a nie
   pomiar (patrz niżej).
 - **Dźwięk w obie strony:** odsłuch w przeglądarce i nadawanie fonią z
-  mikrofonu przeglądarki, z przyciskiem PTT.
+  mikrofonu przeglądarki, z przyciskiem PTT; nagrywanie odsłuchu do pliku na
+  Twoim urządzeniu.
 - **Obróbka dźwięku w przeglądarce:** filtry, notch ręczny i automatyczny,
   redukcja szumów przy odbiorze; filtry, korektor, kompresor, bramka szumów i
   presety przy nadawaniu; nagrane CQ, które woła za Ciebie.
@@ -397,6 +400,7 @@ ustawienia są opisane w [config/example.toml](config/example.toml).
 | [docs/hardware.md](docs/hardware.md) | sprzęt, z którym program powstał i był testowany: G90, DE-19, karta I/Q, Futro S740 z DietPi (po angielsku) |
 | [docs/decisions.md](docs/decisions.md) | dlaczego wszystko jest tak, a nie inaczej |
 | [docs/server-protocol.md](docs/server-protocol.md), [docs/guard-protocol.md](docs/guard-protocol.md) | protokoły serwera i strażnika |
+| [docs/cluster-protocol.md](docs/cluster-protocol.md) | protokół procesu DX cluster |
 | [docs/third-party.md](docs/third-party.md) | kod i pomysły z innych projektów |
 | [CHANGELOG.md](CHANGELOG.md) | co się zmieniło w kolejnych wersjach |
 

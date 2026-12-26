@@ -224,6 +224,21 @@ Also check the failure paths: interrupt `tx-test --seconds 30` with Ctrl+C,
 then run `sudo systemctl restart remoteg90ctl-server` during a `tx-test`.
 In both cases the TX log must show the end of the transmission.
 
+Other commands of the CLI (without a value they show the setting; all of them:
+`remoteg90ctl --help`):
+
+| `remoteg90ctl …` | What |
+|---|---|
+| `power [--watch] [--set W]` | the power meter, or set the power in watts (up to `safety.max_rf_power_w`) |
+| `vfo [A\|B]`, `split [on\|off]` | the VFOs and split |
+| `frontend [off\|pre\|att]` | preamplifier / attenuator |
+| `agc [off\|fast\|slow\|auto]` | AGC |
+| `nb [on\|off\|level N]` | noise blanker, its level 0–10 |
+| `rfgain [PERCENT]` | RF gain, 1–100 % |
+| `af [LEVEL]` | the radio's speaker volume, 0–255 |
+| `smeter`, `alc` | the S-meter; the ALC meter (while transmitting) |
+| `atu state\|on\|off\|tune` | the antenna tuner; **`tune` transmits a carrier** |
+
 ## 4. Diagnostics
 
 A detailed trace is switched on in the configuration and by restarting the
