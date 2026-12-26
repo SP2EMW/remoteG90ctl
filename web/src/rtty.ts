@@ -375,25 +375,41 @@ export const DEFAULT_MACROS: readonly Macro[] = [
   { name: "RPT", text: "\n{CALL} DE {MYCALL} PSE RPT UR CALL ES RST K\n" },
   { name: "info", text: "\nRIG XIEGU G90. PWR 10 W. ANT DIPOLE.\n" },
   { name: "QRL?", text: "\nQRL? DE {MYCALL}\n" },
+  // Owner's choice 2026-12-26, after how contacts usually go; {TEXT} is what is typed.
+  { name: "reply", text: "\n{CALL} DE {MYCALL} {TEXT} BTU {CALL} DE {MYCALL} K\n" },
+  {
+    name: "report",
+    text: "\n{CALL} DE {MYCALL} R R TNX FER RPRT. UR RST {RST} {RST}. NAME {MYNAME} {MYNAME}. QTH {MYQTH} {MYQTH}. BTU {CALL} DE {MYCALL} K\n",
+  },
+  { name: "station", text: "\n{CALL} DE {MYCALL} RIG XIEGU G90. PWR 10 W. ANT DIPOLE. HW ABT UR STN? BTU {CALL} DE {MYCALL} K\n" },
+  { name: "73 QSL", text: "\n{CALL} DE {MYCALL} TNX FER NICE QSO. QSL VIA LOTW. 73 ES GL. {CALL} DE {MYCALL} SK\n" },
+  { name: "73 short", text: "\n73 {CALL} TNX DE {MYCALL} SK\n" },
+  { name: "name?", text: "\n{CALL} DE {MYCALL} PSE RPT UR NAME ES QTH K\n" },
 ];
-const ADDED_MACROS = 7; // the last ones of DEFAULT_MACROS
-// The QSO macro as it was before {RST}.
+// DEFAULT_MACROS had this many at first (set 1), and in set 2; the rest is of
+// set 3. MACRO_SET is saved with the list.
+const SET_1_MACROS = 10;
+const SET_2_MACROS = 17;
+export const MACRO_SET = 3;
+export const MAX_MACROS = 30;
+// The QSO macro as it was before {RST} (set 1).
 const OLD_QSO_REPORT = "UR RST 599 599.";
-export const MAX_MACROS = 20;
-export const MACRO_SET = 2; // saved with the list: 2 has the macros of 2026-12-26
 
 // The macros from the saved settings, or null when there are none. A list
-// saved before the macros of 2026-12-26 gets them at its end, once: `set` is
-// saved with the list, so later changes stay. The QSO macro gets {RST} only
-// if the operator has not changed it; the operator's own texts stay.
+// saved with an earlier set gets the macros added since at its end, once, so
+// later changes stay. The QSO macro gets {RST} only if the operator has not
+// changed it; the operator's own texts stay.
 export function savedMacros(saved: unknown, set: unknown): Macro[] | null {
   if (!Array.isArray(saved) || !saved.every((m) => typeof m?.name === "string" && typeof m?.text === "string")) return null;
   const macros = saved.map((m: Macro) => ({ name: m.name, text: m.text }));
-  if (typeof set !== "number" || set < MACRO_SET) {
+  const savedSet = typeof set === "number" ? set : 1;
+  if (savedSet < 2) {
     const qso = DEFAULT_MACROS.find((m) => m.name === "QSO");
     const oldQso = qso?.text.replace("UR RST {RST} {RST}.", OLD_QSO_REPORT);
     for (const macro of macros) if (qso !== undefined && macro.text === oldQso) macro.text = qso.text;
-    for (const added of DEFAULT_MACROS.slice(-ADDED_MACROS)) {
+  }
+  if (savedSet < MACRO_SET) {
+    for (const added of DEFAULT_MACROS.slice(savedSet < 2 ? SET_1_MACROS : SET_2_MACROS)) {
       if (!macros.some((m) => m.text.trim() === added.text.trim())) macros.push({ ...added });
     }
   }
@@ -407,7 +423,13 @@ export interface MacroValues {
   MYQTH: string;
   CALL: string;
   RST: string; // the report given to the other station
+  TEXT: string; // typed in the text field; goes as it is, letter case too
   NR: number;
+}
+
+// Whether the macro sends what is typed in the text field.
+export function usesText(macro: Macro): boolean {
+  return macro.text.includes("{TEXT}");
 }
 
 // The macro with its {NAMES} filled in; null when it needs a value that is
@@ -418,9 +440,26 @@ export function expandMacro(text: string, values: MacroValues, clean: (text: str
   const filled = text.replace(/\{([A-Z]+)\}/g, (whole, name: string) => {
     if (name === "NR") return String(values.NR).padStart(3, "0");
     if (!(name in values)) return whole;
-    const value = String(values[name as keyof MacroValues]).trim().toUpperCase();
+    const typed = String(values[name as keyof MacroValues]);
+    const value = name === "TEXT" ? clean(typed).trim() : typed.trim().toUpperCase();
     if (value === "") missing = true;
     return value;
   });
   return missing ? null : clean(filled);
+}
+
+// The text field after Shift and a click on a macro: nothing is sent, the
+// macro comes after what is typed, or around it when it has {TEXT}. Null as
+// for expandMacro; an empty field is no obstacle here.
+export function composeMacro(
+  text: string,
+  values: MacroValues,
+  clean: (text: string) => string = sendable,
+): string | null {
+  const typed = values.TEXT.trim();
+  const around = text.includes("{TEXT}");
+  const parts = around && clean(typed).trim() === "" ? text.replace(/ ?\{TEXT\}/g, "") : text;
+  const filled = expandMacro(parts, values, clean)?.trim();
+  if (filled === undefined) return null;
+  return around || typed === "" ? filled : `${values.TEXT.trimEnd()}${/\n\s*$/.test(values.TEXT) ? "\n" : " "}${filled}`;
 }

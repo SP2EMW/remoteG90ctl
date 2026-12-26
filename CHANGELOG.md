@@ -88,9 +88,17 @@ section 11:
   the log as the report sent and is back to 599 after "log". Saved lists get
   the new macros once, at the end; your own texts stay, and a QSO macro you
   have not changed now sends the report from the field. Check the power and
-  the antenna in "info" before using it. Up to 20 macros are kept (was 12).
+  the antenna in "info" before using it. Up to 30 macros are kept (was 12).
 - RTTY and PSK: a transmission of what you type begins with a new line, as most
   macros do, so at the other end it does not follow what was read from noise.
+- RTTY and PSK: `{TEXT}` in a macro is what you typed in the text field, so an
+  answer written beforehand goes out in one transmission with the calls and the
+  hand-over around it (new macro "reply"). If the transmission does not start,
+  the text is back in the field. Shift and a click on a macro puts it in the
+  text field instead of sending it, to be changed or added to.
+- Six more macros: "reply", "report" (you answered a CQ), "station", "73 QSL",
+  "73 short" and "name?", added to saved lists once, at the end. Check the
+  power, the antenna and "LOTW" in them before use.
 
 ### Safety
 

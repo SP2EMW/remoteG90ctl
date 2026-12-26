@@ -1435,7 +1435,17 @@ by itself on another, macros and EmComm messages go as they are.
 **More macros** (owner, 2026-12-26; RTTY and PSK): "call de", "PSE K", "call",
 "QRZ?", "RPT", "info" and "QRL?", and `{RST}` from a report field (599 unless
 changed, also the report sent in the log). A list saved before gets them once,
-at its end; up to 20 are kept. Each is still one transmission on one click.
+at its end; up to 30 are kept. Each is still one transmission on one click.
+
+**Text sent by a macro** (owner, 2026-12-26; RTTY and PSK): line by line, a
+contact typed with Enter has pauses. `{TEXT}` in a macro is therefore what is
+typed in the text field: the operator writes the answer beforehand and one
+click sends all of it, with the calls and the hand-over ("reply"). An empty
+field or a text over the limit is refused before the start and the text stays.
+Shift and a click puts a macro in the text field and sends nothing. Enter
+sends as before. More macros: "reply", "report", "station", "73 QSL",
+"73 short", "name?". Keeping the transmitter on between lines ("hold TX") was
+considered and not made: the pauses in the text would remain.
 
 ## D60. SSTV reception in the browser
 

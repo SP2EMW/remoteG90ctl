@@ -16,6 +16,7 @@ export class TypedQueue {
     constructor(deps) {
         this.deps = deps;
         this.waiting = "";
+        this.lent = ""; // the field's text in a macro the server does not have yet
         this.launching = false;
         this.giving = false;
         this.refused = false; // this transmission takes no more
@@ -40,6 +41,23 @@ export class TypedQueue {
         else
             void this.launch(false);
         return true;
+    }
+    // For a macro with {TEXT}: takes the text from the field, so that Enter does
+    // not send it again. It returns there if the macro's transmission does not
+    // start (giveUp, giveBack), until the server has it (macroTaken).
+    lend() {
+        this.lent = this.deps.area.value;
+        this.deps.area.value = "";
+    }
+    macroTaken() {
+        this.lent = "";
+    }
+    giveBack() {
+        if (this.lent === "")
+            return;
+        const typed = this.deps.area.value;
+        this.deps.area.value = typed === "" ? this.lent : `${this.lent.trimEnd()}\n${typed}`;
+        this.lent = "";
     }
     // The server has the first `text` of this queue: it is on its way.
     taken(text) {
@@ -79,6 +97,7 @@ export class TypedQueue {
             this.deps.area.value = this.waiting + this.deps.area.value;
             this.waiting = "";
         }
+        this.giveBack();
         this.fresh();
     }
     // The transmission ended in full; `tidy` gives its lease back and forgets
