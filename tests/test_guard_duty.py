@@ -187,8 +187,9 @@ def _failing_save(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     return failing
 
 
+@pytest.mark.parametrize("clean", [True, False], ids=["clean", "crash"])
 def test_a_restart_after_an_unsaved_history_does_not_forget_the_window(
-    h: Harness, monkeypatch: pytest.MonkeyPatch
+    h: Harness, monkeypatch: pytest.MonkeyPatch, clean: bool
 ) -> None:
     h.send("tx_release", lease=transmit(h, 2))  # saved: the file holds these 2 s
     failing = _failing_save(monkeypatch)
@@ -196,11 +197,12 @@ def test_a_restart_after_an_unsaved_history_does_not_forget_the_window(
     h.send("tx_release", lease=lease)
     failing[0] = False
     monkeypatch.undo()
-    restart(h)
+    restart(h, clean=clean)
     # The old file held only 2 s: read as it was, the window would look free.
     response = h.tx_request()
     assert response["error"] == "tx_blocked", response
-    assert "history unreadable" in response["message"]
+    # A clean stop saves what it could not before; after a crash the window is full.
+    assert ("s of transmission" if clean else "history unreadable") in response["message"]
 
 
 def test_no_transmission_until_the_history_is_saved(

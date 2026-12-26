@@ -31,6 +31,7 @@ HARD_LIMIT = "hard_limit"
 ATU_TUNE_OVERRUN = "atu_tune_overrun"
 STATE_UNREADABLE = "state_unreadable"
 UNCLEAN_SHUTDOWN_DURING_TX = "unclean_shutdown_during_tx"
+HISTORY_NOT_SAVED = "history_not_saved"  # what was transmitted is written nowhere
 
 
 def write_atomic(path: Path, data: bytes) -> None:
@@ -117,6 +118,8 @@ class PreviousRun:
     pending_lockout: str | None = None
     # The transmission that was active: lease, source, frequency_hz, started.
     lease: dict[str, object] | None = None
+    # The antenna tuning whose end was not recorded: source, frequency_hz, started.
+    tuning: dict[str, object] | None = None
 
 
 class RunMarker:
@@ -143,7 +146,7 @@ class RunMarker:
                 raise TypeError("pending_lockout is not a string")
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             return PreviousRun(unclean=True, tx_active=True, detail=f"marker corrupt: {exc}")
-        lease = data.get("lease")
+        lease, tuning = data.get("lease"), data.get("tuning")
         return PreviousRun(
             unclean=True,
             tx_active=tx_active,
@@ -151,6 +154,8 @@ class RunMarker:
             pending_lockout=pending,
             # Informational only (for the TX log); a malformed value is ignored.
             lease=lease if isinstance(lease, dict) else None,
+            # Anything but "no tuning" counts as one: the worst case.
+            tuning=tuning if isinstance(tuning, dict) or tuning is None else {},
         )
 
     def write(
@@ -159,6 +164,7 @@ class RunMarker:
         tx_active: bool,
         pending_lockout: str | None = None,
         lease: dict[str, object] | None = None,
+        tuning: dict[str, object] | None = None,
     ) -> None:
         """Record the current state. Raises ``OSError`` on failure."""
         record = {
@@ -167,6 +173,7 @@ class RunMarker:
             "tx_active": tx_active,
             "pending_lockout": pending_lockout,
             "lease": lease,
+            "tuning": tuning,
         }
         write_atomic(self.path, (json.dumps(record) + "\n").encode())
 

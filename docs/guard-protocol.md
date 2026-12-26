@@ -124,7 +124,8 @@ be stopped**, so the guard checks first, as for `tx_request` (no lease, no
 lockout, confirmed identity, duty cycle), with `safety.allow_atu_tune` instead
 of `allow_transmit` on hardware, and also that the previous tuning **ended** at
 least 10 s ago and that the longest tuning (30 s) fits into the duty cycle. It
-then writes an `atu_tune` record to the TX log (`source`, `frequency_hz`,
+then writes the tuning into the run marker (`running.json`; not written:
+`state_write_failed`), an `atu_tune` record to the TX log (`source`, `frequency_hz`,
 `max_s`), counts 30 s in the duty history and sends the frame. If the duty
 history cannot be saved, nothing goes to the radio: `atu_tune_end` with
 `reason` `history_not_saved` (`emitted: false`) and the error `tx_blocked`.
@@ -134,7 +135,9 @@ transmission or tuning starts (`tx_busy`), frames that change the radio are
 refused (`tx_active`), `status` shows `tuning: true`, and the next tuning is
 spaced from that end. The TX log gets the tuning's end: `atu_tune_end` with
 `reason` `shutdown` (or `error`) when the guard stops, or `unclean_shutdown`
-with `duration_s: null` at the next start after a crash. The tuning frame
+with `duration_s: null` at the next start after a crash. A guard that crashed
+during a tuning and starts only after those 30 s cannot tell whether it ended:
+it starts locked (`atu_tune_overrun`). The tuning frame
 counts as sent even when writing it fails (it may have reached the radio):
 without meter replies such a tuning ends in the `atu_tune_overrun` lockout.
 
@@ -150,11 +153,12 @@ duration (at least 3 s). Still going after **30 s** (the radio still emitting,
 or no meter replies — no server, port lost): `atu_tune_end` with `reason`
 `overrun` and a durable lockout `atu_tune_overrun` until `tx_unlock` (if
 `lockout.json` cannot be written, the run marker carries it, as for the hard
-limit), and an `atu_tune_overrun` event.
+limit; if that cannot be written either, it still names the tuning, and the
+next start locks), and an `atu_tune_overrun` event.
 
 Fields: `source`, `frequency_hz` (as for `tx_request`). Answer: `max_s`,
 `min_interval_s`. Errors: `bad_request`, `tx_busy`, `tx_locked`, `tx_blocked`,
-`tx_log_failed`, `port_unavailable`.
+`state_write_failed`, `tx_log_failed`, `port_unavailable`.
 
 ### `tx_request`
 
@@ -364,9 +368,12 @@ transmission interrupted by a crash is counted until the restart. A
 `guard.state_dir` holds `tx_history.json` (duty cycle, above), `lockout.json` (persistent lockout, written atomically
 before PTT is released on the hard limit) and `running.json` (present while
 the guard runs; records whether a transmission is active and, if so, its
-lease, source, frequency and start time). Finding
+lease, source, frequency and start time, or an antenna tuning whose end has
+not been seen, `tuning`). Finding
 `running.json` at start-up means an unclean shutdown; if it says a
 transmission was active, or cannot be read, the guard starts locked.
 If `lockout.json` cannot be written when a lockout arises, the lockout is
 recorded in `running.json` (`pending_lockout`) and that file is kept even on a
-clean shutdown, so the next start is still locked.
+clean shutdown, so the next start is still locked. The same holds for a
+history that can be neither saved nor emptied (`history_not_saved`); a clean
+shutdown first tries to save it once more.
