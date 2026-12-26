@@ -7385,9 +7385,33 @@ async function main() {
     // Movable, resizable windows; place and size kept in this browser.
     for (const id of ["logbook", "ft8", "js8", "rtty", "psk", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about", "colors"]) {
         const key = `${SETTINGS_PREFIX}window.${id}`;
-        makeFloating(el(id), el(`${id}-title`), () => loadLayout(key), (text) => saveLayout(key, text));
+        makeFloating(el(id), el(`${id}-title`), () => loadLayout(key), (text) => saveLayout(key, text), id === "errors" ? undefined : tabFlag(`${key}.maximized`));
     }
     connection.start();
+}
+// A yes or no kept in this browser tab, also over a reload.
+function tabFlag(key) {
+    return {
+        load: () => {
+            try {
+                return sessionStorage.getItem(key) === "1";
+            }
+            catch {
+                return false;
+            }
+        },
+        save: (on) => {
+            try {
+                if (on)
+                    sessionStorage.setItem(key, "1");
+                else
+                    sessionStorage.removeItem(key);
+            }
+            catch {
+                // storage blocked: only until the reload
+            }
+        },
+    };
 }
 // RTTY (decisions.md D61; AGENTS.md section 10). Reception: the decoder
 // (rtty.ts) on the received audio before any processing, as FT8/FT4. Opening
