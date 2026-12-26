@@ -261,3 +261,11 @@ test("the SNR field, like a hypsometric map: dense where many stations were hear
   assert.deepEqual(snrColour(0), [255, 209, 102]);
   assert.deepEqual(snrColour(25), [255, 90, 79]);
 });
+
+test("the band scan's time counts the period lost to tuning on each band", async () => {
+  const { scanSeconds } = await import("../../src/remoteg90ctl/server/static/propagation.js");
+  assert.equal(scanSeconds(1, 1), 30);
+  assert.equal(scanSeconds(10, 4), 750);
+  assert.equal(scanSeconds(9, 4, 5), 750); // just started on the first of ten
+  assert.equal(scanSeconds(0, 4, 1), 15); // the last period of the last band
+});

@@ -103,6 +103,9 @@ section 11:
   in its title (or a double click on the title to go back), e.g. for one window
   on each of several monitors. It is kept in that browser tab, also over a
   reload; the window's own place and size come back.
+- FT8 band scan: the dialog shows how long the bands and periods chosen take in
+  all, and Start waits for at least one band. The time left during the scan now
+  counts the wait after tuning on each band too; it was too short.
 
 ### Safety
 

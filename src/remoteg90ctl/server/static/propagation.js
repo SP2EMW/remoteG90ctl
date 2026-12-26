@@ -64,6 +64,13 @@ export function distanceKm(a, b) {
 }
 // Results stay until the next scan, at most three hours (owner's decision
 // 2026-11-27).
+// How long the FT8 band scan still takes, in seconds: `bands` more bands of
+// `periods` 15 s periods, each after the rest of the period in which the radio
+// was tuned, which is not decoded (nearly a whole one after the first band);
+// `now`: periods still to come on the band under way, that one included.
+export function scanSeconds(bands, periods, now = 0) {
+    return (bands * (periods + 1) + now) * 15;
+}
 export const SCAN_KEPT_MS = 3 * 60 * 60 * 1000;
 const GRID = /^[A-R]{2}\d{2}$/;
 // The sender of an FT8 message and the locator it carries, if any: "CQ DX
