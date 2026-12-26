@@ -2,6 +2,7 @@
 """Server: CAT, lease relay, client and guard disconnects (simulator, real guard)."""
 
 import asyncio
+import contextlib
 import logging
 import stat
 import time
@@ -17,6 +18,7 @@ from remoteg90ctl import __version__
 from remoteg90ctl.civ.commands import Mode
 from remoteg90ctl.config import ServerConfig
 from remoteg90ctl.serial_port import LineState
+from remoteg90ctl.server import core as core_module
 from remoteg90ctl.server.core import ClientContext, ServerCore
 from remoteg90ctl.server.main import EXIT_RESTART, check_startup, run_server
 from remoteg90ctl.server.power import watts_to_setting
@@ -892,3 +894,92 @@ async def test_a_speaker_choice_not_saved_still_works(tmp_path: Path) -> None:
     with pytest.raises(OSError):  # noqa: PT011
         await speaker.choose(False, radio)
     assert (speaker.muted, radio.af) == (False, 40)
+
+
+# A change made while the follow loop is reading (found 2026-12-26)
+
+
+@contextlib.asynccontextmanager
+async def _following(core: ServerCore, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    """The follow loop as with a browser connected, only faster."""
+    monkeypatch.setattr(core_module, "FOLLOW_INTERVAL_S", 0.01)
+    monkeypatch.setattr(core, "_browser_connected", lambda: True)
+    task = asyncio.create_task(core._follow_radio())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+async def test_a_late_reading_does_not_bring_back_the_old_frequency(
+    client: AsyncClient, system: System, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core = system.core
+    old, new = system.harness.port.radio.frequency_hz, 14_074_000
+    assert old != new
+    shown: list[int | None] = []
+    monkeypatch.setattr(core, "_broadcast_radio_state", lambda: shown.append(core.radio_hz))
+    read_mode, readings = core._read_mode, 0
+
+    async def tuned_meanwhile() -> str:
+        """The frequency has been read; the operator tunes before the mode is."""
+        nonlocal readings
+        readings += 1
+        if readings == 1:
+            await core._tune(new)
+        return await read_mode()
+
+    monkeypatch.setattr(core, "_read_mode", tuned_meanwhile)
+    async with _following(core, monkeypatch):
+        await async_wait_for(lambda: readings >= 3)
+    assert new in shown
+    assert old not in shown
+    assert core.radio_hz == new
+
+    readings, new = 0, 14_080_000  # the same while the VFO settings are read
+    await client.request("get_vfo")
+    assert readings == 1
+    assert core.radio_hz == new
+
+
+@pytest.mark.parametrize(
+    ("name", "fields", "expected"),
+    [("nb", {"on": True, "level": 7}, (True, 7)), ("front_end", {"state": "att"}, "att")],
+)
+async def test_a_late_reading_does_not_bring_back_an_old_setting(
+    system: System,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    fields: dict[str, Any],
+    expected: Any,
+) -> None:
+    core, cat = system.core, system.core.cat
+    client = await system.client()
+    read, taken_over = getattr(cat, f"get_{name}"), getattr(core, f"_{name}_state")
+    values: list[object] = []
+    readings = 0
+
+    async def changed_meanwhile() -> object:
+        """The old value has been read; the operator changes it before it is taken over."""
+        nonlocal readings
+        readings += 1
+        first = readings == 1
+        value = await read()
+        assert not first or value != expected
+        if first:
+            assert (await client.request(f"set_{name}", **fields))["ok"]
+        return value
+
+    def record(value: object) -> None:
+        values.append(value)
+        taken_over(value)
+
+    monkeypatch.setattr(cat, f"get_{name}", changed_meanwhile)
+    monkeypatch.setattr(core, f"_{name}_state", record)
+    async with _following(core, monkeypatch):
+        await async_wait_for(lambda: len(values) >= 3)
+    assert values == [expected] * len(values)
+    assert getattr(core, name) == expected
+    await client.close()

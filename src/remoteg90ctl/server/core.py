@@ -2727,8 +2727,9 @@ class ServerCore:
             await self.cat.set_split(on)
         vfo, other_hz = await self.cat.get_vfo_frequency(unselected=True)
         split = await self.cat.get_split()
-        hz = await self.cat.get_frequency()
-        self._radio_state(hz=hz, mode=await self._read_mode())
+        # Each at once: a tuning may come between the two readings.
+        self._radio_state(hz=await self.cat.get_frequency())
+        self._radio_state(mode=await self._read_mode())
         self._vfo_state(vfo=vfo, other_hz=other_hz, split=split)
         if request.type == "set_vfo" and vfo != request.fields.get("vfo"):
             return error(request.id, VFO_MISMATCH, f"the radio reports VFO {vfo}")
@@ -3126,9 +3127,13 @@ class ServerCore:
             if not self.guard.connected:
                 continue
             with contextlib.suppress(CatError, GuardUnavailableError):
+                # A change made between the exchanges of one reading is newer than
+                # the reading, which is then dropped; the next cycle reads again.
+                changes = self.cat.changes
                 hz = await self.cat.get_frequency()
                 mode = await self._read_mode()
-                self._radio_state(hz=hz, mode=mode)
+                if self.cat.changes == changes:
+                    self._radio_state(hz=hz, mode=mode)
                 # In receive only: during a transmission the S-meter means nothing.
                 # The ALC only in transmit (ours, or microphone PTT seen on the power meter).
                 if self._tx is None and not self.rf_active:
@@ -3148,9 +3153,15 @@ class ServerCore:
                     vfo, other_hz = await self.cat.get_vfo_frequency(unselected=True)
                     self._vfo_state(vfo=vfo, other_hz=other_hz)
                     self._atu_state(await self.cat.get_atu())
-                    self._front_end_state(await self.cat.get_front_end())
+                    changes = self.cat.changes
+                    front_end = await self.cat.get_front_end()
+                    if self.cat.changes == changes:
+                        self._front_end_state(front_end)
                     self._agc_state(await self.cat.get_agc())
-                    self._nb_state(await self.cat.get_nb())
+                    changes = self.cat.changes
+                    nb = await self.cat.get_nb()
+                    if self.cat.changes == changes:
+                        self._nb_state(nb)
                     self._rf_gain_state(await self.cat.get_rf_gain())
                     self._vfo_state(split=await self.cat.get_split())
 
