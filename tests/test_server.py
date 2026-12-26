@@ -774,3 +774,121 @@ async def test_another_protocol_version_says_what_to_do(tmp_path: Path) -> None:
         assert answer["error"] == "unsupported_version"
         assert "reload the page" in answer["message"]
         await client.close()
+
+
+# "mute speaker" on the page (owner's decision 2026-12-26, D64 point 7).
+
+
+async def test_the_speaker_is_muted_and_brought_back_from_the_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from remoteg90ctl.server import core as core_module  # noqa: PLC0415
+
+    monkeypatch.setattr(core_module, "SPEAKER_CHECK_S", 0.05)
+    config = make_config(tmp_path)
+    async with running_system(config) as system:
+        radio = system.harness.port.radio
+        client, other = await system.client(), await system.client()
+        assert (await client.request("status"))["speaker_muted"] is False
+        assert (await client.request("set_speaker_mute", on="yes"))["error"] == "invalid_value"
+        radio.af = 90
+        assert (await client.request("set_speaker_mute", on=True))["speaker_muted"] is True
+        assert (await other.next_event("speaker_mute"))["speaker_muted"] is True
+        assert radio.af == 0
+        radio.af = 250  # the knob, at the radio: muted again, and not the volume from before
+        await async_wait_for(lambda: radio.af == 0, timeout=3.0)
+        assert (await client.request("set_speaker_mute", on=True))["ok"]  # twice: the same
+        assert (await client.request("set_speaker_mute", on=False))["ok"]
+        assert radio.af == 90
+        sets = _af_sets(radio)
+        radio.af = 30
+        await asyncio.sleep(0.2)
+        assert (radio.af, _af_sets(radio)) == (30, sets)  # no longer watched
+        assert (await client.request("set_speaker_mute", on=True))["ok"]
+        await client.close()
+        await other.close()
+    # The choice outlives a restart, over the configuration's false.
+    async with running_system(config) as system:
+        radio = system.harness.port.radio
+        radio.af = 0
+        client = await system.client()
+        assert (await client.request("get_speaker_mute"))["speaker_muted"] is True
+        assert (await client.request("set_speaker_mute", on=False))["ok"]
+        assert radio.af == 30
+        await client.close()
+
+
+async def test_the_speaker_choice_is_refused_during_a_transmission(
+    client: AsyncClient, system: System
+) -> None:
+    radio = system.harness.port.radio
+    lease = (await client.request("tx_request"))["lease"]
+    sets = _af_sets(radio)
+    assert (await client.request("set_speaker_mute", on=True))["error"] == "tx_active"
+    assert (await client.request("get_speaker_mute"))["speaker_muted"] is False
+    assert _af_sets(radio) == sets
+    assert system.ptt_active
+    assert (await client.request("tx_release", lease=lease))["ok"]
+
+
+class _Volume:
+    def __init__(self, af: int, *, refuse: bool = False) -> None:
+        self.af, self.refuse = af, refuse
+
+    async def get_af(self) -> int:
+        await asyncio.sleep(0)
+        return self.af
+
+    async def set_af(self, level: int) -> None:
+        await asyncio.sleep(0)
+        if self.refuse:
+            raise RuntimeError("refused")
+        self.af = level
+
+
+async def test_the_speaker_choice_and_the_volume_from_before(tmp_path: Path) -> None:
+    from remoteg90ctl.server.speaker import SPEAKER_FILE, SpeakerMute  # noqa: PLC0415
+
+    # The configuration's true, a radio at 0 already: the volume is not known.
+    speaker, radio = SpeakerMute(tmp_path, True), _Volume(0)
+    assert not await speaker.keep_muted(radio)
+    await speaker.choose(False, radio)
+    assert (radio.af, speaker.muted) == (0, False)  # nothing is made up
+    assert SpeakerMute(tmp_path, True).muted is False  # the choice, not the configuration
+
+    # The radio refuses: nothing has changed.
+    radio = _Volume(70, refuse=True)
+    with pytest.raises(RuntimeError):
+        await speaker.choose(True, radio)
+    assert (speaker.muted, SpeakerMute(tmp_path, True).muted) == (False, False)
+
+    # A volume turned up just before switching off is left as it is.
+    radio.refuse = False
+    await speaker.choose(True, radio)
+    radio.af = 20
+    await speaker.choose(False, radio)
+    assert radio.af == 20
+
+    # A check under way does not mute after the choice.
+    await speaker.choose(True, radio)
+    radio.af = 15
+    await asyncio.gather(speaker.keep_muted(radio), speaker.choose(False, radio))
+    assert (radio.af, speaker.muted) == (20, False)
+
+    for text in ("{broken", "[]", '{"muted": 1, "level": 999}'):
+        (tmp_path / SPEAKER_FILE).write_text(text, encoding="utf-8")
+        assert SpeakerMute(tmp_path, True).muted is True  # as configured
+        assert SpeakerMute(tmp_path, False).muted is False
+
+
+async def test_a_speaker_choice_not_saved_still_works(tmp_path: Path) -> None:
+    from remoteg90ctl.server.speaker import SpeakerMute  # noqa: PLC0415
+
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+    speaker, radio = SpeakerMute(tmp_path / "file" / "state", False), _Volume(40)
+    with pytest.raises(OSError):  # noqa: PT011  (any failure of the disk)
+        await speaker.choose(True, radio)
+    assert (speaker.muted, radio.af) == (True, 0)
+    with pytest.raises(OSError):  # noqa: PT011
+        await speaker.choose(False, radio)
+    assert (speaker.muted, radio.af) == (False, 40)

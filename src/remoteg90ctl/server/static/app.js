@@ -1391,6 +1391,9 @@ class Radio {
         this.sMeterText = el("s-meter-text");
         this.sMeterBar = el("s-meter-bar");
         this.nbOn = el("nb-on");
+        // One choice for the whole station, kept on the server (D64 point 7).
+        this.speakerMute = el("speaker-mute");
+        this.speakerMuted = false;
         this.nbLevel = el("nb-level");
         this.nbBadge = el("nb-badge");
         // Tuner state above the waterfall: on, off, or unknown until the radio answers.
@@ -1523,6 +1526,7 @@ class Radio {
         }, () => {
             this.rfGain.value = this.rfGainShown === null ? "" : String(this.rfGainShown);
         });
+        this.speakerMute.addEventListener("change", () => this.send("set_speaker_mute", { on: this.speakerMute.checked }));
         this.nbOn.addEventListener("change", () => this.send("set_nb", { on: this.nbOn.checked }));
         this.nbLevel.addEventListener("change", () => {
             if (this.nbLevel.value !== "")
@@ -1948,6 +1952,12 @@ class Radio {
         this.powerInput.value = this.powerShown === null ? "" : String(this.powerShown);
         this.modeSelect.value = this.currentMode ?? "";
         this.splitOn.checked = this.split;
+        this.speakerMute.checked = this.speakerMuted;
+    }
+    showSpeakerMute(muted) {
+        this.speakerMuted = muted;
+        this.speakerMute.checked = muted;
+        this.speakerMute.disabled = false;
     }
     showAtu(on) {
         this.reported.atu = on;
@@ -2079,6 +2089,9 @@ class Radio {
             this.showMode(message.mode);
         if (typeof message.on === "boolean")
             this.showAtu(message.on); // get_atu answer
+        // The status and get_speaker_mute answers, and the event.
+        if (typeof message.speaker_muted === "boolean")
+            this.showSpeakerMute(message.speaker_muted);
         if (typeof message.vfo === "string")
             this.showVfo(message); // get_vfo, set_vfo, set_split
         if (typeof message.front_end === "string")

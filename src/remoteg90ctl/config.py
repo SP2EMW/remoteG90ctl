@@ -86,6 +86,7 @@ class RadioConfig:
     power_meter_watts: tuple[tuple[int, float], ...] = ()
     # Mute the radio's speaker (AF 0, 14 01) when the server connects to the
     # guard: a remote station must not play into the room (owner, 2026-11-04).
+    # Only until the page's "mute speaker" is used (server/speaker.py).
     mute_speaker: bool = False
     # USB and LSB are set as U-D and L-D (26 00 with the data flag): only in the
     # data modes does the G90 send receive audio to the DE-19 (owner, 2026-11-07).

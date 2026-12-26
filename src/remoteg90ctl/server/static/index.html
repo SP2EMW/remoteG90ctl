@@ -669,6 +669,7 @@
         </select>
       </label>
       <label>volume <input type="range" id="audio-volume" min="0" max="100" value="80"></label>
+      <label title="Mutes the speaker of the radio itself, for the whole station, and mutes it again within 30 s when somebody turns it up; off: the volume from before comes back. Listening in the browser does not change. Not while transmitting"><input type="checkbox" id="speaker-mute" disabled> mute speaker</label>
       <span class="buffer-pair" title="Playback buffer in this browser, ms: it starts at the first value (60-250) and grows after each gap up to the second (up to 500); after a minute without gaps it shrinks back. Larger: fewer gaps on a poor link, more delay. Default 100-250.">buffer
         <input type="number" class="num" id="rx-buffer-start" enterkeyhint="done" min="60" max="250" step="10" value="100" aria-label="receive buffer start, ms">–<input type="number" class="num" id="rx-buffer-max" enterkeyhint="done" min="60" max="500" step="10" value="250" aria-label="receive buffer most, ms"> ms</span>
       <label title="Lets the receive audio keep playing in the background (screen locked or another app open)."><input type="checkbox" id="audio-background"> background</label>

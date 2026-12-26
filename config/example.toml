@@ -65,9 +65,9 @@ ptt_line = "rts"
 # Mute the radio's speaker (volume 0, CI-V 14 01) when the server starts and
 # connects to the guard, and again every 30 s if somebody turned it up (not
 # during a transmission or a tuning): a remote station must not play into the
-# room.
-# Whether this also mutes the audio going to the DE-19 card is not measured yet
-# (AGENTS.md section 8, item 17).
+# room. The audio at the DE-19 card does not depend on the speaker volume
+# (docs/g90-measurements.md, item 17). This is the setting to begin with: once
+# "mute speaker" on the page (Receive audio) has been used, that choice counts.
 mute_speaker = false
 
 # Set USB and LSB as U-D and L-D (CI-V 26 00 with the data flag). Only in the
