@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bandOf, inBandOfAnyRegion, modeForRetune, stillUnkept, useRegion, voiceMode } from "../../src/remoteg90ctl/server/static/bandmode.js";
+import { bandOf, carrierWhenKeyed, computerAudioMode, inBandOfAnyRegion, modeForRetune, stillUnkept, useRegion, voiceMode } from "../../src/remoteg90ctl/server/static/bandmode.js";
 
 const base = {
   beforeHz: 7_100_000,
@@ -75,4 +75,18 @@ test("the bands are those of the account's ITU region", (t) => {
   assert.deepEqual(names(), ["160m", "80m", undefined, undefined, "20m"]);
   assert.equal(inBandOfAnyRegion("40m", 7_250_000), true);
   assert.equal(inBandOfAnyRegion("40m", 7_350_000), false);
+});
+
+test("the mode for this computer's audio, offered in the modes without it", () => {
+  assert.equal(computerAudioMode("USB", 7_100_000), "U-D"); // the same sideband
+  assert.equal(computerAudioMode("LSB", 14_200_000), "L-D");
+  for (const mode of ["CW", "CW-R", "AM", "FM"]) {
+    assert.equal(computerAudioMode(mode, 7_030_000), "L-D");
+    assert.equal(computerAudioMode(mode, 10_000_000), "U-D");
+    assert.equal(computerAudioMode(mode, 14_030_000), "U-D");
+    assert.equal(computerAudioMode(mode, null), "U-D");
+    assert.equal(carrierWhenKeyed(mode), true);
+  }
+  for (const mode of ["U-D", "L-D"]) assert.equal(computerAudioMode(mode, 7_100_000), null);
+  for (const mode of ["USB", "LSB", "U-D", "L-D"]) assert.equal(carrierWhenKeyed(mode), false);
 });

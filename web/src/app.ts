@@ -9,7 +9,7 @@
 // redrawn) and SDR++ (zoom as a window of the band, max of merged bins), see
 // docs/third-party.md. No code is copied.
 
-import { BANDS, bandOf, inBandOfAnyRegion, modeForRetune, stillUnkept, type Unkept, useRegion, voiceMode } from "./bandmode.js";
+import { BANDS, bandOf, carrierWhenKeyed, computerAudioMode, inBandOfAnyRegion, modeForRetune, stillUnkept, type Unkept, useRegion, voiceMode } from "./bandmode.js";
 import { type Buffer, type BufferRange, formatBuffer, orderBuffer, parseBuffer, RX_BUFFER, TX_BUFFER } from "./audio-buffers.js";
 import { alertPlayer, newOnList, SpotAlert } from "./spot-alert.js";
 import { FRAME_AUDIO, FRAME_BUNDLE, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio, unbundle } from "./audio.js";
@@ -221,9 +221,9 @@ const IQ_RETRY_MS = 5000;
 // A pointer moving less than this (CSS pixels) between down and up is a click.
 const CLICK_PX = 5;
 const MODES = ["LSB", "USB", "L-D", "U-D", "CW", "CW-R", "AM", "FM"];
-// Modes the page can switch to (owner's choice, 2026-11-08); the rest stay in
-// the list, greyed out, so a mode set on the radio's panel is still shown.
-const SELECTABLE_MODES = new Set(["LSB", "USB", "L-D", "U-D"]);
+// The modes remembered as a band's mode. CW, CW-R, AM and FM can be chosen too
+// (owner's decision 2026-12-26), but a band change does not bring them back.
+const BAND_MEMORY_MODES = new Set(["LSB", "USB", "L-D", "U-D"]);
 const BAND_MEMORY_KEY = "remoteg90ctl.bandMemory";
 // The last mode set on each band (owner's request 2026-11-15), next to the
 // last frequency: a band change brings both back.
@@ -1623,7 +1623,7 @@ class Radio {
     el<HTMLButtonElement>("ssb-radio").addEventListener("click", () => this.answerSsb(false));
     // Escape keeps the mode, as "The radio's own".
     this.ssbDialog.addEventListener("cancel", () => {
-      if (this.currentMode === "USB" || this.currentMode === "LSB") this.ssbAnswered = this.currentMode;
+      this.ssbAnswered = this.currentMode;
     });
     this.bandSelect.add(new Option("—", ""));
     this.bandSelect.options[0].hidden = true; // shown when outside every band
@@ -1632,11 +1632,7 @@ class Radio {
       this.goToBand(this.bandSelect.value);
       this.bandSelect.blur();
     });
-    for (const mode of MODES) {
-      const option = new Option(mode, mode);
-      option.disabled = !SELECTABLE_MODES.has(mode);
-      this.modeSelect.add(option);
-    }
+    for (const mode of MODES) this.modeSelect.add(new Option(mode, mode));
     this.modeSelect.value = "";
     this.modeSelect.addEventListener("change", () => {
       if (this.modeSelect.value !== "") this.send("set_mode", { mode: this.modeSelect.value });
@@ -1893,7 +1889,7 @@ class Radio {
 
   private rememberMode(mode: string): void {
     const hz = this.view.radioHz;
-    if (hz === null || !SELECTABLE_MODES.has(mode)) return;
+    if (hz === null || !BAND_MEMORY_MODES.has(mode)) return;
     const awaited = this.awaitedMode;
     if (awaited !== null) {
       if (mode !== awaited.mode && performance.now() - awaited.since < BAND_MODE_SETTLE_MS) return;
@@ -2328,15 +2324,17 @@ class Radio {
     this.updatePassband();
   }
 
-  // USB/LSB on the radio (owner's request 2026-11-14): the DE-19 carries audio
-  // only in U-D/L-D, so the page asks whether the radio's own microphone and
-  // speaker will be used (keep USB/LSB) or this computer (switch to U-D/L-D).
-  // Asked again only when the mode has left USB/LSB in between.
+  // USB/LSB on the radio (owner's request 2026-11-14), and CW, CW-R, AM or FM
+  // (2026-12-26): the DE-19 carries audio only in U-D/L-D, so the page asks
+  // whether the radio's own microphone and speaker will be used (keep the mode)
+  // or this computer (switch to U-D/L-D). Asked once for a mode, until the
+  // radio has been in another one.
   private readonly ssbDialog = el<HTMLDialogElement>("ssb-dialog");
   private ssbAnswered: string | null = null;
 
   private askSsb(mode: string): void {
-    if (mode !== "USB" && mode !== "LSB") {
+    const computer = computerAudioMode(mode, this.view.radioHz);
+    if (computer === null) {
       this.ssbAnswered = null;
       if (this.ssbDialog.open) this.ssbDialog.close();
       return;
@@ -2345,8 +2343,8 @@ class Radio {
     // Opened, or still open: the texts follow the mode read now (USB may have
     // become LSB meanwhile), and the buttons act on the mode at their click.
     el<HTMLElement>("ssb-title").textContent = `The radio is in ${mode}`;
-    el<HTMLButtonElement>("ssb-computer").textContent =
-      `This computer (switch to ${mode === "USB" ? "U-D" : "L-D"})`;
+    el<HTMLButtonElement>("ssb-computer").textContent = `This computer (switch to ${computer})`;
+    el<HTMLElement>("ssb-carrier").hidden = !carrierWhenKeyed(mode);
     if (!this.ssbDialog.open) this.ssbDialog.showModal();
   }
 
@@ -2356,9 +2354,10 @@ class Radio {
   private answerSsb(computer: boolean): void {
     const mode = this.currentMode;
     this.ssbDialog.close();
-    if (mode !== "USB" && mode !== "LSB") return;
+    const target = mode === null ? null : computerAudioMode(mode, this.view.radioHz);
+    if (target === null) return;
     this.ssbAnswered = mode;
-    if (computer) this.send("set_mode", { mode: mode === "USB" ? "U-D" : "L-D" });
+    if (computer) this.send("set_mode", { mode: target });
   }
 
   private showMode(mode: string): void {
@@ -2417,6 +2416,8 @@ class Radio {
     if (document.activeElement !== this.bandSelect) this.bandSelect.value = band?.[0] ?? "";
     this.renderVfo();
     if (document.activeElement !== this.freqInput) this.freqInput.value = formatFrequency(hz, this.freqUnit);
+    // The open question names L-D or U-D by the frequency.
+    if (this.ssbDialog.open && this.currentMode !== null) this.askSsb(this.currentMode);
   }
 
   private get freqUnit(): FreqUnit {
@@ -2536,7 +2537,7 @@ function loadBandModes(): Record<string, string> {
   const modes: Record<string, string> = {};
   for (const [name] of BANDS) {
     const mode = loadSetting(bandSetting(BAND_MODES_KEY, name)) ?? old[name];
-    if (typeof mode === "string" && SELECTABLE_MODES.has(mode)) modes[name] = mode;
+    if (typeof mode === "string" && BAND_MEMORY_MODES.has(mode)) modes[name] = mode;
   }
   return modes;
 }

@@ -1225,7 +1225,8 @@ automatic change made so far is allowed):
    frequency and mode. Moving to another band from the page in any other way
    (a typed frequency, a click or a drag on the waterfall, the arrow keys,
    Seek) brings back the band's mode (owner's request 2026-12-05). A band
-   never used gets the mode usual on it: L-D below 10 MHz, U-D above. Not
+   never used gets the mode usual on it: L-D below 10 MHz, U-D above. CW,
+   CW-R, AM and FM are not remembered as the band's mode (2026-12-26). Not
    while a decoding window or FT8/FT4 sets its own mode, and not when the
    band is changed at the radio itself.
 2. A click on a DX cluster spot sets the frequency and mode from the spot.

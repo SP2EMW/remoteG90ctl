@@ -618,7 +618,12 @@ sudo apt install libportaudio2
    modes; the choice is remembered on the account). Type a frequency into the
    frequency field (e.g. `21.074`; MHz, kHz or Hz, as chosen beside it) and
    press Enter; "mode" switches the radio's
-   mode. **Seek:** "◀ seek" and "seek ▶" next to the frequency (keys `<` and
+   mode. In USB, LSB, CW, CW-R, AM and FM the DE-19 carries no audio, so the
+   page asks whether you stay with the radio's own microphone and speaker or
+   switch to U-D/L-D. Set the radio back to SSB before restarting or updating
+   the station: in CW, CW-R, AM and FM starting the guard sends a short carrier
+   (section 5, step 6). A band change does not bring these four modes back.
+   **Seek:** "◀ seek" and "seek ▶" next to the frequency (keys `<` and
    `>`, also `,` and `.` without Shift, or Alt + PgDn / PgUp) tune to the next
    station down or up, found in the waterfall's spectrum (the highest level of
    the last 3 s, at least 10 dB over the noise and 200 Hz wide), placed in the
