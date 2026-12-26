@@ -15,6 +15,25 @@ section 11:
 
 ## [Unreleased]
 
+## [0.15.0rc1] — 2026-12-26
+
+A release candidate after 0.14.0rc2: PSK31 and PSK63 reception and
+transmission, more macros in RTTY and PSK with Enter to send, calibration of
+the waterfall on a carrier, a waterfall that no longer holds the audio back on
+a slow link, and a guard that keeps its records when the disk fails.
+
+**When you update:**
+
+- Use the `curl` command (docs/install.md, section 0); have the radio in SSB:
+  the restart keys it for an instant.
+- **Reload every open page**, on the phone too.
+- RTTY and PSK: check the power, the antenna and "LOTW" in the new macros
+  before you use them.
+
+**Tried on the radio** (one G90, remote station): PSK reception,
+sending with Enter in RTTY and PSK, and the waterfall's "calibrate". The rest
+was checked only on the simulator.
+
 ### Added
 
 - PSK31 and PSK63 reception (decisions.md D75): a "PSK" window decodes one
@@ -37,7 +56,6 @@ section 11:
   EmComm view.
 - EmComm: PSK in the station's own list of frequencies; "Set radio" sets U-D
   with the signal on the tone set in the PSK window.
-
 - Waterfall: **"calibrate"** (administrator, D76) puts its frequency scale in
   line with the audio: with one steady carrier heard in U-D or L-D the server
   compares its place in both for 10 s, shows how far the waterfall is off and
