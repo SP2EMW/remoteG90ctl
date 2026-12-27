@@ -580,6 +580,30 @@ outside. No locator or no frequency reading means refusal.
   band, and a lease could key for a moment before the check after the grant
   ended it.
 
+## D77. WSPR: reception only, for the propagation scans
+
+**Decision** (owner, 2026-12-27): WSPR is received, not transmitted. AGENTS.md
+section 9 excluded it until now. It serves a band scan in the Propagation
+window beside those of FT8 and the beacons (owner, 2026-12-09); the decoder
+comes first, the scan after its measurements.
+
+- **Decoder in the browser**, in a Web Worker, on the audio before the
+  browser's processing (as D52), at 48 kbit/s: our own TypeScript after `wsprd`
+  of WSJT-X, with a port of Phil Karn's Fano decoder from `libfec`. It looks
+  within 110 Hz of 1500 Hz in three passes, taking out what it decoded; the
+  third, the slowest, ends after a minute.
+- **Nothing is transmitted** and nothing is sent to WSPRnet or anywhere else.
+  A WSPR beacon transmits in a loop with nobody at the radio, which section 9
+  does not allow.
+- **Messages are untrusted:** a callsign, a locator or a power that no station
+  can send is dropped as a false decode.
+- **Changes nothing in the radio** so far; the scan will need its own point in
+  D64.
+
+**Why:** WSPR stations transmit day and night with little power and say how
+much, so a few minutes on a band show whether it is open, also when nobody
+calls CQ there.
+
 ## D76. The waterfall calibrated on a carrier
 
 **Decision** (owner, 2026-12-24): a "calibrate" button under Waterfall, for the
