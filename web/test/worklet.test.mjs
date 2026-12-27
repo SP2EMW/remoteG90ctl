@@ -149,6 +149,32 @@ test("the target goes back to its start after calm minutes", () => {
   assert.equal(p.underruns, 0);
 });
 
+test("after a calm minute the target shrinks by 10 ms every 5 s; a gap starts the minute anew", () => {
+  const { p, push, play } = player();
+  p.target = 12000; // 250 ms, the most
+  push(new Float32Array(14400).fill(0.1));
+  const run = (seconds) => {
+    for (let i = 0; i < Math.round((seconds * 48000) / QUANTUM); i++) {
+      push(new Float32Array(QUANTUM).fill(0.1));
+      play();
+    }
+  };
+  run(59);
+  assert.equal(p.target, 12000);
+  run(2);
+  assert.equal(p.target, 12000 - 480);
+  run(10);
+  assert.equal(p.target, 12000 - 3 * 480);
+  while (p.underruns === 0) play(); // a gap
+  const grown = p.target;
+  assert.ok(grown > 12000 - 3 * 480);
+  push(new Float32Array(14400).fill(0.1));
+  run(59);
+  assert.equal(p.target, grown);
+  run(75 + 5); // from 250 to 100 ms takes 75 s after the minute
+  assert.equal(p.target, 4800);
+});
+
 test("below half the target a sample is repeated, so the buffer lasts longer", () => {
   const { p, push, play } = player();
   push(new Float32Array(4800).fill(0.1));
