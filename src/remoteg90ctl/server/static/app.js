@@ -10592,7 +10592,7 @@ const BEACON_STORE_KEY = "remoteg90ctl.beaconScan"; // localStorage: this browse
 const BEACON_BANDS_KEY = "beaconscan.bands"; // the bands chosen, kept on the account
 const BEACON_SLOTS = BEACONS.length; // a full cycle
 const MAP_ZOOM_MAX = 8;
-const MAP_SOURCES = ["ft8", "wspr", "beacons"]; // the scans the map shows, each with a checkbox
+const MAP_SOURCES = ["ft8", "wspr", "beacons", "spots"]; // what the map shows: the scans and the DX cluster, each with a checkbox
 const MAP_SOURCES_KEY = "propagation.sources"; // those checked, kept on the account
 const HEARD_BY_KEY = HEARD_BY_CONSENT_KEY; // the account agreed to connect (D70)
 const HEARD_DRAW_MS = 2000;
@@ -10941,6 +10941,7 @@ class PropagationWindow {
             ft8: el("map-ft8"),
             wspr: el("map-wspr"),
             beacons: el("map-beacons"),
+            spots: el("map-spots"),
         };
         this.beaconButton = el("beacon-start");
         this.beaconState = el("beacon-state");
@@ -11317,7 +11318,7 @@ class PropagationWindow {
     mapStations() {
         return this.heardBy.on ? this.heard : this.shown("ft8") ? this.scan.stations.values() : [];
     }
-    // Whether a scan's results are on the map: its checkbox (owner's request 2026-12-27).
+    // Whether a scan's results, or the spots, are on the map: its checkbox (owner's requests 2026-12-27).
     shown(source) {
         return this.sourceBoxes[source].checked;
     }
@@ -11455,6 +11456,8 @@ class PropagationWindow {
     // spotted station (its callsign, roughly) and a band (owner's choice
     // 2026-12-09: a layer on the map).
     recentSpots() {
+        if (!this.shown("spots"))
+            return [];
         const now = Date.now();
         const out = [];
         for (const spot of this.cluster.allSpots) {

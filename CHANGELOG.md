@@ -30,7 +30,8 @@ section 11:
   from all those checked together, as one picture of the propagation: how
   strong a 20 W station would be heard from there. For FT8, whose stations do
   not say their power, it is rough (50 W assumed). Until now the field showed
-  the FT8 scan's SNR as heard.
+  the FT8 scan's SNR as heard. **spots** shows or hides the crosses of the DX
+  cluster spots, which have no level and are not in the field.
 
 ### Fixed
 

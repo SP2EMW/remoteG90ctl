@@ -10913,7 +10913,7 @@ const BEACON_STORE_KEY = "remoteg90ctl.beaconScan"; // localStorage: this browse
 const BEACON_BANDS_KEY = "beaconscan.bands"; // the bands chosen, kept on the account
 const BEACON_SLOTS = BEACONS.length; // a full cycle
 const MAP_ZOOM_MAX = 8;
-const MAP_SOURCES = ["ft8", "wspr", "beacons"] as const; // the scans the map shows, each with a checkbox
+const MAP_SOURCES = ["ft8", "wspr", "beacons", "spots"] as const; // what the map shows: the scans and the DX cluster, each with a checkbox
 type MapSource = (typeof MAP_SOURCES)[number];
 const MAP_SOURCES_KEY = "propagation.sources"; // those checked, kept on the account
 const HEARD_BY_KEY = HEARD_BY_CONSENT_KEY; // the account agreed to connect (D70)
@@ -11256,6 +11256,7 @@ class PropagationWindow {
     ft8: el<HTMLInputElement>("map-ft8"),
     wspr: el<HTMLInputElement>("map-wspr"),
     beacons: el<HTMLInputElement>("map-beacons"),
+    spots: el<HTMLInputElement>("map-spots"),
   };
   private readonly beaconButton = el<HTMLButtonElement>("beacon-start");
   private readonly beaconState = el<HTMLElement>("beacon-state");
@@ -11648,7 +11649,7 @@ class PropagationWindow {
     return this.heardBy.on ? this.heard : this.shown("ft8") ? this.scan.stations.values() : [];
   }
 
-  // Whether a scan's results are on the map: its checkbox (owner's request 2026-12-27).
+  // Whether a scan's results, or the spots, are on the map: its checkbox (owner's requests 2026-12-27).
   private shown(source: MapSource): boolean {
     return this.sourceBoxes[source].checked;
   }
@@ -11793,6 +11794,7 @@ class PropagationWindow {
   // spotted station (its callsign, roughly) and a band (owner's choice
   // 2026-12-09: a layer on the map).
   private recentSpots(): { spot: Spot; band: string; lat: number; lon: number; area: string }[] {
+    if (!this.shown("spots")) return [];
     const now = Date.now();
     const out: { spot: Spot; band: string; lat: number; lon: number; area: string }[] = [];
     for (const spot of this.cluster.allSpots) {

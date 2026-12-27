@@ -166,7 +166,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   map: one band or all) a field around what was heard is colored by how strong
   a 20 W station there would be, worked out from all the scans together
   (checkboxes FT8, WSPR and beacons choose them; rough for FT8, whose stations
-  do not say their power).
+  do not say their power). The checkbox spots shows or hides the DX cluster
+  spots.
   **Heard by** shows on the same map which stations reported your FT8 and FT4
   signals in the last 12 minutes, and how strong. For it your browser connects
   to PSK Reporter's live feed (mqtt.pskreporter.info), only after you agree and

@@ -169,7 +169,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   nad mapą: jedno pasmo albo wszystkie) pole wokół tego, co było słychać,
   ma kolor według tego, jak silna byłaby tam stacja o mocy 20 W, policzony ze
   wszystkich przeglądów razem (wybierają je pola FT8, WSPR i beacons; dla FT8,
-  gdzie stacje nie podają mocy, w przybliżeniu).
+  gdzie stacje nie podają mocy, w przybliżeniu). Pole spots pokazuje albo ukrywa
+  spoty z DX clustra.
   **Heard by** pokazuje na tej samej mapie, które stacje zgłosiły Twój sygnał FT8
   i FT4 w ostatnich 12 minutach i jak silny. Twoja przeglądarka łączy się w tym
   celu ze strumieniem PSK Reportera (mqtt.pskreporter.info), tylko za Twoją zgodą

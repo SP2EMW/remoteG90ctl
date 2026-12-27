@@ -602,7 +602,8 @@ comes first, the scan after its measurements.
   brought from 47 to 2500 Hz), and FT8 stations are taken as 50 W, a guess,
   and count half as much. A result an hour old counts half as much as a new
   one. A beacon not heard, or whose callsign was not read, is left out of the
-  field. "Heard by" stays as it was (D70): it has the map to itself and shows
+  field. A fourth checkbox, spots, shows or hides the DX cluster spots, which
+  have no level and never count in the field. "Heard by" stays as it was (D70): it has the map to itself and shows
   the SNR as reported.
 - **Nothing is transmitted** and nothing is sent to WSPRnet or anywhere else.
   A WSPR beacon transmits in a loop with nobody at the radio, which section 9
