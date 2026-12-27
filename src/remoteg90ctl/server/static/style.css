@@ -309,10 +309,25 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #map-bands .snr-legend { display: inline-flex; align-items: center; gap: 0.4em; margin-left: 0.6em; font-size: 11px; color: #8fa3bb; }
 #map-bands .snr-bar { display: inline-block; width: 7em; height: 0.7em; border: 1px solid #2c3a50; }
 #map-bands button.active { background: #2c3a50; border-color: #8fa3bb; }
-/* The map keeps some height when the lists under it are long; the window then scrolls. */
+/* The map keeps its size while the lists fill up (owner's report 2026-12-27):
+   in a narrow window they are under it, each as high from its first line as it
+   gets, and the window scrolls when it is too low; from 1000 px on they are
+   beside it, as high as the map. The canvas is out of the flow: its own height
+   would count otherwise. */
+#map-area { flex: 1; display: flex; container-type: inline-size; }
+#map-row { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #propagation-view { flex: 1; min-height: 7em; }
+#map-lists { flex: none; }
+#map-row:not(.heard-by *):not(:has(#beacon-list-title:not([hidden]), #scan-list-title:not([hidden]))) #map-lists { display: none; }
+@container (min-width: 1000px) {
+  #map-row { flex-direction: row-reverse; gap: 10px; }
+  /* Its content does not count for the window's height. */
+  #map-lists { flex: 0 0 465px; contain: size; display: flex; flex-direction: column; }
+  #map-row #map-lists > :is(#heard-list-wrap, #beacon-list-wrap, #scan-list-wrap) { height: auto; min-height: 0; flex: 0 1 auto; }
+  #map-row #heard-table :is(td, th) { padding-right: 0.4em; }
+}
 #propagation.floating { overflow-y: auto; }
-#propagation-map { width: 100%; height: 100%; object-fit: contain; touch-action: none; cursor: grab; }
+#propagation-map { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; touch-action: none; cursor: grab; }
 #propagation-view { position: relative; }
 #map-zoom { position: absolute; right: 6px; top: 6px; display: flex; flex-direction: column; gap: 3px; }
 #map-zoom button { width: 26px; height: 26px; padding: 0; font-size: 15px; line-height: 1; background: #0b1018cc; color: #c8d3e0; border: 1px solid #2c3a50; border-radius: 3px; cursor: pointer; }
@@ -338,7 +353,7 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #heard-controls { display: flex; flex-wrap: wrap; gap: 0.3em 0.8em; align-items: center; margin-bottom: 0.4em; }
 #heard-start[aria-pressed="true"] { background: #2a6a3a; color: #fff; }
 #heard-state, #heard-credit { color: #8fa3bb; font-size: 12px; }
-#heard-list-wrap { max-height: 11em; overflow-y: auto; margin-top: 0.3em; flex-shrink: 0; }
+#heard-list-wrap { height: 11em; overflow: auto; margin-top: 0.3em; }
 #heard-table { border-collapse: collapse; font: 12px monospace; }
 #heard-table td, #heard-table th { padding: 0 0.8em 0 0; white-space: nowrap; text-align: left; font-weight: normal; }
 #heard-table th { color: #8fa3bb; position: sticky; top: 0; background: #0b1018; }
@@ -352,13 +367,15 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #config-problems { color: #e66; }
 /* While "Heard by" is on, the lists of the scans are not those of the map. */
 #propagation.heard-by :is(#beacon-list-title, #beacon-list-wrap, #scan-list-title, #scan-list-wrap) { display: none; }
-#beacon-list-wrap { max-height: 8.5em; overflow-y: auto; margin-top: 0.3em; flex-shrink: 0; }
+#beacon-list-wrap { overflow: auto; margin-top: 0.3em; }
+#beacon-list-title:not([hidden]) + #beacon-list-wrap { height: 8.5em; }
 #beacon-list-title { color: #8fa3bb; font-size: 0.85em; margin-top: 0.3em; }
 #beacon-table { border-collapse: collapse; font: 12px monospace; }
 #beacon-table td, #beacon-table th { padding: 0 0.8em 0 0; white-space: nowrap; text-align: left; font-weight: normal; }
 #beacon-table th { color: #8fa3bb; position: sticky; top: 0; background: #0b1018; }
 #beacon-table .not-heard { color: #7d8794; }
-#scan-list-wrap { max-height: 7em; overflow-y: auto; margin-top: 0.3em; }
+#scan-list-wrap { overflow: auto; margin-top: 0.3em; }
+#scan-list-title:not([hidden]) + #scan-list-wrap { height: 7em; }
 #scan-list-title { color: #8fa3bb; font-size: 0.85em; margin-top: 0.3em; }
 #scan-table { border-collapse: collapse; font: 12px monospace; }
 #scan-table td { padding: 0 0.8em 0 0; white-space: nowrap; }
