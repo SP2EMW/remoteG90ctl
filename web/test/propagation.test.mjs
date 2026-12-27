@@ -301,3 +301,23 @@ test("WSPR stations: the unknown ones left out, the power in watts", async () =>
   const watts = [[0, "1 mW"], [7, "5 mW"], [23, "200 mW"], [27, "500 mW"], [30, "1 W"], [37, "5 W"], [43, "20 W"], [50, "100 W"], [60, "1000 W"]];
   for (const [dbm, text] of watts) assert.equal(dbmText(dbm), text);
 });
+
+test("one field from several scans: each SNR brought to a 20 W station, better and newer sources believed more", async () => {
+  const { BEACON_DBM, beaconSnr, FT8_DBM, fieldPoint, snrField } = await import("../../src/remoteg90ctl/server/static/propagation.js");
+  const place = { lat: 50.5, lon: 10.5 };
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 0.05, `${a} ${b}`);
+  close(fieldPoint(place, -20, 23, 1, 1, 0).snr, 0); // WSPR with 0.2 W
+  close(fieldPoint(place, -20, 37, 1, 1, 0).snr, -14); // with 5 W
+  close(fieldPoint(place, -10, FT8_DBM, 1, 0.5, 0).snr, -14);
+  // A beacon's 100 W dash 24.3 dB over the noise in 47 Hz: +7 in 2500 Hz, 0 with 20 W.
+  close(fieldPoint(place, beaconSnr(24.25), BEACON_DBM, 1, 1, 0).snr, 0);
+  // An hour halves the trust, not the weight; a clock set back does not raise it.
+  const old = fieldPoint(place, 0, 43, 0.5, 1, 3_600_000);
+  assert.deepEqual([old.weight, old.trust], [0.5, 0.5]);
+  assert.equal(fieldPoint(place, 0, 43, 1, 1, -5000).trust, 1);
+  // The mean goes by the trust, the opacity does not.
+  const field = snrField([{ ...place, snr: 0, trust: 1 }, { ...place, snr: -12, trust: 0.5 }]);
+  const i = Math.floor(90 - 50.5) * field.cols + Math.floor(190.5);
+  close(field.snr[i], -4);
+  close(field.alpha[i], 1);
+});
