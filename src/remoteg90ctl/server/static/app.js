@@ -7413,6 +7413,7 @@ async function main() {
     installResizeHandle();
     installColumnHandles();
     const paused = installPause(connection, listening, digital, js8);
+    cluster.paused = paused;
     installTxOutput(connection);
     installTuneWarnings(connection);
     // Seek looks at the waterfall's lines: none fresh while paused (old ones would
@@ -9799,6 +9800,7 @@ class ClusterWindow {
         this.statusText = "";
         this.onSolar = () => { };
         this.scanRunning = () => false;
+        this.paused = () => false; // the page's pause (installPause)
         this.onSpots = () => { };
         this.dials = { FT8: Object.values(DIAL_HZ.FT8), FT4: Object.values(DIAL_HZ.FT4) };
         this.drawRows = drawUnlessPressed(this.rows, window, () => this.render());
@@ -10048,6 +10050,12 @@ class ClusterWindow {
             errorBox.show("DX cluster: a PSK spot tunes nothing while transmitting");
             return;
         }
+        // A paused page only tunes: the sound and the decoding are on another device,
+        // and reception here would end the pause (owner's decision 2026-12-27).
+        if (this.paused()) {
+            this.tuneRadio(spot, mode, mode !== "SSB" && mode !== "?");
+            return;
+        }
         const band = spotBand(spot.freq_khz);
         if ((mode === "FT8" || mode === "FT4") && band !== null && band in DIAL_HZ[mode]) {
             this.digital.openFor(mode, band); // it tunes to the calling frequency itself
@@ -10065,11 +10073,15 @@ class ClusterWindow {
         // request 2026-11-27); a running band scan asks first ("go on": no tuning).
         if ((mode === "SSB" || mode === "?") && !openingModeWindow("ssb"))
             return;
+        this.tuneRadio(spot, mode, mode === "WSPR" || mode === "DIGI");
+    }
+    // `unkept`: the mode is not remembered as the band's voice mode.
+    tuneRadio(spot, mode, unkept) {
         const target = tuneFor(spot, mode, this.dials, this.rtty.markHz, this.psk.toneHz);
         // The frequency first: the radio reports the mode with the frequency it is
         // on, and a mode sent first was remembered for the band left behind.
         this.radio.tuneTo(target.hz, true);
-        if (mode === "WSPR" || mode === "DIGI")
+        if (unkept)
             this.radio.keepModeUnremembered(target.mode);
         if (target.mode !== this.radio.intendedMode)
             this.radio.requestMode(target.mode);

@@ -1368,7 +1368,9 @@ there; not during a transmission. 25.12.2026, maintainer's decision: "alert"
 in the window plays a short sound in the browser for a new spot that passes
 the filters, once per station, band and mode on the list; never while the
 station transmits or a call is being recorded, as the microphone would pick
-it up.)
+it up. 27.12.2026, maintainer's decision: on a paused page a click only tunes
+the radio and sets its mode; no decoding window opens and the pause goes on,
+as the sound and the decoding are on another device.)
 
 The Propagation window (27.11.2026) shows the solar figures (SFI, A, K) of
 the WWV and WCY reports the cluster sends by itself; nothing is asked for

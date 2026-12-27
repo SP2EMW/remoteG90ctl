@@ -15,6 +15,13 @@ section 11:
 
 ## [Unreleased]
 
+### Changed
+
+- DX cluster: on a paused page a click on a spot only tunes the radio and sets
+  its mode; no decoding window opens and the pause goes on. For the cluster on
+  a tablet while another device plays the sound: the tablet tried to receive
+  there and reported an error.
+
 ## [0.15.0rc1] — 2026-12-26
 
 A release candidate after 0.14.0rc2: PSK31 and PSK63 reception and
