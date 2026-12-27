@@ -27,7 +27,8 @@ NOT_DATA_MODE = "not_data_mode"
 # A choice in force that could not be written to the disk.
 NOT_SAVED = "not_saved"
 OUT_OF_BAND = "out_of_band"
-# The CLI's PTT test on the antenna with the radio set above the low power (D56).
+# The radio is set above safety.max_rf_power_w (D44); the CLI's PTT test on the
+# antenna: above the low power (D56). Also a reason of tx_ended.
 POWER_TOO_HIGH = "power_too_high"
 CLOCK_NOT_SYNCHRONIZED = "clock_not_synchronized"
 TOO_LATE = "too_late"

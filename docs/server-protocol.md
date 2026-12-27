@@ -60,7 +60,7 @@ Messages have the same envelope as the guard protocol:
 | `set_speaker_mute` | `on` (boolean) | `speaker_muted`; `true` sets the speaker volume to 0 and keeps it there, `false` brings back the volume from before, if it is known (D64). One choice for the station, kept on the server; until it is made, `radio.mute_speaker` counts. Refused during a transmission or a tuning (`tx_active`); `not_saved`: in force, but not kept for the next start |
 | `get_alc` | — | `alc`: `level` (0–255, `15 13`; 0 in receive), `display` (the number on the radio's display, from the measured scale in `server/alc.py`) |
 | `get_s_meter` | — | `s_meter`: `level` (0–255, `15 02`), `db` (relative to S9, from the measured scale), `text` (`S0`–`S9`, `S9+10` …) |
-| `atu_tune` | — | `max_s`, `min_interval_s`; the guard's `atu_tune` (D43): it lasts until the power meter reads zero twice (at least 3 s; over 30 s: lockout), the real time counts towards the duty cycle, the next one 10 s after the end, logged in the TX log; errors as for `tx_request`; from a browser `out_of_band` when the selected VFO is outside the bands of the account's ITU region (D54) |
+| `atu_tune` | — | `max_s`, `min_interval_s`; the guard's `atu_tune` (D43): it lasts until the power meter reads zero twice (at least 3 s; over 30 s: lockout), the real time counts towards the duty cycle, the next one 10 s after the end, logged in the TX log; errors as for `tx_request`; from a browser `out_of_band` when the selected VFO is outside the bands of the account's ITU region (D54); `power_too_high` when the radio is set above `safety.max_rf_power_w` (D44) |
 | `get_bandplan` | — | `region` (ITU region of the account's locator, or `null`), `bands` (`[[low_hz, high_hz], …]`: the region's amateur allocations, the transmit limits), `segments` (`[{low, high, kind, note}, …]`: the IARU band plan, display only; `kind` one of `cw`, `narrow`, `all`, `beacon`, `satellite`, `fm`, `guard`) (D54) |
 | `set_rf_power` | `watts` (number, 1 to `safety.max_rf_power_w`) | `setting`, `setting_watts` (read back from the radio); `rf_power_disabled` without `safety.max_rf_power_w`; `rf_power_mismatch` when the radio reports another level than the one set (a setting above the limit is then lowered to the minimum at once, D44); refused during a transmission (`tx_active`) |
 | `get_power_meter` | — | `value` (meter level 0–255; 0 = no RF output), `watts` (from `radio.power_meter_watts`, or `null` without calibration), `above` (level beyond the last calibration point: power is more than `watts`), `raw` (reply frame, hex), `setting` (RF power setting level 0–255, `14 0A`), `setting_watts`, `setting_raw`, `swr_level` (SWR meter level 0–255, `15 12`), `swr_raw` |
@@ -142,7 +142,7 @@ its value or a newer one.
 
 | Event | Fields | Sent to |
 |---|---|---|
-| `tx_ended` | `lease`, `reason` | the owner of the transmission |
+| `tx_ended` | `lease`, `reason`, `message` (only with `power_too_high`: text for the operator) | the owner of the transmission |
 | `ft8_sent` | `lease`, `start_ms` | the owner, when the whole FT8/FT4 signal has been played (the page then releases the lease) |
 | `js8_sent` | `lease`, `start_ms` | the owner, when the whole JS8 signal of a period has been played (the page then releases the lease) |
 | `js8_mailbox_changed` | — | every logged-in page, after a change of the JS8 mailbox |
@@ -179,6 +179,7 @@ its value or a newer one.
 `reason` is one of the guard's reasons (`released`, `lease_expired`,
 `hard_limit`, `port_lost`, `line_mismatch`, `shutdown`, `error`, …) or a
 server reason: `client_silent`, `guard_disconnected`, `server_shutdown`,
+`power_too_high` (the power was turned up on the radio above `safety.max_rf_power_w` during a browser's transmission, D44),
 `ft8_playback_failed`, `js8_playback_failed`, `rtty_playback_failed`, `psk_playback_failed` and `sstv_playback_failed` (the signal could not be made or played to the end, e.g. the card took no audio for a second) and `audio_unavailable` (the sound card did not open for a browser's lease).
 
 ## Error codes
@@ -189,7 +190,7 @@ region, or the region is unknown, D54),
 `invalid_value`, `guard_unavailable`, `dummy_load_required`, `unknown_lease`,
 `tx_busy`, `clock_not_synchronized`, `too_late`, `too_soon` (SSTV, D66; an automatic JS8 heartbeat, D68), `rf_power_disabled`, `rf_power_mismatch`, `atu_mismatch`, `front_end_mismatch`, `nb_mismatch`, `rf_gain_mismatch`, `vfo_mismatch`, `radio_timeout`, `radio_silent` (not asked until `radio_resume`; also refuses `tx_request` and `atu_tune`, D74), `radio_rejected` (radio answered NG),
 `radio_bad_reply`, `not_data_mode` (the radio is not in a mode this transmission may use), `power_too_high`
-(SSTV, D66; the CLI's test on the antenna, D56), `calibration_failed` (D76), `config_changing` (a new `config.toml` is being applied, D72),
+(the radio is set above `safety.max_rf_power_w`: a browser's `tx_request` and any `atu_tune`, D44; SSTV, D66; the CLI's test on the antenna, D56), `calibration_failed` (D76), `config_changing` (a new `config.toml` is being applied, D72),
 `audio_unavailable`, `audio_busy`, `forbidden` (the client lacks the permission the request
 needs; also a page's `tx_request`, `tx_renew` or `atu_tune` once its login
 session has ended, after which the server closes the page), `internal_error`
@@ -622,6 +623,9 @@ short name from its `User-Agent`, e.g. `Chrome, Android`), `connected_s`,
 A browser's `tx_request` is also refused with `out_of_band` unless the whole
 signal — 3 kHz above (U-D) or below (L-D) the transmit frequency — lies in one
 amateur band of the ITU region of its account's locator (D54).
+With `safety.max_rf_power_w` set it is refused with `power_too_high` while the
+radio is set to more, and with the radio's error (e.g. `radio_timeout`) when the
+setting has not been read for 3 s and cannot be read now (D44).
 A browser's `tx_request` is answered `audio_unavailable` when the sound card did not open (the lease is not kept: it would key the radio without sound).
 `tx_request` takes `antenna_confirmed` (browsers, instead of
 `dummy_load_confirmed` on hardware); a browser's request is refused with

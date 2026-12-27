@@ -408,6 +408,31 @@ fails, and a setting above the limit is lowered to the minimum at once. The
 G90 sets whole watts and rounds down, so the server writes the lowest level
 for the requested watts and compares watts, not levels.
 
+**The power set on the radio itself** (owner's decision 2026-12-27). The limit
+above bounds only what the program sets; the power can also be turned up on the
+radio. With `safety.max_rf_power_w` set:
+
+- A browser's `tx_request` and every `atu_tune` are refused
+  (`power_too_high`) while the radio is set to more. A tuning is included
+  because it cannot be stopped; which power the G90 tunes with has not been
+  measured.
+- The server reads the setting every second anyway, so a reading at most 3 s
+  old counts and PTT is not delayed. An older one, or one above the limit, is
+  read once more first.
+- A setting that cannot be read is a refusal.
+- Turned up above the limit during a browser's transmission, the transmission
+  ends at the next reading (`tx_ended`, reason `power_too_high`). Failed
+  readings during a transmission do not end it.
+- The program only refuses; it does not turn the power down (rule 18).
+
+Without a limit nothing is checked (SSTV has its own check, D66). Not covered:
+PTT on the radio's microphone, which the server does not key, the CLI's test
+into a dummy load (D15), and the second or two before a change is read. The
+CLI's test on the antenna keeps its own limit of 1 W (D56).
+
+**Why:** a remote operator, or one with an amplifier, relies on the limit; a
+knob turned at the radio used to bypass it.
+
 ## D46. Transmitting from the browser on an antenna
 
 A browser confirms once per page session, in a dialog that names the

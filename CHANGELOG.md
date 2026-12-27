@@ -33,6 +33,16 @@ section 11:
   the FT8 scan's SNR as heard. **spots** shows or hides the crosses of the DX
   cluster spots, which have no level and are not in the field.
 
+### Safety
+
+- With `safety.max_rf_power_w` set, the page no longer transmits or tunes the
+  antenna while the radio itself is set to more power, or while the setting
+  cannot be read; the message names both values. If the power is turned up above
+  the limit during a transmission from the page, the transmission ends, usually
+  within a second or two. The program does not turn the power down. Until now
+  the limit bounded only the power set from the program (and SSTV). Without a
+  limit nothing changes (decisions.md D44).
+
 ### Fixed
 
 - Propagation: a scan started while another scan was running brought back RF

@@ -289,9 +289,12 @@ whole design:
 - No audio reaches the radio outside a lease, the browser may transmit only
   inside the amateur bands of your ITU region.
 - The program never sets more power than the configuration allows
-  (`safety.max_rf_power_w`; without it, it does not set the power at all). It
-  does **not** check the power before a transmission, except for SSTV: what is
-  set on the radio itself goes on the air.
+  (`safety.max_rf_power_w`; without it, it does not set the power at all).
+  With that limit set, the page does not transmit or tune the antenna while the
+  radio itself is set to more, and a transmission ends when the power is turned
+  up above it, usually within a second or two. **Without a limit nothing is
+  checked** (SSTV aside), and PTT on the radio's own microphone is never
+  checked. It is no protection for an amplifier: set the drive with care.
 
 **And still: the risk is not zero.** The G90 has no transmit time-out of its
 own, and there is no hardware timer on the PTT line — all of the protection is

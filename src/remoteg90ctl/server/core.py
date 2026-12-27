@@ -162,6 +162,10 @@ SETTINGS_EVERY = 2  # follow cycles per read of the radio's settings (1 s)
 # The radio's power meter is read this often, whether anybody watches or not, so
 # a transmission the guard did not key is noticed (microphone PTT, TUNE, VOX).
 POWER_INTERVAL_S = 1.0
+# Before a transmission from a browser and a tuning the set power is compared
+# with safety.max_rf_power_w (D44): a reading this old still counts, an older
+# one is read again (owner's decision 2026-12-27).
+POWER_SETTING_MAX_AGE_S = 3.0
 # A transmission ends after this long without any power on the meter: speech
 # in SSB has pauses, and PTT without modulation shows no power at all.
 POWER_HOLD_S = 3.0
@@ -392,6 +396,8 @@ class ServerCore:
     _calibrating = False
     _mute_task: "asyncio.Task[None] | None" = None  # muting on a new guard connection
     _tuning = False  # an antenna tuning the guard has not ended yet (D74)
+    # The last reading of the power setting and its monotonic time (_power_refusal).
+    _power_setting_read: tuple[int, float] | None = None
 
     def __init__(
         self,
@@ -1540,12 +1546,12 @@ class ServerCore:
             hz: int | None = None
             if web:
                 hz, refusal = await self._web_target_check(session, request)
-                if refusal is not None:
-                    return refusal
+                if refusal is None:
+                    refusal = await self._power_refusal(request)
             elif antenna_test:
                 hz, refusal = await self._antenna_test_check(request)
-                if refusal is not None:
-                    return refusal
+            if refusal is not None:
+                return refusal
             frequency = hz if web or antenna_test else await self._frequency_for_log()
             if self.tx_audio is not None:
                 await self.tx_audio.wait_closed()  # the card of the lease before
@@ -1656,6 +1662,59 @@ class ServerCore:
                 f" {ANTENNA_TEST_MAX_W:g} W",
             )
         return hz, None
+
+    async def _power_refusal(self, request: Request) -> Message | None:
+        """The refusal when the radio is set above safety.max_rf_power_w, or None (D44).
+
+        The limit bounds what the program sets; the power may also be turned
+        up on the radio itself. The reading of the last seconds is enough
+        (_watch_power), so that nothing delays PTT; an old one, or one above
+        the limit (it may have been turned down since), is read again. A power
+        that cannot be read is not transmitted with. Nothing is changed on the
+        radio (rule 18). Without a limit nothing is checked.
+        """
+        limit = self._config.safety.max_rf_power_w
+        if limit is None:
+            return None
+        known = self._power_setting_read
+        if (
+            known is None
+            or time.monotonic() - known[1] > POWER_SETTING_MAX_AGE_S
+            or setting_whole_watts(known[0]) > limit
+        ):
+            try:
+                level, _ = await self.cat.get_rf_power()
+            except CatError as exc:
+                return error(
+                    request.id,
+                    exc.code,
+                    f"the power set on the radio could not be read ({exc.message}); with a limit"
+                    f" of {limit:g} W on this installation nothing is transmitted without it",
+                )
+            self._rf_power_setting(level)
+        else:
+            level = known[0]
+        if setting_whole_watts(level) <= limit:
+            return None
+        return error(request.id, POWER_TOO_HIGH, self._too_high(level, limit))
+
+    @staticmethod
+    def _too_high(level: int, limit: float) -> str:
+        return (
+            f"the radio is set to {setting_whole_watts(level)} W; the limit of this installation"
+            f" is {limit:g} W: turn the power down"
+        )
+
+    async def _end_above_the_limit(self, level: int) -> None:
+        """End a browser's transmission when the power was turned up above the limit (D44)."""
+        limit = self._config.safety.max_rf_power_w
+        tx = self._tx
+        if limit is None or tx is None or tx.session.context.kind != "web":
+            return
+        if setting_whole_watts(level) <= limit:
+            return
+        logger.warning("tx_power_too_high", extra=kv(level=level, limit_w=limit))
+        await self._end_tx(tx, notify_reason=POWER_TOO_HIGH, message=self._too_high(level, limit))
 
     async def _web_target_check(
         self, session: Session, request: Request
@@ -2312,7 +2371,9 @@ class ServerCore:
             return None  # being released: over for its owner
         return tx
 
-    async def _end_tx(self, tx: _Transmission, *, notify_reason: str | None) -> None:
+    async def _end_tx(
+        self, tx: _Transmission, *, notify_reason: str | None, message: str | None = None
+    ) -> None:
         """Release a transmission at the guard; optionally tell the owner why."""
         if self._tx is not tx:
             return
@@ -2331,11 +2392,13 @@ class ServerCore:
                 await self.tx_audio.wait_closed()
         finally:  # also when cancelled: the guard is always told
             try:
-                await self._release(tx, notify_reason)
+                await self._release(tx, notify_reason, message)
             finally:
                 tx.ended.set()
 
-    async def _release(self, tx: _Transmission, notify_reason: str | None) -> None:
+    async def _release(
+        self, tx: _Transmission, notify_reason: str | None, message: str | None
+    ) -> None:
         if self._tx is not tx:
             return  # the guard has ended it meanwhile, and the owner knows
         self._tx = None
@@ -2343,7 +2406,8 @@ class ServerCore:
         with contextlib.suppress(GuardUnavailableError):
             await self.guard.request("tx_release", lease=tx.guard_lease)
         if notify_reason is not None and not tx.session.closed:
-            tx.session.send(event("tx_ended", lease=tx.token, reason=notify_reason))
+            more = {} if message is None else {"message": message}
+            tx.session.send(event("tx_ended", lease=tx.token, reason=notify_reason, **more))
         logger.info("tx_released", extra=kv(source=tx.session.context.source, reason=notify_reason))
 
     async def _watch_loop(self) -> None:
@@ -2476,6 +2540,7 @@ class ServerCore:
         return ok(request.id, setting=actual, setting_watts=round(setting_to_watts(actual), 1))
 
     def _rf_power_setting(self, level: int) -> None:
+        self._power_setting_read = (level, time.monotonic())
         if level != self.rf_power_level:
             self.rf_power_level = level
             self._broadcast(event("radio_power", **self._power_fields()))
@@ -2505,7 +2570,10 @@ class ServerCore:
                     f"the radio reports the tuner {'on' if current else 'off'}",
                 )
             return ok(request.id)
-        # A tuning transmits a carrier the guard cannot stop; the guard decides.
+        return await self._atu_tune(session, request)
+
+    async def _atu_tune(self, session: Session, request: Request) -> Message:
+        """A tuning transmits a carrier the guard cannot stop; the guard decides (D43)."""
         not_now = self._start_refusal(session, request)
         if not_now is not None:
             return not_now
@@ -2533,6 +2601,10 @@ class ServerCore:
                 refusal = self._band_refusal(session, where, where)
                 if refusal is not None:
                     return error(request.id, OUT_OF_BAND, refusal)
+            # A tuning is a carrier too, and it cannot be stopped (D44).
+            not_now = await self._power_refusal(request)
+            if not_now is not None:
+                return not_now
             response = await self.guard.request(
                 "atu_tune", source=session.context.source, frequency_hz=frequency
             )
@@ -2945,6 +3017,10 @@ class ServerCore:
             try:
                 value, _ = await self.cat.get_power_meter()
                 setting, _ = await self.cat.get_rf_power()
+                # At once: a failed SWR reading must not lose it, nor a power
+                # set meanwhile be overwritten by it.
+                self._rf_power_setting(setting)
+                await self._end_above_the_limit(setting)
                 swr, _ = await self.cat.get_swr_meter()
             except (CatError, GuardUnavailableError):
                 continue
