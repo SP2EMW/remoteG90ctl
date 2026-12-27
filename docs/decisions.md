@@ -592,6 +592,18 @@ comes first, the scan after its measurements.
   of WSJT-X, with a port of Phil Karn's Fano decoder from `libfec`. It looks
   within 110 Hz of 1500 Hz in three passes, taking out what it decoded; the
   third, the slowest, ends after a minute.
+- **One field from the scans** (owner, 2026-12-27): checkboxes FT8, WSPR and
+  beacons above the map choose the scans shown on it, their marks as well as
+  the field coloured like a hypsometric map. The field is worked out for one
+  band at a time from all those checked, as a weighted mean, not a sum: a sum
+  would show where many stations are. An SNR says little without the power, so
+  each is brought to what a 20 W station (the G90's power) would give: WSPR
+  stations say their power, a beacon's first dash is 100 W (its level is
+  brought from 47 to 2500 Hz), and FT8 stations are taken as 50 W, a guess,
+  and count half as much. A result an hour old counts half as much as a new
+  one. A beacon not heard, or whose callsign was not read, is left out of the
+  field. "Heard by" stays as it was (D70): it has the map to itself and shows
+  the SNR as reported.
 - **Nothing is transmitted** and nothing is sent to WSPRnet or anywhere else.
   A WSPR beacon transmits in a loop with nobody at the radio, which section 9
   does not allow.
@@ -604,8 +616,7 @@ comes first, the scan after its measurements.
   ten bands an hour.
 - **Shown apart from the FT8 scan:** marks of their own on the map, a row of
   their own in the band table and a list with the power each station says it
-  sends; not in the field of the SNR, because WSPR stations send with far less
-  power. Stations known only by the hash of a callsign not heard are left out.
+  sends. Stations known only by the hash of a callsign not heard are left out.
 
 **Why:** WSPR stations transmit day and night with little power and say how
 much, so a few minutes on a band show whether it is open, also when nobody

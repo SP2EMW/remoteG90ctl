@@ -25,6 +25,13 @@ section 11:
   the locator, the distance and the power they say they send. Decoded in the
   browser; nothing is transmitted or reported to WSPRnet.
 
+- Propagation: checkboxes **FT8**, **WSPR** and **beacons** above the map choose
+  the scans shown on it. With one band chosen, the coloured field is worked out
+  from all those checked together, as one picture of the propagation: how
+  strong a 20 W station would be heard from there. For FT8, whose stations do
+  not say their power, it is rough (50 W assumed). Until now the field showed
+  the FT8 scan's SNR as heard.
+
 ### Fixed
 
 - Propagation: a scan started while another scan was running brought back RF

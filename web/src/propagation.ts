@@ -89,6 +89,32 @@ export function scanSeconds(bands: number, periods: number, now = 0): number {
   return (bands * (periods + 1) + now) * 15;
 }
 
+// ---- One field from several scans (owner's decisions 2026-12-27)
+
+export interface FieldPoint {
+  lat: number;
+  lon: number;
+  snr: number;
+  weight: number;
+  trust?: number;
+}
+
+const FIELD_DBM = 43; // 20 W, what the G90 sends
+export const FT8_DBM = 47; // 50 W, assumed: FT8 stations do not say their power
+export const BEACON_DBM = 50; // the first dash, 100 W
+const FIELD_HALF_LIFE_MS = 60 * 60 * 1000; // the ionosphere changes: a result an hour old counts half
+
+// A beacon's level, measured in the tone's 47 Hz, as the SNR in 2500 Hz.
+export function beaconSnr(snrDb: number): number {
+  return snrDb - 10 * Math.log10(2500 / 47);
+}
+
+// A station heard with `snr` and sending `dbm`, as the SNR a 20 W one there
+// would have. `trust` is how far the source is believed in the mean.
+export function fieldPoint(at: { lat: number; lon: number }, snr: number, dbm: number, weight: number, trust: number, ageMs: number): FieldPoint {
+  return { lat: at.lat, lon: at.lon, snr: snr + FIELD_DBM - dbm, weight, trust: trust * 0.5 ** (Math.max(0, ageMs) / FIELD_HALF_LIFE_MS) };
+}
+
 // ---- The WSPR band scan (D64 point 13, D77)
 
 // The start of the 2-minute slot that is or will be the first to count, UTC
@@ -273,7 +299,7 @@ export function greatCircle(a: { lat: number; lon: number }, b: { lat: number; l
   return points;
 }
 
-// The field of the SNR heard around the stations of an FT8 band scan, drawn
+// The field of the SNR heard around the stations of the band scans, drawn
 // like a hypsometric map (owner's choice 2026-12-09): on a grid of the whole
 // world (`cols` x `rows`, equirectangular, the first row in the north) each
 // station adds a soft bell of FIELD_SIGMA_KM around it. Where many stations
@@ -292,10 +318,12 @@ export interface SnrField {
 }
 
 // A station's `weight` (1 by default) scales its bell: less for a place only
-// guessed from the callsign.
-export function snrField(stations: Iterable<{ lat: number; lon: number; snr: number; weight?: number }>, cols = 360, rows = 180): SnrField {
+// guessed from the callsign. Its `trust` (1 by default) counts only in the mean
+// of the SNR, not in how opaque the field is.
+export function snrField(stations: Iterable<{ lat: number; lon: number; snr: number; weight?: number; trust?: number }>, cols = 360, rows = 180): SnrField {
   const weight = new Float32Array(cols * rows);
   const sum = new Float32Array(cols * rows);
+  const trusted = new Float32Array(cols * rows);
   const cellLat = 180 / rows;
   const cellLon = 360 / cols;
   const reachKm = 3 * FIELD_SIGMA_KM;
@@ -317,14 +345,16 @@ export function snrField(stations: Iterable<{ lat: number; lon: number; snr: num
         const w = (st.weight ?? 1) * Math.exp(-0.5 * (km / FIELD_SIGMA_KM) ** 2);
         const i = row * cols + col;
         weight[i] += w;
-        sum[i] += w * st.snr;
+        const t = w * (st.trust ?? 1);
+        trusted[i] += t;
+        sum[i] += t * st.snr;
       }
     }
   }
   const snr = new Float32Array(cols * rows);
   const alpha = new Float32Array(cols * rows);
   for (let i = 0; i < snr.length; i++) {
-    snr[i] = weight[i] > 0 ? sum[i] / weight[i] : NaN;
+    snr[i] = trusted[i] > 0 ? sum[i] / trusted[i] : NaN;
     alpha[i] = Math.min(1, weight[i] / FIELD_FULL);
   }
   return { cols, rows, snr, alpha };

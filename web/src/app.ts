@@ -115,7 +115,12 @@ import {
   type Grade,
   keptScan,
   scanSeconds,
+  BEACON_DBM,
+  beaconSnr,
   dbmText,
+  FT8_DBM,
+  fieldPoint,
+  type FieldPoint,
   heardWspr,
   nextSlot,
   wsprSeconds,
@@ -10908,6 +10913,9 @@ const BEACON_STORE_KEY = "remoteg90ctl.beaconScan"; // localStorage: this browse
 const BEACON_BANDS_KEY = "beaconscan.bands"; // the bands chosen, kept on the account
 const BEACON_SLOTS = BEACONS.length; // a full cycle
 const MAP_ZOOM_MAX = 8;
+const MAP_SOURCES = ["ft8", "wspr", "beacons"] as const; // the scans the map shows, each with a checkbox
+type MapSource = (typeof MAP_SOURCES)[number];
+const MAP_SOURCES_KEY = "propagation.sources"; // those checked, kept on the account
 const HEARD_BY_KEY = HEARD_BY_CONSENT_KEY; // the account agreed to connect (D70)
 const HEARD_DRAW_MS = 2000;
 const HEARD_LIST_MAX = 500;
@@ -11244,6 +11252,11 @@ class PropagationWindow {
   private pointers = new Map<number, { x: number; y: number }>();
   private dragMoved = false;
   private readonly scanList = el<HTMLElement>("scan-list");
+  private readonly sourceBoxes: Record<MapSource, HTMLInputElement> = {
+    ft8: el<HTMLInputElement>("map-ft8"),
+    wspr: el<HTMLInputElement>("map-wspr"),
+    beacons: el<HTMLInputElement>("map-beacons"),
+  };
   private readonly beaconButton = el<HTMLButtonElement>("beacon-start");
   private readonly beaconState = el<HTMLElement>("beacon-state");
   private readonly beaconDialog = el<HTMLDialogElement>("beacon-dialog");
@@ -11285,6 +11298,23 @@ class PropagationWindow {
     this.map.height = MAP_HEIGHT;
     // The stations under the pointer in a bubble; on a phone a touch shows it
     // (owner's request 2026-11-30).
+    let chosen: unknown = null;
+    try {
+      chosen = JSON.parse(loadSetting(MAP_SOURCES_KEY) ?? "null");
+    } catch {
+      // all of them
+    }
+    for (const source of MAP_SOURCES) {
+      const box = this.sourceBoxes[source];
+      box.checked = !Array.isArray(chosen) || chosen.includes(source);
+      box.addEventListener("change", () => {
+        saveSetting(MAP_SOURCES_KEY, JSON.stringify(MAP_SOURCES.filter((name) => this.shown(name))));
+        this.hideMapTip();
+        this.showMapBands();
+        this.showWsprList(); // by the band chosen, which may have gone
+        this.drawMap();
+      });
+    }
     // Zoom and drag (owner's request 2026-12-09): the wheel or two fingers
     // zoom, one finger or the mouse drags, a double click shows it whole; a
     // tap or a click without moving shows the bubble as before.
@@ -11615,13 +11645,46 @@ class PropagationWindow {
 
   // The stations on the map: those that heard this one, or those the scan heard.
   private mapStations(): Iterable<ScanStation> {
-    return this.heardBy.on ? this.heard : this.scan.stations.values();
+    return this.heardBy.on ? this.heard : this.shown("ft8") ? this.scan.stations.values() : [];
   }
 
-  // Those the WSPR scan heard: with marks of their own, and not in the field
-  // (they send with far less power than FT8 stations).
+  // Whether a scan's results are on the map: its checkbox (owner's request 2026-12-27).
+  private shown(source: MapSource): boolean {
+    return this.sourceBoxes[source].checked;
+  }
+
+  // What the beacon scan heard or missed, while it is on the map.
+  private beaconResults(): BeaconHeard[] {
+    return this.heardBy.on || !this.shown("beacons") ? [] : [...this.beacons.heard.values()];
+  }
+
+  // The field's points on a band. "Heard by": the SNR as reported. The scans
+  // shown, together: how strong a 20 W station there would be (fieldPoint),
+  // one band at a time (owner's decisions 2026-12-27).
+  private fieldPoints(band: string): FieldPoint[] {
+    const now = Date.now();
+    const points: FieldPoint[] = [];
+    const add = (st: ScanStation, dbm: number | null, trust: number): void => {
+      const at = st.band === band ? this.placeOf(st) : null;
+      if (at === null) return;
+      // A place guessed from the callsign weighs half (owner's choice 2026-12-09).
+      const weight = at.approx === null ? 1 : 0.5;
+      points.push(dbm === null ? { lat: at.lat, lon: at.lon, snr: st.snr, weight } : fieldPoint(at, st.snr, dbm, weight, trust, now - st.at));
+    };
+    for (const st of this.mapStations()) add(st, this.heardBy.on ? null : FT8_DBM, 0.5);
+    for (const st of this.wsprStations()) add(st, st.dbm ?? null, 1);
+    for (const h of this.beaconResults()) {
+      // One not heard may be off the air; one whose callsign was not read may be another signal.
+      if (h.band !== band || h.dashes === 0 || !h.confirmed || h.snrDb === null) continue;
+      const at = locatorCentre(BEACONS[h.beacon].grid);
+      if (at !== null) points.push(fieldPoint(at, beaconSnr(h.snrDb), BEACON_DBM, 1, 1, now - h.at));
+    }
+    return points;
+  }
+
+  // Those the WSPR scan heard: with marks of their own.
   private wsprStations(): Iterable<ScanStation> {
-    return this.heardBy.on ? [] : this.wspr.stations.values();
+    return this.heardBy.on || !this.shown("wspr") ? [] : this.wspr.stations.values();
   }
 
   // The band whose field is drawn; with one band only, "all" is that band.
@@ -11716,9 +11779,13 @@ class PropagationWindow {
     return guess === null ? null : { lat: guess.lat, lon: guess.lon, approx: guess.area };
   }
 
-  // The bands the scans covered, in the order of the band table.
+  // The bands the scans shown covered, in the order of the band table.
   private scannedBands(): string[] {
-    const scanned = new Set([...this.scan.bands, ...this.wspr.bands, ...[...this.beacons.heard.values()].map((h) => h.band)]);
+    const scanned = new Set([
+      ...(this.shown("ft8") ? this.scan.bands : []),
+      ...(this.shown("wspr") ? this.wspr.bands : []),
+      ...this.beaconResults().map((h) => h.band),
+    ]);
     return SPOT_BANDS.map(([name]) => name).filter((band) => scanned.has(band));
   }
 
@@ -11774,13 +11841,13 @@ class PropagationWindow {
         return button;
       }),
     );
-    // The field's colours, while a band with FT8 stations is shown.
+    // The field's colours, while a band with a field is shown.
     const fieldBand = this.fieldBand();
-    const field = fieldBand !== null && [...this.mapStations()].some((st) => st.band === fieldBand && st.grid !== null);
+    const field = fieldBand !== null && this.fieldPoints(fieldBand).length > 0;
     if (field) {
       const legend = document.createElement("span");
       legend.className = "snr-legend";
-      legend.title = (this.heardBy.on ? "The field on the map, like a hypsometric map: how strong the stations heard you," : "The field on the map, like a hypsometric map: the SNR the FT8 band scan heard around its stations,") + " in 5 dB bands from blue (-20 dB and below) through green and yellow to red (+10 dB and above); opaque where many stations were heard, faint around a lone one";
+      legend.title = (this.heardBy.on ? "The field on the map, like a hypsometric map: how strong the stations heard you," : "The field on the map, like a hypsometric map, from the scans checked: how strong a 20 W station there would be heard here. WSPR stations and beacons count with the power they send, FT8 stations roughly, as if with 50 W, and half as much; newer results count more. The SNR in 2500 Hz,") + " in 5 dB bands from blue (-20 dB and below) through green and yellow to red (+10 dB and above); opaque where many stations were heard, faint around a lone one";
       const bar = document.createElement("span");
       bar.className = "snr-bar";
       // The bands as they are drawn: one colour each.
@@ -11793,7 +11860,7 @@ class PropagationWindow {
         bands.push(`rgb(${r}, ${g}, ${b}) ${(100 * k) / count}% ${(100 * (k + 1)) / count}%`);
       }
       bar.style.background = `linear-gradient(to right, ${bands.join(", ")})`;
-      legend.append(`${this.heardBy.on ? "FT8/FT4" : "FT8"} ${SNR_COLOURS[0][0]} dB`, bar, `+${SNR_COLOURS[SNR_COLOURS.length - 1][0]} dB`);
+      legend.append(`${this.heardBy.on ? "FT8/FT4" : "20 W:"} ${SNR_COLOURS[0][0]} dB`, bar, `+${SNR_COLOURS[SNR_COLOURS.length - 1][0]} dB`);
       this.mapBands.append(legend);
     }
   }
@@ -12093,7 +12160,7 @@ class PropagationWindow {
     }
     // The NCDXF beacons there (their row of circles is wider than a station).
     const beaconLines: string[] = [];
-    (this.heardBy.on ? [] : BEACONS).forEach((beacon, index) => {
+    (this.heardBy.on || !this.shown("beacons") ? [] : BEACONS).forEach((beacon, index) => {
       const at = locatorCentre(beacon.grid);
       const results = this.beacons.bands
         .filter((band) => this.shows(band))
@@ -12200,20 +12267,15 @@ class PropagationWindow {
     ctx.fill();
     // What the last scans heard (owner's choices 2026-12-08; the sectors of
     // the first version widened with the distance and misled).
-    // The FT8 band scan, with one band chosen: a field around its stations
+    // With one band chosen: a field around what the scans shown heard there,
     // coloured by the SNR heard in 5 dB bands, like a hypsometric map: opaque
     // where many stations were heard, a faint glow around a lone one, nothing
     // where nobody was heard (owner's choice 2026-12-09).
     const fieldBand = this.fieldBand();
     if (fieldBand !== null) {
-      const stations: { lat: number; lon: number; snr: number; weight: number }[] = [];
-      for (const st of this.mapStations()) {
-        const at = st.band === fieldBand ? this.placeOf(st) : null;
-        // A place guessed from the callsign weighs half (owner's choice 2026-12-09).
-        if (at !== null) stations.push({ lat: at.lat, lon: at.lon, snr: st.snr, weight: at.approx === null ? 1 : 0.5 });
-      }
-      if (stations.length > 0) {
-        const field = snrField(stations);
+      const points = this.fieldPoints(fieldBand);
+      if (points.length > 0) {
+        const field = snrField(points);
         const small = document.createElement("canvas");
         small.width = field.cols;
         small.height = field.rows;
@@ -12235,8 +12297,8 @@ class PropagationWindow {
     // the band's colour; the weaker the dash still heard, the thicker; dashed
     // when the callsign was not read.
     const home = this.home;
-    if (home !== null && !this.heardBy.on) {
-      for (const h of this.beacons.heard.values()) {
+    if (home !== null) {
+      for (const h of this.beaconResults()) {
         const at = h.dashes === 0 || !this.shows(h.band) ? null : locatorCentre(BEACONS[h.beacon].grid);
         if (at === null) continue;
         const path = greatCircle(home, at);
@@ -12304,7 +12366,7 @@ class PropagationWindow {
     }
     // The NCDXF beacons of the last beacon scan: a circle for each band
     // scanned, in a row at the beacon's place.
-    (this.heardBy.on ? [] : BEACONS).forEach((beacon, index) => {
+    (this.heardBy.on || !this.shown("beacons") ? [] : BEACONS).forEach((beacon, index) => {
       const at = locatorCentre(beacon.grid);
       const results = this.beacons.bands
         .filter((band) => this.shows(band))
