@@ -560,3 +560,30 @@ test("an answer to the last CQ in the old cycles; a QSO ignores the CQ cycles", 
   seq.changeCqCycles(1);
   assert.equal(seq.parity, 0);
 });
+
+test("a collector of 2-minute WSPR slots hands a slot over 114 s in, and one retuned to in the gap keeps the next", () => {
+  const RATE12 = 12000;
+  const collector = () => new CycleCollector("FT8", RATE12, { cycleMs: 120_000, decodeAtMs: 114_000 });
+  const frame = new Float32Array(RATE12 / 50).fill(0.1);
+  const slots = [];
+  let now = 0;
+  let current = null;
+  const listen = () => {
+    current = collector();
+    current.onCycle = (cycle) => {
+      slots.push([cycle.startMs, now, cycle.coverage]);
+      listen(); // the next band
+    };
+  };
+  listen();
+  for (let seq = 0; seq < 50 * 360; seq++) {
+    now = seq * 20;
+    if (seq % 50 === 0) current.setClock({ seq, utcMs: now, synchronized: true });
+    current.push(seq, frame);
+  }
+  assert.deepEqual(slots.map(([start]) => start), [0, 120_000, 240_000]);
+  for (const [start, at, coverage] of slots) {
+    assert.equal(at - start, 113_980);
+    assert.ok(coverage > 0.99);
+  }
+});

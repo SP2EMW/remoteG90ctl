@@ -6,6 +6,8 @@
 // position (the usual almanac approximation, good to about a hundredth of a
 // degree), more than the map needs.
 
+import { WSPR_DECODE_AT_MS, WSPR_LATE_MS, WSPR_SLOT_MS, type WsprDecode } from "./wspr.js";
+
 const DEG = Math.PI / 180;
 
 // The point on the Earth where the Sun is overhead at `ms` (Unix time).
@@ -74,6 +76,7 @@ export interface ScanStation {
   snr: number; // the best heard
   grid: string | null; // a locator the station sent, if any
   at: number; // Unix ms, heard last
+  dbm?: number; // the power it sends, as it says (WSPR)
 }
 
 // Results stay until the next scan, at most three hours (owner's decision
@@ -84,6 +87,39 @@ export interface ScanStation {
 // `now`: periods still to come on the band under way, that one included.
 export function scanSeconds(bands: number, periods: number, now = 0): number {
   return (bands * (periods + 1) + now) * 15;
+}
+
+// ---- The WSPR band scan (D64 point 13, D77)
+
+// The start of the 2-minute slot that is or will be the first to count, UTC
+// ms: the one under way at `now`, unless its signals are over (from 114 s in),
+// and none that began over 5 s before `countFrom` (the radio on the band;
+// Infinity: not yet).
+export function nextSlot(now: number, countFrom: number): number {
+  const reached = countFrom === Infinity ? now : countFrom;
+  const first = Math.ceil((reached - WSPR_LATE_MS) / WSPR_SLOT_MS) * WSPR_SLOT_MS;
+  const current = Math.floor((now + WSPR_SLOT_MS - WSPR_DECODE_AT_MS) / WSPR_SLOT_MS) * WSPR_SLOT_MS;
+  return Math.max(first, current);
+}
+
+// How long the scan takes from the start of a slot, in seconds: `bands` more
+// bands of `slots`, and `now` slots on the band under way. The radio is
+// retuned at the end of a slot, so none is lost between the bands.
+export function wsprSeconds(bands: number, slots: number, now = 0): number {
+  return ((bands * slots + now) * WSPR_SLOT_MS) / 1000;
+}
+
+// The stations of a decoded slot, without those known only by the hash of a
+// callsign not heard yet (they cannot be told apart).
+export function heardWspr(decodes: readonly WsprDecode[]): { call: string; grid: string | null; snr: number; dbm: number }[] {
+  return decodes.filter((d) => d.call !== "<...>").map(({ call, grid, snr, dbm }) => ({ call, grid, snr, dbm }));
+}
+
+// The power a WSPR station says it sends, in watts: 37 dBm is 5 W, 23 is 200 mW.
+export function dbmText(dbm: number): string {
+  const mw = 10 ** (dbm / 10);
+  const round = (v: number): string => String(Number(v.toPrecision(v < 10 ? 1 : 2)));
+  return mw >= 999 ? `${round(mw / 1000)} W` : mw >= 0.99 ? `${round(mw)} mW` : `${round(mw * 1000)} µW`;
 }
 
 export const SCAN_KEPT_MS = 3 * 60 * 60 * 1000;
@@ -112,6 +148,7 @@ export function addHeard(stations: Map<string, ScanStation>, station: ScanStatio
   old.snr = Math.max(old.snr, station.snr);
   old.at = Math.max(old.at, station.at);
   old.grid = station.grid ?? old.grid;
+  if (station.dbm !== undefined) old.dbm = station.dbm;
 }
 
 // Saved results that are still to be shown: not older than SCAN_KEPT_MS.

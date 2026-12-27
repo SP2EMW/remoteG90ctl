@@ -33,10 +33,10 @@ private network (e.g. Tailscale), with a browser interface:
 - RTTY reception and transmission (45.45 baud, 170 Hz shift),
 - PSK31 and PSK63 reception and transmission (BPSK; D75),
 - reading CW in the browser (a skimmer: several signals at once in the U-D/L-D passband),
-- WSPR reception, for the propagation scans (receive only; D77; the decoder so far),
+- WSPR reception, for the propagation scans (receive only; D77),
 - SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36),
 - DX cluster spots (telnet) in a browser window and over the waterfall; read only,
-- a Propagation window: solar figures from the cluster, a grey-line map, FT8 and NCDXF/IARU beacon band scans (receive only; the radio is put back afterwards) and who reported our signal ("Heard by", PSK Reporter, in the browser, only on the operator's consent; D70),
+- a Propagation window: solar figures from the cluster, a grey-line map, FT8 and NCDXF/IARU beacon and WSPR band scans (receive only; the radio is put back afterwards) and who reported our signal ("Heard by", PSK Reporter, in the browser, only on the operator's consent; D70),
 - an EmComm view for emergency nets: a message log, messages in the IARU form, reading them by voice, sending them by RTTY, JS8 and PSK, emergency frequencies (D69, D75),
 - audio processing in the browser (filters, notch, noise reduction, compressor),
 - a station log per account (SQLite, ADIF); the operator uploads its ADIF export to LoTW with TQSL on their own computer.

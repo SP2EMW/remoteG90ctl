@@ -269,3 +269,35 @@ test("the band scan's time counts the period lost to tuning on each band", async
   assert.equal(scanSeconds(9, 4, 5), 750); // just started on the first of ten
   assert.equal(scanSeconds(0, 4, 1), 15); // the last period of the last band
 });
+
+test("the WSPR band scan's slots: none lost between bands, the time to the end", async () => {
+  const { nextSlot, wsprSeconds } = await import("../../src/remoteg90ctl/server/static/propagation.js");
+  const s = (n) => n * 1000;
+  assert.equal(nextSlot(s(60), Infinity), s(120)); // tuning in the middle of a slot
+  assert.equal(nextSlot(s(60), s(60)), s(120)); // tuned there: the next one
+  assert.equal(nextSlot(s(117), s(118)), s(120)); // retuned at a slot's end
+  assert.equal(nextSlot(s(123), s(124)), s(120)); // a little late: still this one
+  assert.equal(nextSlot(s(127), s(127)), s(240)); // too late
+  assert.equal(nextSlot(s(300), s(118)), s(240)); // the second slot on the band
+  assert.equal(nextSlot(s(355), s(118)), s(360)); // its signals are over
+  assert.equal(wsprSeconds(10, 3), 3600);
+  assert.equal(wsprSeconds(2, 3, 1), 840);
+});
+
+test("WSPR stations: the unknown ones left out, the power in watts", async () => {
+  const { addHeard, dbmText, heardWspr } = await import("../../src/remoteg90ctl/server/static/propagation.js");
+  const d = { dt: 0, freq: 1500, drift: 0 };
+  const heard = heardWspr([
+    { ...d, call: "K1ABC", grid: "FN42", dbm: 37, snr: -20 },
+    { ...d, call: "<...>", grid: "FN42AX", dbm: 23, snr: -10 },
+    { ...d, call: "PJ4/K1ABC", grid: null, dbm: 30, snr: -25 },
+  ]);
+  assert.deepEqual(heard.map((h) => h.call), ["K1ABC", "PJ4/K1ABC"]);
+  // A compound callsign sends its locator in another slot.
+  const stations = new Map();
+  addHeard(stations, { ...heard[1], band: "20m", at: 1 });
+  addHeard(stations, { call: "PJ4/K1ABC", grid: "FK52UD", dbm: 30, snr: -27, band: "20m", at: 2 });
+  assert.deepEqual([...stations.values()], [{ call: "PJ4/K1ABC", grid: "FK52UD", dbm: 30, snr: -25, band: "20m", at: 2 }]);
+  const watts = [[0, "1 mW"], [7, "5 mW"], [23, "200 mW"], [27, "500 mW"], [30, "1 W"], [37, "5 W"], [43, "20 W"], [50, "100 W"], [60, "1000 W"]];
+  for (const [dbm, text] of watts) assert.equal(dbmText(dbm), text);
+});

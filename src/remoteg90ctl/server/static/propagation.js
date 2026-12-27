@@ -5,6 +5,7 @@
 // and the grey line. Pure functions; app.ts draws them. Low-precision solar
 // position (the usual almanac approximation, good to about a hundredth of a
 // degree), more than the map needs.
+import { WSPR_DECODE_AT_MS, WSPR_LATE_MS, WSPR_SLOT_MS } from "./wspr.js";
 const DEG = Math.PI / 180;
 // The point on the Earth where the Sun is overhead at `ms` (Unix time).
 export function subsolarPoint(ms) {
@@ -71,6 +72,34 @@ export function distanceKm(a, b) {
 export function scanSeconds(bands, periods, now = 0) {
     return (bands * (periods + 1) + now) * 15;
 }
+// ---- The WSPR band scan (D64 point 13, D77)
+// The start of the 2-minute slot that is or will be the first to count, UTC
+// ms: the one under way at `now`, unless its signals are over (from 114 s in),
+// and none that began over 5 s before `countFrom` (the radio on the band;
+// Infinity: not yet).
+export function nextSlot(now, countFrom) {
+    const reached = countFrom === Infinity ? now : countFrom;
+    const first = Math.ceil((reached - WSPR_LATE_MS) / WSPR_SLOT_MS) * WSPR_SLOT_MS;
+    const current = Math.floor((now + WSPR_SLOT_MS - WSPR_DECODE_AT_MS) / WSPR_SLOT_MS) * WSPR_SLOT_MS;
+    return Math.max(first, current);
+}
+// How long the scan takes from the start of a slot, in seconds: `bands` more
+// bands of `slots`, and `now` slots on the band under way. The radio is
+// retuned at the end of a slot, so none is lost between the bands.
+export function wsprSeconds(bands, slots, now = 0) {
+    return ((bands * slots + now) * WSPR_SLOT_MS) / 1000;
+}
+// The stations of a decoded slot, without those known only by the hash of a
+// callsign not heard yet (they cannot be told apart).
+export function heardWspr(decodes) {
+    return decodes.filter((d) => d.call !== "<...>").map(({ call, grid, snr, dbm }) => ({ call, grid, snr, dbm }));
+}
+// The power a WSPR station says it sends, in watts: 37 dBm is 5 W, 23 is 200 mW.
+export function dbmText(dbm) {
+    const mw = 10 ** (dbm / 10);
+    const round = (v) => String(Number(v.toPrecision(v < 10 ? 1 : 2)));
+    return mw >= 999 ? `${round(mw / 1000)} W` : mw >= 0.99 ? `${round(mw)} mW` : `${round(mw * 1000)} µW`;
+}
 export const SCAN_KEPT_MS = 3 * 60 * 60 * 1000;
 const GRID = /^[A-R]{2}\d{2}$/;
 // The sender of an FT8 message and the locator it carries, if any: "CQ DX
@@ -95,6 +124,8 @@ export function addHeard(stations, station) {
     old.snr = Math.max(old.snr, station.snr);
     old.at = Math.max(old.at, station.at);
     old.grid = station.grid ?? old.grid;
+    if (station.dbm !== undefined)
+        old.dbm = station.dbm;
 }
 // Saved results that are still to be shown: not older than SCAN_KEPT_MS.
 export function keptScan(text, now) {
