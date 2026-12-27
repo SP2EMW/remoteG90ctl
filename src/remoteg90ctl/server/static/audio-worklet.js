@@ -10,8 +10,10 @@ import { RxDsp } from "./rxdsp.js";
 import { NoiseGate } from "./txdsp.js";
 const CAPACITY = 2 * 48000;
 // The buffer's target adapts (latency budget, 2026-11-21): it starts at
-// TARGET_MIN, grows after each underrun up to TARGET_MAX, and shrinks by half
-// a step after CALM_QUANTA without one. Up to TARGET_SLOW it grows by
+// TARGET_MIN, grows after each underrun up to TARGET_MAX, and after
+// CALM_QUANTA without one shrinks by SHRINK_STEP every SHRINK_QUANTA (audio
+// review 2026-12-23, owner's decision 2026-12-27; it was once a minute, a
+// quarter of an hour from 250 to 100 ms). Up to TARGET_SLOW it grows by
 // TARGET_STEP, above it by TARGET_STEP_SLOW (owner's choice 2026-11-23: in the
 // evenings the buffer sat at 190-215/200 ms and the audio kept running out).
 // The page's "buffer" sets both (owner's decision 2026-12-21); these until then.
@@ -21,6 +23,8 @@ const TARGET_SLOW = 9600; // 200 ms
 const TARGET_STEP = 960; // 20 ms
 const TARGET_STEP_SLOW = 240; // 5 ms
 const CALM_QUANTA = Math.round((60 * 48000) / 128); // a minute
+const SHRINK_QUANTA = Math.round((5 * 48000) / 128); // 5 s
+const SHRINK_STEP = 480; // 10 ms
 // After a stall of the link (LTE, a relay) the audio arrives in a burst (note
 // #189, 2026-11-18). Above the limit it goes back to the target at once, the
 // old and the new place crossfaded over one quantum (no click). The page sets
@@ -125,8 +129,8 @@ class RxPlayer extends AudioWorkletProcessor {
             this.gapFrom = null;
         }
         if (++this.calm > CALM_QUANTA && this.target > this.targetMin) {
-            this.target = Math.max(this.targetMin, this.target - TARGET_STEP / 2);
-            this.calm = 0;
+            this.target = Math.max(this.targetMin, this.target - SHRINK_STEP);
+            this.calm = CALM_QUANTA - SHRINK_QUANTA; // the next step in 5 s
         }
         const catchUp = Math.max(this.limit, this.target + LIMIT_ABOVE_TARGET);
         if (this.playing && this.buffered > catchUp + out.length) {

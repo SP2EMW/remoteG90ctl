@@ -21,6 +21,11 @@ section 11:
   its mode; no decoding window opens and the pause goes on. For the cluster on
   a tablet while another device plays the sound: the tablet tried to receive
   there and reported an error.
+- Receive audio: after gaps the buffer goes back to its start sooner: after a
+  minute without a gap by 10 ms every 5 s, it was 10 ms a minute. From 250 to
+  100 ms it took a quarter of an hour, now a little over two minutes. On a link
+  with gaps every few minutes there may be slightly more silence for the
+  shorter delay; the first value of "buffer" keeps it larger.
 
 ## [0.15.0rc1] — 2026-12-26
 
