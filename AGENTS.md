@@ -33,6 +33,7 @@ private network (e.g. Tailscale), with a browser interface:
 - RTTY reception and transmission (45.45 baud, 170 Hz shift),
 - PSK31 and PSK63 reception and transmission (BPSK; D75),
 - reading CW in the browser (a skimmer: several signals at once in the U-D/L-D passband),
+- WSPR reception, for the propagation scans (receive only; D77; the decoder so far),
 - SSTV reception (pictures) in the browser, and transmission of pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36),
 - DX cluster spots (telnet) in a browser window and over the waterfall; read only,
 - a Propagation window: solar figures from the cluster, a grey-line map, FT8 and NCDXF/IARU beacon band scans (receive only; the radio is put back afterwards) and who reported our signal ("Heard by", PSK Reporter, in the browser, only on the operator's consent; D70),
@@ -130,6 +131,7 @@ browser / CLI
 | RTTY | decoder in the browser, encoder on the server; our own code (models: fldigi, minimodem, GPL-3.0) |
 | PSK31/PSK63 | decoder in the browser, encoder on the server; our own code (the mode as G3PLX published it; ideas: fldigi, GPL-3.0) (D75) |
 | CW (reception) | decoder in the browser; our own code (ideas: fldigi, GPL-3.0) |
+| WSPR (reception) | decoder in the browser in a Web Worker: our own code after `wsprd` of WSJT-X (GPL-3.0-or-later), with a port of the Fano decoder of `libfec` (LGPL) (D77) |
 | SSTV | decoder in the browser: our own port of the `robot36` decoder (0BSD) in a Web Worker; encoder on the server, our own code (D66) |
 | DX cluster | a separate process `remoteg90ctl-cluster` (standard library, telnet over TCP); spots to the server as JSON Lines over a Unix socket |
 | Station log | SQLite (`sqlite3`), ADIF import/export; for LoTW, ARRL's TQSL signs and uploads the ADIF export on the operator's computer, not on the server |
@@ -199,7 +201,7 @@ The hardware checklist before connecting a radio is in
 
 ## 9. Out of scope
 
-- Digital modes other than FT8, FT4, JS8, RTTY, PSK31, PSK63 and SSTV (no QPSK, WSPR…). JS8 is transmitted as D68 says: each message on the operator's click; the protocol's automations (heartbeats, heartbeat acknowledgements, automatic replies, the mailbox, relay) only each behind its own configuration key, off by default, and never without an operator at the page (section 10). SSTV modes other than Martin 1 and 2, Scottie 1 and 2 and Robot 36 need a separate decision for transmission.
+- Digital modes other than FT8, FT4, JS8, RTTY, PSK31, PSK63 and SSTV (no QPSK…). WSPR is received only (D77): no transmission of it, no reports to WSPRnet. JS8 is transmitted as D68 says: each message on the operator's click; the protocol's automations (heartbeats, heartbeat acknowledgements, automatic replies, the mailbox, relay) only each behind its own configuration key, off by default, and never without an operator at the page (section 10). SSTV modes other than Martin 1 and 2, Scottie 1 and 2 and Robot 36 need a separate decision for transmission.
 - Integration of external digital-mode programs (WSJT-X, JTDX, fldigi) or exposing the radio through `rigctld`/flrig.
 - Radios other than the G90 (abstractions only when there is a real need).
 - Windows, macOS or Android as the server platform.
