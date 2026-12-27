@@ -27,6 +27,24 @@ import { fft } from "./rxdsp.js";
 export const WSPR_SLOT_MS = 120_000;
 // The signal ends 111.6 s into the slot; a late one a little after it.
 export const WSPR_DECODE_AT_MS = 114_000;
+// The band scan counts a slot the radio reached this late (its signals start
+// 1 s in and last 110 s; the first seconds missing cost 0.2 dB).
+export const WSPR_LATE_MS = 5000;
+
+// Dial frequencies in U-D (the signals are 1400-1600 Hz above), as in WSJT-X;
+// 60 m, which it does not list, on 5.3647 MHz (owner's decision 2026-12-27).
+export const WSPR_DIAL_HZ: Readonly<Record<string, number>> = {
+  "160m": 1_836_600,
+  "80m": 3_568_600,
+  "60m": 5_364_700,
+  "40m": 7_038_600,
+  "30m": 10_138_700,
+  "20m": 14_095_600,
+  "17m": 18_104_600,
+  "15m": 21_094_600,
+  "12m": 24_924_600,
+  "10m": 28_124_600,
+};
 
 export interface WsprDecode {
   call: string; // "<...>": a hash of a callsign not heard yet

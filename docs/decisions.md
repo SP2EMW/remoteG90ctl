@@ -597,8 +597,15 @@ comes first, the scan after its measurements.
   does not allow.
 - **Messages are untrusted:** a callsign, a locator or a power that no station
   can send is dropped as a false decode.
-- **Changes nothing in the radio** so far; the scan will need its own point in
-  D64.
+- **The scan** ("Scan WSPR" in the Propagation window) is point 13 of D64. The
+  dial frequencies are those of WSJT-X, and 5.3647 MHz on 60 m (owner,
+  2026-12-27). A slot is handed to the decoder 114 s in and the radio retuned
+  before the next one starts, so three slots on a band take six minutes and
+  ten bands an hour.
+- **Shown apart from the FT8 scan:** marks of their own on the map, a row of
+  their own in the band table and a list with the power each station says it
+  sends; not in the field of the SNR, because WSPR stations send with far less
+  power. Stations known only by the hash of a callsign not heard are left out.
 
 **Why:** WSPR stations transmit day and night with little power and say how
 much, so a few minutes on a band show whether it is open, also when nobody
@@ -1339,6 +1346,16 @@ automatic change made so far is allowed):
     station's own list, the mode usual for it, as in points 3, 4 and 11 (PSK: U-D,
     with the signal on the tone set in the PSK window). Nothing is brought back afterwards, and
     nothing scans the list.
+13. The WSPR band scan in the Propagation window (D77, owner's decisions
+    2026-12-09 and 2026-12-27): started only by its button in the window, on
+    the bands chosen there (160-10 m); it switches the attenuator and the
+    preamp off and sets RF gain to 50 % for the whole scan; on each band it
+    tunes to the WSPR frequency in U-D and listens for one to five 2-minute
+    slots (chosen in the scan's dialog, three by default), then moves to the
+    next band. It transmits nothing. It ends, is stopped and puts the radio
+    back as the FT8 band scan does (points 9 and 10); the scans never run
+    together, and one started during another brings back the settings from
+    before the first.
 
 Seek, tuning by a click on the waterfall, a choice from the frequency list of
 the SSTV, RTTY or PSK window (the mode as in point 4) and the SSB dialog's

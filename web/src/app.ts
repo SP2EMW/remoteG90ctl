@@ -15,6 +15,7 @@ import { alertPlayer, newOnList, SpotAlert } from "./spot-alert.js";
 import { FRAME_AUDIO, FRAME_BUNDLE, HeardRecorder, heardFileName, quietLoopUrl, RxAudio, TxAudio, unbundle } from "./audio.js";
 import {
   CYCLE_MS,
+  DECODE_AT_MS,
   type Cycle,
   CycleCollector,
   cycleDepth,
@@ -114,6 +115,10 @@ import {
   type Grade,
   keptScan,
   scanSeconds,
+  dbmText,
+  heardWspr,
+  nextSlot,
+  wsprSeconds,
   locatorCentre,
   greatCircle,
   SNR_COLOURS,
@@ -129,6 +134,8 @@ import {
   subsolarPoint,
   sunElevation,
 } from "./propagation.js";
+import { WSPR_DECODE_AT_MS, WSPR_DIAL_HZ, WSPR_LATE_MS, WSPR_SLOT_MS } from "./wspr.js";
+import type { WsprAnswer } from "./wspr-worker.js";
 import { countryOf, otherPlaces } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
 import { CwSkimmer, splitCalls, type Skimmed } from "./cw.js";
@@ -4303,7 +4310,7 @@ function installTxControls(connection: Connection): void {
   const sendCall = (): void => {
     if (!calling || recorded === null) return;
     if (scanGate.running()) {
-      stopCall("Automatic call stopped: an FT8 band scan is running");
+      stopCall("Automatic call stopped: a band scan is running");
       return;
     }
     held = true;
@@ -7656,17 +7663,18 @@ async function main(): Promise<void> {
   const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
   const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator, account.admin);
   const cluster = new ClusterWindow(connection, radio, view, digital, rtty, psk, cw, sstv, account.admin);
-  const scan = new Ft8BandScan(radio, listening);
+  const scan = new BandScan(FT8_SCAN, radio, listening);
+  const wspr = new BandScan(WSPR_SCAN, radio, listening);
   // Every change of a radio setting from the page passes the band scan first:
   // while it runs, it asks whether to stop (owner's decision 2026-11-27).
   const sendToRadio = radio.send;
   const beacons = new BeaconScan(radio, listening);
   radio.send = (type, fields) => {
-    if (scan.allows(type) && beacons.allows(type)) sendToRadio(type, fields);
+    if (scan.allows(type) && wspr.allows(type) && beacons.allows(type)) sendToRadio(type, fields);
     else window.setTimeout(() => radio.revertControls(), 0); // the controls as the radio is
   };
-  cluster.scanRunning = () => scan.running || beacons.running;
-  const propagation = new PropagationWindow(cluster, account.locator, scan, beacons, account.callsign.toUpperCase());
+  cluster.scanRunning = () => scan.running || wspr.running || beacons.running;
+  const propagation = new PropagationWindow(cluster, account.locator, scan, wspr, beacons, account.callsign.toUpperCase());
   digital.onListening = (on) => propagation.followFt8(on);
   // The EmComm view (D69) keeps and shows messages; it gets no way to transmit,
   // and changes the radio only by the operator's click on "Set radio".
@@ -10405,7 +10413,7 @@ const ESTIMATE_EVERY_MS = 60_000;
 
 // The FT8 band scan (D64 point 9; owner's decisions 2026-11-27): started only by
 // its button in the Propagation window, on the bands chosen in its dialog. The
-// attenuator is on for the whole scan; on each band the radio goes to the FT8
+// preamp and the attenuator are off for the whole scan; on each band the radio goes to the FT8
 // calling frequency in U-D and one to four full 15 s periods (chosen in the
 // dialog, four by default) are decoded (from the
 // audio before any processing, as the FT8 window). The stations heard go on
@@ -10426,9 +10434,95 @@ const SCAN_BANDS_KEY = "ft8scan.bands"; // the bands chosen, kept on the account
 const SCAN_DEPTH = 2;
 const SCAN_STALL_MS = 10_000; // no audio this long: the scan ends
 
-class Ft8BandScan {
+// The radio as it was before a scan, put back after it.
+interface RadioBefore {
+  hz: number | null;
+  mode: string | null;
+  frontEnd: string;
+  rfGain: number;
+}
+
+// A scan started while another one runs stops that one: it then brings back
+// what that one had to, not the settings of that scan (the radio may not have
+// reported the ones put back yet).
+let lastPutBack: RadioBefore | null = null;
+
+// What the FT8 and the WSPR band scans differ in.
+interface ScanKind {
+  name: string; // in messages
+  window: string; // its key in modeWindows
+  unit: string; // what is decoded on a band: "period", "slot"
+  dials: Readonly<Record<string, number>>;
+  max: number; // units on a band, at most
+  usual: number; // and unless chosen otherwise
+  lengthMs: number;
+  decodeAtMs: number;
+  // A unit counts when the radio was on the band this long after its start.
+  lateMs: number;
+  worker: string;
+  request(cycle: Cycle): object;
+  // The stations of the worker's answer.
+  heard(answer: ScanAnswer): { call: string; grid: string | null; snr: number; dbm?: number }[];
+  lingerMs: number; // for the last decodes, after the scan
+  store: string; // localStorage: this browser
+  bandsKey: string; // the bands chosen, kept on the account
+  unitsKey: string;
+}
+
+interface ScanAnswer {
+  startMs: number;
+  decodes?: unknown;
+}
+
+const FT8_SCAN: ScanKind = {
+  name: "FT8 band scan",
+  window: "scan",
+  unit: "period",
+  dials: DIAL_HZ.FT8,
+  max: SCAN_PERIODS_MAX,
+  usual: SCAN_PERIODS_MAX,
+  lengthMs: CYCLE_MS.FT8,
+  decodeAtMs: DECODE_AT_MS.FT8,
+  lateMs: 0,
+  worker: "/static/ft8-worker.js",
+  request: (cycle) => ({ mode: "FT8", startMs: cycle.startMs, samples: cycle.samples, sampleRate: 48000, depth: SCAN_DEPTH }),
+  heard: (answer) =>
+    ((answer as DecodeAnswer).decodes ?? []).flatMap((d) => {
+      const heard = heardFrom(d.msg, sender(d.msg));
+      return heard === null ? [] : [{ ...heard, snr: d.snr }];
+    }),
+  lingerMs: 4000,
+  store: SCAN_STORE_KEY,
+  bandsKey: SCAN_BANDS_KEY,
+  unitsKey: SCAN_PERIODS_KEY,
+};
+
+// The WSPR band scan (D64 point 13, D77; owner's decisions 2026-12-09 and
+// 2026-12-27): 2-minute slots, 1 to 5 on a band. A slot goes to the decoder
+// 114 s in and the radio to the next band in the 6 s left (the signals are
+// over), so no slot is lost; one the radio reached a little late still counts.
+const WSPR_SCAN: ScanKind = {
+  name: "WSPR band scan",
+  window: "wspr-scan",
+  unit: "slot",
+  dials: WSPR_DIAL_HZ,
+  max: 5,
+  usual: 3,
+  lengthMs: WSPR_SLOT_MS,
+  decodeAtMs: WSPR_DECODE_AT_MS,
+  lateMs: WSPR_LATE_MS,
+  worker: "/static/wspr-worker.js",
+  request: (cycle) => ({ startMs: cycle.startMs, samples: cycle.samples, sampleRate: 48000 }),
+  heard: (answer) => heardWspr((answer as WsprAnswer).decodes ?? []),
+  lingerMs: 120_000, // the decoder may take a minute, on a phone longer
+  store: "remoteg90ctl.wsprScan",
+  bandsKey: "wsprscan.bands",
+  unitsKey: "wsprscan.slots",
+};
+
+class BandScan {
   running = false;
-  wanted = SCAN_PERIODS_MAX; // periods on each band in this scan
+  wanted: number; // periods (slots) on each band in this scan
   bands: string[] = [];
   index = 0;
   periods = 0;
@@ -10437,13 +10531,15 @@ class Ft8BandScan {
   // Why the last scan ended before its last band (shown with the results).
   stoppedWhy: string | null = null;
   onChange: () => void = () => {};
-  private before: { hz: number | null; mode: string | null; frontEnd: string; rfGain: number } | null = null;
+  private before: RadioBefore | null = null;
   private collector: CycleCollector | null = null;
   private worker: Worker | null = null;
   private dial: number | null = null; // the band's calling frequency, once tuned
   private countFrom = Infinity; // UTC ms: cycles from here on count
   private lastClock = 0; // UTC ms of the newest clock frame
   private bandOf = new Map<number, string>(); // cycle start -> band, for the decodes
+  private confirmTuned: () => void = () => {}; // looks whether the radio is on the band
+  private closeWorker: (() => void) | null = null; // while the last decodes are awaited
   private asking = false;
   private starting = false; // listening starting for a new scan
   private tunedAt = 0; // performance.now() of the scan's own tuning
@@ -10451,12 +10547,14 @@ class Ft8BandScan {
   private stallTimer: number | undefined;
 
   constructor(
+    readonly kind: ScanKind,
     private readonly radio: Radio,
     private readonly listening: AudioControl | null,
   ) {
+    this.wanted = kind.usual;
     const kept = (() => {
       try {
-        return keptScan(localStorage.getItem(SCAN_STORE_KEY), Date.now());
+        return keptScan(localStorage.getItem(kind.store), Date.now());
       } catch {
         return null;
       }
@@ -10467,7 +10565,7 @@ class Ft8BandScan {
       for (const station of kept.stations) addHeard(this.stations, station);
     }
     // Another decoding window: ask first; "continue" keeps it closed.
-    modeWindows.set("scan", () => {
+    modeWindows.set(kind.window, () => {
       if (!this.running) return true;
       if (!this.confirmStop("another decoding window is opening")) return false;
       this.stop("another decoding window opened");
@@ -10478,10 +10576,15 @@ class Ft8BandScan {
     radio.retuneListeners.push(() => window.setTimeout(() => this.retuned(), 0));
     // PTT, an automatic call: the scan stops and the radio goes back, and
     // nothing is transmitted (scanGate, owner's decision 2026-11-30).
-    scanGate.running = () => this.running;
+    const gate = { running: scanGate.running, stopForTx: scanGate.stopForTx };
+    scanGate.running = () => this.running || gate.running();
     scanGate.stopForTx = (why) => {
+      if (!this.running) {
+        gate.stopForTx(why);
+        return;
+      }
       this.stop(why);
-      errorBox.show(`FT8 band scan stopped (${why}); the radio is back as before the scan. Nothing was transmitted: press again to transmit.`);
+      errorBox.show(`${kind.name} stopped (${why}); the radio is back as before the scan. Nothing was transmitted: press again to transmit.`);
     };
     // A page closed or reloaded during the scan: try to put the radio back
     // (review 2026-11-30, B6; it may not reach the server).
@@ -10528,49 +10631,51 @@ class Ft8BandScan {
 
   get chosenBands(): string[] {
     try {
-      const saved = JSON.parse(loadSetting(SCAN_BANDS_KEY) ?? "null") as unknown;
-      if (Array.isArray(saved)) return saved.filter((b): b is string => typeof b === "string" && b in DIAL_HZ.FT8);
+      const saved = JSON.parse(loadSetting(this.kind.bandsKey) ?? "null") as unknown;
+      if (Array.isArray(saved)) return saved.filter((b): b is string => typeof b === "string" && b in this.kind.dials);
     } catch {
       // the default below
     }
-    return Object.keys(DIAL_HZ.FT8);
+    return Object.keys(this.kind.dials);
+  }
+
+  // The periods (slots) on a band chosen last time.
+  get chosenPeriods(): number {
+    const saved = Number(loadSetting(this.kind.unitsKey) ?? "");
+    return Number.isInteger(saved) && saved >= 1 && saved <= this.kind.max ? saved : this.kind.usual;
   }
 
   // From the dialog's Start (a click: listening may start).
-  // The periods on a band chosen last time: 1 to SCAN_PERIODS_MAX.
-  get chosenPeriods(): number {
-    const saved = Number(loadSetting(SCAN_PERIODS_KEY) ?? "");
-    return Number.isInteger(saved) && saved >= 1 && saved <= SCAN_PERIODS_MAX ? saved : SCAN_PERIODS_MAX;
-  }
-
   async start(bands: string[], periods: number): Promise<void> {
     if (this.running || this.starting || bands.length === 0) return;
-    if (!Number.isInteger(periods) || periods < 1 || periods > SCAN_PERIODS_MAX) return;
-    saveSetting(SCAN_BANDS_KEY, JSON.stringify(bands));
-    saveSetting(SCAN_PERIODS_KEY, String(periods));
+    if (!Number.isInteger(periods) || periods < 1 || periods > this.kind.max) return;
+    saveSetting(this.kind.bandsKey, JSON.stringify(bands));
+    saveSetting(this.kind.unitsKey, String(periods));
     if (this.listening === null) {
-      errorBox.show("FT8 band scan: receive audio does not work in this browser");
+      errorBox.show(`${this.kind.name}: receive audio does not work in this browser`);
       return;
     }
     // PRE/ATT must be known, to be put back after the scan (review 2026-11-30, B6).
     if (this.radio.frontEndState === "") {
       this.radio.send("get_front_end");
-      errorBox.show("FT8 band scan: the radio's PRE/ATT is not known yet; try again in a moment");
+      errorBox.show(`${this.kind.name}: the radio's PRE/ATT is not known yet; try again in a moment`);
       return;
     }
     // So must RF gain (owner's decision 2026-12-09: the scans set it to 50 %).
     const rfGain = this.radio.rfGainPercent;
     if (rfGain === null) {
       this.radio.send("get_rf_gain");
-      errorBox.show("FT8 band scan: the radio's RF gain is not known yet; try again in a moment");
+      errorBox.show(`${this.kind.name}: the radio's RF gain is not known yet; try again in a moment`);
       return;
     }
     // Not while the page transmits or calls (review 2026-11-30, B1).
     if (txGate.busy()) {
-      errorBox.show("FT8 band scan: not while transmitting or calling; stop that first");
+      errorBox.show(`${this.kind.name}: not while transmitting or calling; stop that first`);
       return;
     }
-    if (!openingModeWindow("scan")) return;
+    const scanning = scanGate.running();
+    if (!openingModeWindow(this.kind.window)) return;
+    const putBack = scanning ? lastPutBack : null;
     // One scan at a time, also while listening starts (review 2026-11-30, B5).
     this.starting = true;
     let listening: boolean;
@@ -10580,12 +10685,14 @@ class Ft8BandScan {
       this.starting = false;
     }
     if (!listening) {
-      errorBox.show("FT8 band scan: listening could not start");
+      errorBox.show(`${this.kind.name}: listening could not start`);
       return;
     }
     if (this.running || txGate.busy()) return;
     const audio = this.listening.audio;
-    this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState, rfGain };
+    this.before = putBack ?? { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState, rfGain };
+    this.closeWorker?.(); // of the scan before
+    this.bandOf.clear();
     this.bands = bands;
     this.wanted = periods;
     this.stations.clear();
@@ -10597,6 +10704,7 @@ class Ft8BandScan {
     audio.onClock = (clock) => {
       this.lastClock = clock.utcMs;
       this.collector?.setClock(clock);
+      this.confirmTuned(); // the timers of a hidden page are slow
     };
     audio.onPcm = (seq, samples) => {
       this.lastAudio = performance.now();
@@ -10610,10 +10718,10 @@ class Ft8BandScan {
         this.stop(`no receive audio for ${SCAN_STALL_MS / 1000} s`);
       }
     }, 1000);
-    const worker = new Worker("/static/ft8-worker.js", { type: "module" });
+    const worker = new Worker(this.kind.worker, { type: "module" });
     // Its decodes count for this scan only: after it ends (for a few seconds),
     // not in a new scan started meanwhile (review 2026-11-30, B11).
-    worker.onmessage = (e: MessageEvent<DecodeAnswer>) => {
+    worker.onmessage = (e: MessageEvent<ScanAnswer>) => {
       if (this.worker === worker || !this.running) this.decoded(e.data);
     };
     this.worker = worker;
@@ -10636,13 +10744,13 @@ class Ft8BandScan {
     this.tune();
   }
 
-  // The band's calling frequency in U-D; cycles count once the radio is there.
+  // The band's frequency in U-D; cycles count once the radio is there.
   private tune(): void {
-    const dial = DIAL_HZ.FT8[this.bands[this.index]];
+    const dial = this.kind.dials[this.bands[this.index]];
     this.periods = 0;
     this.countFrom = Infinity;
     this.dial = dial;
-    const collector = new CycleCollector("FT8");
+    const collector = new CycleCollector("FT8", 48000, { cycleMs: this.kind.lengthMs, decodeAtMs: this.kind.decodeAtMs });
     collector.onCycle = (cycle) => this.cycle(cycle);
     this.collector = collector;
     this.asking = true; // our own retune is not the operator's
@@ -10651,51 +10759,50 @@ class Ft8BandScan {
     if (this.radio.intendedMode !== "U-D") this.radio.send("set_mode", { mode: "U-D" });
     this.asking = false;
     const since = performance.now();
-    const wait = (): void => {
-      if (!this.running || this.dial !== dial) return;
+    this.confirmTuned = () => {
+      if (!this.running || this.dial !== dial || this.countFrom !== Infinity) return;
       // As the radio reported it, not as the page shows what it asked for.
       if (this.radio.reportedFrequencyHz === dial) {
         this.countFrom = this.lastClock + SCAN_AUDIO_DELAY_MS;
         this.onChange();
-        return;
-      }
-      if (performance.now() - since > SCAN_CONFIRM_MS) {
+      } else if (performance.now() - since > SCAN_CONFIRM_MS) {
         this.stop(`the radio did not confirm ${(dial / 1e6).toFixed(4)} MHz in ${SCAN_CONFIRM_MS / 1000} s`);
-        return;
       }
-      window.setTimeout(wait, 200);
+    };
+    const wait = (): void => {
+      this.confirmTuned();
+      if (this.running && this.dial === dial && this.countFrom === Infinity) window.setTimeout(wait, 200);
     };
     wait();
     this.onChange();
   }
 
   private cycle(cycle: Cycle): void {
-    if (!this.running || cycle.startMs < this.countFrom || cycle.coverage < MIN_COVERAGE) return;
+    if (!this.running || cycle.startMs + this.kind.lateMs < this.countFrom || cycle.coverage < MIN_COVERAGE) return;
     this.bandOf.set(cycle.startMs, this.bands[this.index]);
-    this.worker?.postMessage({ mode: "FT8", startMs: cycle.startMs, samples: cycle.samples, sampleRate: 48000, depth: SCAN_DEPTH }, [
-      cycle.samples.buffer,
-    ]);
+    this.worker?.postMessage(this.kind.request(cycle), [cycle.samples.buffer]);
     this.periods++;
     this.onChange();
     if (this.periods >= this.wanted) this.goTo(this.index + 1);
   }
 
-  private decoded(answer: DecodeAnswer): void {
+  private decoded(answer: ScanAnswer): void {
     const band = this.bandOf.get(answer.startMs);
     this.bandOf.delete(answer.startMs);
-    if (band === undefined || answer.decodes === undefined) return;
-    for (const d of answer.decodes) {
-      const heard = heardFrom(d.msg, sender(d.msg));
-      // Whole dB, as the FT8 list shows them (the decoder gives fractions).
-      if (heard !== null) addHeard(this.stations, { ...heard, band, snr: Math.round(d.snr), at: answer.startMs });
+    if (band !== undefined) {
+      for (const heard of this.kind.heard(answer)) {
+        // Whole dB, as the FT8 list shows them (the decoder gives fractions).
+        addHeard(this.stations, { ...heard, band, snr: Math.round(heard.snr), at: answer.startMs });
+      }
+      this.onChange();
     }
-    this.onChange();
+    if (!this.running && this.bandOf.size === 0) this.closeWorker?.();
   }
 
   private confirmStop(why: string): boolean {
     this.asking = true;
     const stop = window.confirm(
-      `The FT8 band scan is running (${this.bands[this.index] ?? ""}, period ${this.periods + 1}/${this.wanted}): ${why}.\n\n` +
+      `The ${this.kind.name} is running (${this.bands[this.index] ?? ""}, ${this.kind.unit} ${this.periods + 1}/${this.wanted}): ${why}.\n\n` +
         "OK: stop the scan (the radio goes back to the frequency, mode, PRE/ATT and RF gain from before).\nCancel: go on with the scan.",
     );
     this.asking = false;
@@ -10710,7 +10817,7 @@ class Ft8BandScan {
   stop(why: string): void {
     if (!this.running) return;
     this.stoppedWhy = `${why}, on ${this.bands[this.index] ?? "?"}`;
-    console.info(`FT8 band scan stopped: ${this.stoppedWhy}`);
+    console.info(`${this.kind.name} stopped: ${this.stoppedWhy}`);
     this.end();
   }
 
@@ -10726,16 +10833,23 @@ class Ft8BandScan {
       audio.setDigital(false);
     }
     this.listening?.setBitrateOverride(null);
-    // The decodes still under way come in for a few seconds more.
+    // The decodes still under way come in for a while more.
     const worker = this.worker;
     this.worker = null;
-    window.setTimeout(() => {
+    const close = (): void => {
+      window.clearTimeout(timer);
       worker?.terminate();
+      if (this.closeWorker !== close) return;
+      this.closeWorker = null;
+      this.bandOf.clear();
       this.save();
-    }, 4000);
+    };
+    const timer = window.setTimeout(close, this.kind.lingerMs);
+    this.closeWorker = close;
     const before = this.before;
     this.before = null;
     if (before !== null) {
+      lastPutBack = before;
       this.asking = true;
       if (before.hz !== null) this.radio.tuneTo(before.hz, before.mode !== null);
       if (before.mode !== null) this.radio.requestMode(before.mode); // review 2026-11-30, B3
@@ -10744,14 +10858,14 @@ class Ft8BandScan {
       this.asking = false;
     }
     this.save();
-    this.onChange();
+    if (this.bandOf.size === 0) close(); // nothing awaited
   }
 
   private save(): void {
     this.savedAt = Date.now();
     try {
       localStorage.setItem(
-        SCAN_STORE_KEY,
+        this.kind.store,
         JSON.stringify({ at: this.savedAt, bands: this.bands, stations: [...this.stations.values()] }),
       );
     } catch {
@@ -10764,12 +10878,21 @@ class Ft8BandScan {
     if (!this.running) {
       if (this.savedAt === null) return "";
       const n = this.stations.size;
+      const more = this.bandOf.size === 0 ? "" : `, decoding the last ${this.kind.unit}`;
       const stopped = this.stoppedWhy === null ? "" : ` (stopped: ${this.stoppedWhy})`;
-      return `last scan ${new Date(this.savedAt).toISOString().slice(11, 16)} UTC: ${n} station${n === 1 ? "" : "s"} heard${stopped}`;
+      return `last scan ${new Date(this.savedAt).toISOString().slice(11, 16)} UTC: ${n} station${n === 1 ? "" : "s"} heard${more}${stopped}`;
     }
-    const waiting = this.countFrom === Infinity || this.lastClock < this.countFrom ? ", tuning" : "";
-    const left = scanSeconds(this.bands.length - this.index - 1, this.wanted, this.wanted - this.periods + (this.periods === 0 ? 1 : 0));
-    return `scanning ${this.bands[this.index]} (${this.index + 1}/${this.bands.length}), period ${Math.min(this.periods + 1, this.wanted)}/${this.wanted}${waiting}; about ${Math.ceil(left / 60)} min left`;
+    const bandsLeft = this.bands.length - this.index - 1;
+    let waiting = this.countFrom === Infinity || this.lastClock < this.countFrom ? ", tuning" : "";
+    let left: number;
+    if (this.kind === WSPR_SCAN) {
+      const next = nextSlot(this.lastClock, this.countFrom);
+      if (waiting === "" && this.lastClock < next) waiting = `, waiting for ${new Date(next).toISOString().slice(11, 16)} UTC`;
+      left = (next - this.lastClock) / 1000 + wsprSeconds(bandsLeft, this.wanted, this.wanted - this.periods);
+    } else {
+      left = scanSeconds(bandsLeft, this.wanted, this.wanted - this.periods + (this.periods === 0 ? 1 : 0));
+    }
+    return `scanning ${this.bands[this.index]} (${this.index + 1}/${this.bands.length}), ${this.kind.unit} ${Math.min(this.periods + 1, this.wanted)}/${this.wanted}${waiting}; about ${Math.ceil(left / 60)} min left`;
   }
 }
 
@@ -10801,7 +10924,7 @@ class BeaconScan {
   savedAt: number | null = null;
   stoppedWhy: string | null = null;
   onChange: () => void = () => {};
-  private before: { hz: number | null; mode: string | null; frontEnd: string; rfGain: number } | null = null;
+  private before: RadioBefore | null = null;
   private collector: SlotCollector | null = null;
   private dial: number | null = null;
   private countFrom = Infinity; // UTC ms: slots from here on count
@@ -10919,7 +11042,9 @@ class BeaconScan {
       errorBox.show("Beacon scan: not while transmitting or calling; stop that first");
       return;
     }
+    const scanning = scanGate.running();
     if (!openingModeWindow("beacons")) return;
+    const putBack = scanning ? lastPutBack : null;
     this.starting = true;
     let listening: boolean;
     try {
@@ -10933,7 +11058,7 @@ class BeaconScan {
     }
     if (this.running || txGate.busy() || scanGate.running()) return;
     const audio = this.listening.audio;
-    this.before = { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState, rfGain };
+    this.before = putBack ?? { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState, rfGain };
     this.bands = bands;
     this.heard.clear();
     this.savedAt = null;
@@ -11050,6 +11175,7 @@ class BeaconScan {
     const before = this.before;
     this.before = null;
     if (before !== null) {
+      lastPutBack = before;
       this.asking = true;
       if (before.hz !== null) this.radio.tuneTo(before.hz, before.mode !== null);
       if (before.mode !== null) this.radio.requestMode(before.mode);
@@ -11117,12 +11243,7 @@ class PropagationWindow {
   private view = { z: 1, x0: 0, y0: 0 };
   private pointers = new Map<number, { x: number; y: number }>();
   private dragMoved = false;
-  private readonly scanButton = el<HTMLButtonElement>("scan-start");
-  private readonly scanState = el<HTMLElement>("scan-state");
   private readonly scanList = el<HTMLElement>("scan-list");
-  private readonly scanDialog = el<HTMLDialogElement>("scan-dialog");
-  private readonly scanBands = el<HTMLElement>("scan-bands");
-  private readonly scanPeriods = el<HTMLInputElement>("scan-periods");
   private readonly beaconButton = el<HTMLButtonElement>("beacon-start");
   private readonly beaconState = el<HTMLElement>("beacon-state");
   private readonly beaconDialog = el<HTMLDialogElement>("beacon-dialog");
@@ -11147,7 +11268,8 @@ class PropagationWindow {
   constructor(
     private readonly cluster: ClusterWindow,
     locator: string,
-    private readonly scan: Ft8BandScan,
+    private readonly scan: BandScan,
+    private readonly wspr: BandScan,
     private readonly beacons: BeaconScan,
     mycall: string,
   ) {
@@ -11227,58 +11349,12 @@ class PropagationWindow {
       this.estimate();
       this.showBands();
     };
-    // The FT8 band scan: the bands in a dialog, then Start (D64 point 9).
-    this.scanButton.addEventListener("click", () => {
-      if (scan.running) {
-        scan.stop("Stop scan");
-        return;
-      }
-      const chosen = scan.chosenBands;
-      this.scanBands.replaceChildren(
-        ...Object.keys(DIAL_HZ.FT8).map((band) => {
-          const label = document.createElement("label");
-          const input = document.createElement("input");
-          input.type = "checkbox";
-          input.value = band;
-          input.checked = chosen.includes(band);
-          label.append(input, ` ${band}`);
-          return label;
-        }),
-      );
-      this.scanPeriods.value = String(scan.chosenPeriods);
-      showScanTime();
-      this.scanDialog.showModal();
+    // The FT8 and WSPR band scans: the bands in a dialog, then Start (D64 points 9 and 13).
+    this.installScan(scan, "scan", (bands, periods) => scanSeconds(bands, periods));
+    this.installScan(wspr, "wspr", (bands, slots) => {
+      const now = Date.now();
+      return (nextSlot(now, now) - now) / 1000 + wsprSeconds(bands, slots);
     });
-    // How long what is chosen takes; Start only with something to scan.
-    const showScanTime = (): void => {
-      const bands = this.scanBands.querySelectorAll("input:checked").length;
-      const periods = Number(this.scanPeriods.value);
-      const valid = Number.isInteger(periods) && periods >= 1 && periods <= SCAN_PERIODS_MAX;
-      el<HTMLElement>("scan-time").textContent =
-        bands === 0
-          ? "nothing chosen"
-          : valid
-            ? `about ${Math.ceil(scanSeconds(bands, periods) / 60)} min in all`
-            : `periods on a band: 1 to ${SCAN_PERIODS_MAX}`;
-      el<HTMLButtonElement>("scan-go").disabled = bands === 0 || !valid;
-    };
-    this.scanDialog.addEventListener("input", showScanTime);
-    el<HTMLButtonElement>("scan-cancel").addEventListener("click", () => this.scanDialog.close());
-    el<HTMLButtonElement>("scan-go").addEventListener("click", () => {
-      const bands = Array.from(this.scanBands.querySelectorAll<HTMLInputElement>("input:checked")).map((i) => i.value);
-      this.scanDialog.close();
-      if (bands.length === 0) {
-        errorBox.show("FT8 band scan: choose at least one band");
-        return;
-      }
-      const periods = Number(this.scanPeriods.value);
-      if (!Number.isInteger(periods) || periods < 1 || periods > SCAN_PERIODS_MAX) {
-        errorBox.show(`FT8 band scan: periods on a band must be 1 to ${SCAN_PERIODS_MAX}`);
-        return;
-      }
-      void scan.start(bands, periods);
-    });
-    scan.onChange = () => this.showScan();
     // The NCDXF beacon scan: the beacon bands in a dialog, then Start (D64 point 10).
     this.beaconButton.addEventListener("click", () => {
       if (beacons.running) {
@@ -11329,15 +11405,78 @@ class PropagationWindow {
     this.showScan();
   }
 
+  // A band scan's button and its dialog; `id` begins the names of their elements.
+  private installScan(scan: BandScan, id: string, seconds: (bands: number, units: number) => number): void {
+    const { name, unit, max, dials } = scan.kind;
+    const dialog = el<HTMLDialogElement>(`${id}-dialog`);
+    const bandBoxes = el<HTMLElement>(`${id}-bands`);
+    const units = el<HTMLInputElement>(`${id}-periods`);
+    const go = el<HTMLButtonElement>(`${id}-go`);
+    const chosenBands = (): string[] =>
+      Array.from(bandBoxes.querySelectorAll<HTMLInputElement>("input:checked")).map((i) => i.value);
+    const valid = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= max;
+    // How long what is chosen takes; Start only with something to scan.
+    const showTime = (): void => {
+      const bands = chosenBands().length;
+      const n = Number(units.value);
+      el<HTMLElement>(`${id}-time`).textContent =
+        bands === 0
+          ? "nothing chosen"
+          : valid(n)
+            ? `about ${Math.ceil(seconds(bands, n) / 60)} min in all`
+            : `${unit}s on a band: 1 to ${max}`;
+      go.disabled = bands === 0 || !valid(n);
+    };
+    el<HTMLButtonElement>(`${id}-start`).addEventListener("click", () => {
+      if (scan.running) {
+        scan.stop("Stop scan");
+        return;
+      }
+      const chosen = scan.chosenBands;
+      bandBoxes.replaceChildren(
+        ...Object.keys(dials).map((band) => {
+          const label = document.createElement("label");
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.value = band;
+          input.checked = chosen.includes(band);
+          label.append(input, ` ${band}`);
+          return label;
+        }),
+      );
+      units.value = String(scan.chosenPeriods);
+      showTime();
+      dialog.showModal();
+    });
+    dialog.addEventListener("input", showTime);
+    el<HTMLButtonElement>(`${id}-cancel`).addEventListener("click", () => dialog.close());
+    go.addEventListener("click", () => {
+      const bands = chosenBands();
+      dialog.close();
+      if (bands.length === 0) {
+        errorBox.show(`${name}: choose at least one band`);
+        return;
+      }
+      const n = Number(units.value);
+      if (!valid(n)) {
+        errorBox.show(`${name}: ${unit}s on a band must be 1 to ${max}`);
+        return;
+      }
+      void scan.start(bands, n);
+    });
+    scan.onChange = () => this.showScan();
+  }
+
   private setOpen(open: boolean): void {
     // Closing during the scan stops it, after a warning (owner's decision 2026-11-27).
-    if (!open && this.scan.running) {
-      const where = `${this.scan.bands[this.scan.index]}, period ${Math.min(this.scan.periods + 1, this.scan.wanted)}/${this.scan.wanted}`;
+    for (const scan of [this.scan, this.wspr]) {
+      if (open || !scan.running) continue;
+      const where = `${scan.bands[scan.index]}, ${scan.kind.unit} ${Math.min(scan.periods + 1, scan.wanted)}/${scan.wanted}`;
       const ok = window.confirm(
-        `The FT8 band scan is running (band ${where}). Closing the window stops it, and the radio goes back to the frequency, mode, PRE/ATT and RF gain from before the scan. Close?`,
+        `The ${scan.kind.name} is running (band ${where}). Closing the window stops it, and the radio goes back to the frequency, mode, PRE/ATT and RF gain from before the scan. Close?`,
       );
       if (!ok) return;
-      this.scan.stop("the Propagation window was closed");
+      scan.stop("the Propagation window was closed");
     }
     if (!open && this.beacons.running) {
       const ok = window.confirm(
@@ -11375,6 +11514,7 @@ class PropagationWindow {
 
   private tick(): void {
     this.clock.textContent = `${new Date().toISOString().slice(11, 19)} UTC`;
+    if (this.wspr.running) this.showScanState(this.wspr, "wspr", "Scan WSPR"); // its slots are long
   }
 
   // ---- Heard by (D70; owner's decision 2026-12-14)
@@ -11478,6 +11618,12 @@ class PropagationWindow {
     return this.heardBy.on ? this.heard : this.scan.stations.values();
   }
 
+  // Those the WSPR scan heard: with marks of their own, and not in the field
+  // (they send with far less power than FT8 stations).
+  private wsprStations(): Iterable<ScanStation> {
+    return this.heardBy.on ? [] : this.wspr.stations.values();
+  }
+
   // The band whose field is drawn; with one band only, "all" is that band.
   private fieldBand(): string | null {
     if (this.viewBand !== null || !this.heardBy.on) return this.viewBand;
@@ -11485,11 +11631,48 @@ class PropagationWindow {
     return bands.size === 1 ? [...bands][0] : null;
   }
 
+  private showScanState(scan: BandScan, id: string, label: string): void {
+    const button = el<HTMLButtonElement>(`${id}-start`);
+    button.textContent = scan.running ? "Stop scan" : label;
+    button.classList.toggle("active", scan.running);
+    el<HTMLElement>(`${id}-state`).textContent = scan.progress();
+  }
+
+  // The whole result of the last WSPR scan, the farthest first.
+  private showWsprList(): void {
+    const km = new Map<ScanStation, number | null>();
+    for (const st of this.wspr.stations.values()) {
+      const at = this.home === null ? null : this.placeOf(st);
+      km.set(st, at === null || this.home === null ? null : distanceKm(this.home, at));
+    }
+    const shown = [...km.keys()]
+      .filter((st) => this.shows(st.band))
+      .sort((a, b) => (km.get(b) ?? 0) - (km.get(a) ?? 0) || a.call.localeCompare(b.call));
+    el<HTMLElement>("wspr-list-title").hidden = this.wspr.stations.size === 0;
+    el<HTMLElement>("wspr-list-wrap").hidden = this.wspr.stations.size === 0;
+    el<HTMLElement>("wspr-list").replaceChildren(
+      ...shown.map((st) => {
+        const tr = document.createElement("tr");
+        const cell = (text: string): HTMLTableCellElement => {
+          const td = document.createElement("td");
+          td.textContent = text;
+          return td;
+        };
+        const away = km.get(st) ?? null;
+        const band = cell(st.band);
+        band.style.color = BAND_COLOURS[st.band] ?? "";
+        // A distance to a place guessed from the callsign is marked.
+        const far = away === null ? "" : `${st.grid === null ? "~" : ""}${Math.round(away)}`;
+        tr.append(cell(st.call), countryCell(st.call), cell(st.grid ?? ""), cell(far), band, cell(st.dbm === undefined ? "" : dbmText(st.dbm)), cell(signedDb(st.snr)), cell(new Date(st.at).toISOString().slice(11, 16)));
+        return tr;
+      }),
+    );
+  }
+
   // The scan's progress, the stations without a locator, and the map.
   private showScan(): void {
-    this.scanButton.textContent = this.scan.running ? "Stop scan" : "Scan FT8 bands";
-    this.scanButton.classList.toggle("active", this.scan.running);
-    this.scanState.textContent = this.scan.progress();
+    this.showScanState(this.scan, "scan", "Scan FT8 bands");
+    this.showScanState(this.wspr, "wspr", "Scan WSPR");
     this.beaconButton.textContent = this.beacons.running ? "Stop scan" : "Scan beacons";
     this.beaconButton.classList.toggle("active", this.beacons.running);
     this.beaconState.textContent = this.beacons.progress();
@@ -11517,6 +11700,7 @@ class PropagationWindow {
     );
     this.showBeaconList();
     this.showMapBands();
+    this.showWsprList();
     if (!this.box.hidden) {
       this.drawMap();
       this.showBands();
@@ -11532,9 +11716,9 @@ class PropagationWindow {
     return guess === null ? null : { lat: guess.lat, lon: guess.lon, approx: guess.area };
   }
 
-  // The bands either scan covered, in the order of the band table.
+  // The bands the scans covered, in the order of the band table.
   private scannedBands(): string[] {
-    const scanned = new Set([...this.scan.bands, ...[...this.beacons.heard.values()].map((h) => h.band)]);
+    const scanned = new Set([...this.scan.bands, ...this.wspr.bands, ...[...this.beacons.heard.values()].map((h) => h.band)]);
     return SPOT_BANDS.map(([name]) => name).filter((band) => scanned.has(band));
   }
 
@@ -11584,6 +11768,7 @@ class PropagationWindow {
           this.showMapBands();
           this.hideMapTip();
           if (this.heardBy.on) this.showHeardList();
+          this.showWsprList();
           this.drawMap();
         });
         return button;
@@ -11688,9 +11873,6 @@ class PropagationWindow {
       const band = spotBand(spot.freq_khz);
       if (band !== null) spots.set(band, (spots.get(band) ?? 0) + 1);
     }
-    const heard = new Map<string, number[]>(); // the stations' SNR on each band
-    for (const st of this.scan.stations.values()) heard.set(st.band, [...(heard.get(st.band) ?? []), st.snr]);
-    const scanned = new Set(this.scan.bands);
     const cell = (text: string, grade: Grade | "estimate" | null, title: string): HTMLTableCellElement => {
       const td = document.createElement("td");
       td.textContent = text;
@@ -11724,19 +11906,34 @@ class PropagationWindow {
         return cell(String(n), countGrade(n), `${b}: ${n} spot${n === 1 ? "" : "s"} by spotters in ${area} in 30 min`);
       }),
     );
-    const scanRow = rowOf(
+    const stationRow = (scan: BandScan, label: string, title: string): HTMLTableRowElement => {
+      const heard = new Map<string, number[]>(); // the stations' SNR on each band
+      for (const st of scan.stations.values()) heard.set(st.band, [...(heard.get(st.band) ?? []), st.snr]);
+      const scanned = new Set(scan.bands);
+      return rowOf(
+        label,
+        title,
+        bands.map((b) => {
+          if (!scanned.has(b)) return cell("—", null, `${b}: not in the last scan`);
+          // The median SNR in the table (owner's choice 2026-11-27), the rest in its tooltip.
+          const snrs = (heard.get(b) ?? []).sort((x, y) => x - y);
+          const n = snrs.length;
+          if (n === 0) return cell("0", countGrade(0), `${b}: no station heard`);
+          const median = n % 2 === 1 ? snrs[(n - 1) / 2] : (snrs[n / 2 - 1] + snrs[n / 2]) / 2;
+          const title = `${b}: ${n} station${n === 1 ? "" : "s"} heard, median ${signedDb(median)} dB, best ${signedDb(snrs[n - 1])} dB, weakest ${signedDb(snrs[0])} dB`;
+          return cell(`${n} (${signedDb(median)})`, countGrade(n), title);
+        }),
+      );
+    };
+    const scanRow = stationRow(
+      this.scan,
       "FT8 scan",
       "Stations heard on each band by the last FT8 band scan, and their median SNR (green 10+, yellow 3-9, red 0-2)",
-      bands.map((b) => {
-        if (!scanned.has(b)) return cell("—", null, `${b}: not in the last scan`);
-        // The median SNR in the table (owner's choice 2026-11-27), the rest in its tooltip.
-        const snrs = (heard.get(b) ?? []).sort((x, y) => x - y);
-        const n = snrs.length;
-        if (n === 0) return cell("0", countGrade(0), `${b}: no station heard`);
-        const median = n % 2 === 1 ? snrs[(n - 1) / 2] : (snrs[n / 2 - 1] + snrs[n / 2]) / 2;
-        const title = `${b}: ${n} station${n === 1 ? "" : "s"} heard, median ${signedDb(median)} dB, best ${signedDb(snrs[n - 1])} dB, weakest ${signedDb(snrs[0])} dB`;
-        return cell(`${n} (${signedDb(median)})`, countGrade(n), title);
-      }),
+    );
+    const wsprRow = stationRow(
+      this.wspr,
+      "WSPR",
+      "Stations heard on each band by the last WSPR band scan, and their median SNR (green 10+, yellow 3-9, red 0-2); most send with 5 W or less. The whole result is under the map (beside it in a wide window)",
     );
     // The last beacon scan in short: beacons heard and the weakest power heard.
     const beaconBands = new Set(BEACON_BANDS.map((x) => x.band));
@@ -11774,7 +11971,7 @@ class PropagationWindow {
       bands.map((b, i) => estimateCell(b, estimates[i]?.lp ?? null, "long path")),
     );
     longRow.className = "band-estimate-row";
-    this.bandTable.replaceChildren(head, clusterRow, scanRow, beaconRow, estimateRow, longRow);
+    this.bandTable.replaceChildren(head, clusterRow, scanRow, wsprRow, beaconRow, estimateRow, longRow);
   }
 
   private showSolar(): void {
@@ -11878,7 +12075,7 @@ class PropagationWindow {
     // A finger is less precise than a mouse.
     const reach = (e.pointerType === "mouse" ? 6 : 14) * point.perPx;
     const near: ScanStation[] = [];
-    for (const st of this.mapStations()) {
+    for (const st of [...this.mapStations(), ...this.wsprStations()]) {
       const at = this.shows(st.band) ? this.placeOf(st) : null;
       if (at === null) continue;
       const sx = ((at.lon + 180) / 360) * MAP_WIDTH;
@@ -11928,7 +12125,7 @@ class PropagationWindow {
       const km = at === null || this.home === null ? "" : `, ${at.approx === null ? "" : "~"}${Math.round(distanceKm(this.home, at))} km`;
       const time = new Date(st.at).toISOString().slice(11, 16);
       const where = at?.approx != null ? `approx. ${at.approx} (no locator sent)` : (st.grid ?? "");
-      return `${st.band} ${st.call} — ${countryOf(st.call.split("-")[0]) ?? "country unknown"}, ${where}, ${signedDb(st.snr)} dB, ${time} UTC${km}`;
+      return `${st.band} ${st.call} — ${countryOf(st.call.split("-")[0]) ?? "country unknown"}, ${where}, ${st.dbm === undefined ? "" : `WSPR ${dbmText(st.dbm)}, `}${signedDb(st.snr)} dB, ${time} UTC${km}`;
     });
     if (near.length > MAP_TIP_MAX) lines.push(`+${near.length - MAP_TIP_MAX} more`);
     lines.unshift(...beaconLines);
@@ -12068,6 +12265,27 @@ class PropagationWindow {
         ctx.strokeStyle = BAND_COLOURS[st.band] ?? "#fff";
         ctx.lineWidth = 1;
         ctx.strokeRect(x(at.lon) - 2.5, y(at.lat) - 2.5, 5, 5);
+      }
+    }
+    // Those of the WSPR scan: a diamond in the same way.
+    for (const st of this.wsprStations()) {
+      const at = this.shows(st.band) ? this.placeOf(st) : null;
+      if (at === null) continue;
+      const cx = x(at.lon);
+      const cy = y(at.lat);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 4);
+      ctx.lineTo(cx + 4, cy);
+      ctx.lineTo(cx, cy + 4);
+      ctx.lineTo(cx - 4, cy);
+      ctx.closePath();
+      if (at.approx === null) {
+        ctx.fillStyle = BAND_COLOURS[st.band] ?? "#fff";
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = BAND_COLOURS[st.band] ?? "#fff";
+        ctx.lineWidth = 1;
+        ctx.stroke();
       }
     }
     // The DX cluster's spots of the last 30 minutes: a small cross in the

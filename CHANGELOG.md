@@ -15,6 +15,21 @@ section 11:
 
 ## [Unreleased]
 
+### Added
+
+- Propagation: **Scan WSPR**. On each band chosen (160-10 m) the radio listens
+  for one to five 2-minute WSPR slots (three by default, about 6 minutes a
+  band) in U-D with PRE and ATT off and RF gain 50 %, and afterwards goes back
+  as it was. The stations heard, most of them beacons with a few watts or
+  less, go on the map (diamonds), in a row of the band table and in a list with
+  the locator, the distance and the power they say they send. Decoded in the
+  browser; nothing is transmitted or reported to WSPRnet.
+
+### Fixed
+
+- Propagation: a scan started while another scan was running brought back RF
+  gain 50 % at its end, not the value from before the first one.
+
 ### Changed
 
 - DX cluster: on a paused page a click on a spot only tunes the radio and sets

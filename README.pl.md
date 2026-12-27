@@ -160,7 +160,11 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   PRE i ATT i RF gain 50 %, czyta znak każdego beacona i jego kreski 100, 10, 1 i 0,1 W,
   pokazuje na mapie, które beacony było słychać i do jakiej mocy, a potem
   przywraca ustawienia radia. (remoteG90ctl nie jest powiązany z NCDXF ani
-  IARU i nie jest przez nie zatwierdzony.) Na mapie do
+  IARU i nie jest przez nie zatwierdzony.) **Przegląd pasm WSPR** (też
+  uruchamiany tylko z tego okna) słucha od jednej do pięciu 2-minutowych
+  szczelin WSPR na każdym paśmie z tymi samymi ustawieniami, pokazuje usłyszane
+  stacje na mapie i na liście z odległością i podaną przez nie mocą, a potem
+  przywraca ustawienia radia; tylko odbiór, nic nie trafia do WSPRnet. Na mapie do
   każdego usłyszanego beacona biegnie linia, a dla jednego pasma (przełącznik
   nad mapą: jedno pasmo albo wszystkie) pole wokół stacji z przeglądu FT8 ma
   kolor według usłyszanego SNR.

@@ -100,17 +100,20 @@ export const MAX_FROM_CLOCK_MS = 5000;
 export const DECODE_AT_MS = { FT8: 13600, FT4: 6000 };
 // Collects audio frames (sequence number + samples) into cycles for the decoder.
 export class CycleCollector {
-    constructor(mode, sampleRate = 48000) {
+    constructor(mode, sampleRate = 48000, 
+    // Of a mode without a window of its own (the WSPR band scan).
+    timing = { cycleMs: CYCLE_MS[mode], decodeAtMs: DECODE_AT_MS[mode] }) {
         this.mode = mode;
         this.sampleRate = sampleRate;
+        this.timing = timing;
         this.anchor = null;
         this.start = null; // UTC ms of the cycle being filled
         this.filled = 0;
         this.sent = false; // this cycle went to the decoder
         this.onCycle = () => { };
-        this.cycleSamples = (CYCLE_MS[mode] * sampleRate) / 1000;
+        this.cycleSamples = (timing.cycleMs * sampleRate) / 1000;
         this.buffer = new Float32Array(this.cycleSamples);
-        this.decodeAt = (DECODE_AT_MS[mode] * sampleRate) / 1000;
+        this.decodeAt = (timing.decodeAtMs * sampleRate) / 1000;
     }
     setClock(clock) {
         this.anchor = clock;
@@ -124,7 +127,7 @@ export class CycleCollector {
         if (anchor === null)
             return; // no time yet
         const perMs = this.sampleRate / 1000;
-        const cycleMs = CYCLE_MS[this.mode];
+        const cycleMs = this.timing.cycleMs;
         let timeMs = anchor.utcMs + (seq - anchor.seq) * FRAME_MS;
         if (Math.abs(timeMs - anchor.utcMs) > MAX_FROM_CLOCK_MS)
             return; // an earlier stream

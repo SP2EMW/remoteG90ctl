@@ -156,7 +156,12 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   28.200 MHz) with PRE and ATT off and RF gain 50 %, reads each beacon's callsign and its
   100, 10, 1 and 0.1 W dashes, shows on the map which beacons were heard and
   down to which power, and then puts the radio back as it was. (remoteG90ctl
-  is not affiliated with or endorsed by the NCDXF or the IARU.) On the map
+  is not affiliated with or endorsed by the NCDXF or the IARU.) The **WSPR
+  band scan** (also started only from this window) listens for one to five
+  2-minute WSPR slots on each band with the same settings, shows the stations
+  heard on the map and in a list with the distance and the power they say they
+  send, and then puts the radio back as it was; receive only, nothing is
+  reported to WSPRnet. On the map
   a line runs to each beacon heard, and for one band (a switch above the
   map: one band or all) a field around the FT8 scan's stations is colored by
   the SNR heard.
