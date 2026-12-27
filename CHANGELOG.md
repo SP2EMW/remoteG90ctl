@@ -26,6 +26,13 @@ section 11:
   100 ms it took a quarter of an hour, now a little over two minutes. On a link
   with gaps every few minutes there may be slightly more silence for the
   shorter delay; the first value of "buffer" keeps it larger.
+- Propagation: in a wide window (e.g. filling the page) the lists of "Heard by"
+  and of the scans are beside the map, which gets the whole height.
+
+### Fixed
+
+- Propagation: the map no longer shrinks as the lists fill up. In a narrow window
+  a list under the map has its full height from the start and scrolls.
 
 ## [0.15.0rc1] — 2026-12-26
 
