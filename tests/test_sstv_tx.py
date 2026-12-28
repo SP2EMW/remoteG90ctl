@@ -289,9 +289,10 @@ async def test_power_above_the_installations_limit_is_refused(web: Any) -> None:
     system.core._config = dataclasses.replace(
         config, safety=dataclasses.replace(config.safety, max_rf_power_w=12.0)
     )
-    set_watts(system, 13)
+    set_watts(system, 12)
     picture = await upload(client, ROBOT36)
     lease = await lease_of(ws)
+    set_watts(system, 13)  # turned up on the radio after the lease was granted (D44)
     refused = await ask(ws, "sstv_start", lease=lease, picture=picture["picture"])
     assert refused["error"] == "power_too_high"
     assert "at most 12 W" in refused["message"]

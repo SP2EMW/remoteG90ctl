@@ -95,7 +95,9 @@ allow_atu_tune = false
 # Highest RF power (watts, 1-20) a client may set over CAT (CI-V 14 0A,
 # decisions.md D44). Left out: setting the power is refused. The guard does
 # not read the value; this limit is the server's. Changing the power is refused
-# while transmitting.
+# while transmitting. With a limit, a browser's transmission and any antenna
+# tuning are refused while the radio itself is set to more, or while the setting
+# cannot be read, and a browser's transmission ends when it is turned up above.
 # max_rf_power_w = 10
 
 # Lease timing (AGENTS.md rule 4). These are upper limits: shorter values are

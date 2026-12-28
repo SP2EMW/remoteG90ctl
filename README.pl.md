@@ -292,9 +292,12 @@ projekt:
 - Poza dzierżawą żaden dźwięk nie trafia do radia, przeglądarka może nadawać
   tylko w pasmach amatorskich Twojego regionu ITU.
 - Program nigdy nie ustawi mocy większej, niż pozwala konfiguracja
-  (`safety.max_rf_power_w`; bez tego klucza w ogóle jej nie ustawia). Przed
-  nadawaniem mocy **nie** sprawdza, poza SSTV: w eter idzie to, co jest
-  ustawione w samym radiu.
+  (`safety.max_rf_power_w`; bez tego klucza w ogóle jej nie ustawia). Gdy
+  limit jest ustawiony, strona nie nadaje ani nie stroi anteny, dopóki w samym
+  radiu jest ustawione więcej, a nadawanie kończy się po podkręceniu mocy ponad
+  limit, zwykle w ciągu sekundy lub dwóch. **Bez limitu nic nie jest
+  sprawdzane** (poza SSTV), a PTT na mikrofonie radia nie jest sprawdzane
+  nigdy. To nie jest zabezpieczenie wzmacniacza: wysterowanie ustawiaj ostrożnie.
 
 **A mimo to ryzyko nie jest zerowe.** G90 nie ma własnego ogranicznika czasu
 nadawania, a na linii PTT nie ma sprzętowego timera — cała ochrona to

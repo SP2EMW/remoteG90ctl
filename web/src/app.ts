@@ -2485,6 +2485,12 @@ const BLINK_MAX_HZ = 3;
 // Lines merged into one sent line per speed (server/waterfall.py SPEEDS).
 const SPEED_MERGE: Record<string, number> = { fast: 1, medium: 2, slow: 4, slower: 10, slowest: 20 };
 
+// Why a transmission ended (tx_ended): the server's own words when it sends
+// them (the power above the limit, D44), else the reason's code.
+function endReason(message: ServerMessage): string {
+  return typeof message.message === "string" ? message.message : String(message.reason);
+}
+
 // Speed options as lines per second, from the server's iq.line_rate.
 function showSpeedLabels(lineRate: number): void {
   for (const option of Array.from(el<HTMLSelectElement>("waterfall-speed").options)) {
@@ -4397,7 +4403,7 @@ function installTxControls(connection: Connection): void {
     } else if (message.event === "tx_ended" && message.lease === lease) {
       lease = null; // the server or guard ended it (limit, silence, error)
       stopCall("");
-      end(`transmission ended: ${String(message.reason)}`);
+      end(`transmission ended: ${endReason(message)}`);
     } else if (message.ok === false && txRequestId !== 0 && message.id === txRequestId) {
       stopCall("");
       end(""); // the error window shows the refusal (Radio.handle)
@@ -6121,7 +6127,7 @@ class Js8Window {
       else if (message.event === "tx_ended") {
         this.lease = null;
         this.sentWaiter?.(false);
-        this.halt(`JS8 transmission ended: ${String(message.reason)}`);
+        this.halt(`JS8 transmission ended: ${endReason(message)}`);
       }
     });
     // The operator watchdog (AGENTS.md section 10): nothing after 6 minutes without a click or key.
@@ -7332,7 +7338,7 @@ class DigitalReceiver {
         this.showNext();
       } else if (message.event === "tx_ended") {
         this.lease = null;
-        this.halt(`FT8/FT4 transmission ended: ${String(message.reason)}`);
+        this.halt(`FT8/FT4 transmission ended: ${endReason(message)}`);
       }
     });
     this.radio.digitalActive = () => this.collector !== null;
@@ -8477,7 +8483,7 @@ class RttyReceiver {
         await released;
       });
     } else if (message.event === "tx_ended") {
-      this.cleanup(`RTTY transmission ended: ${String(message.reason)}`);
+      this.cleanup(`RTTY transmission ended: ${endReason(message)}`);
     }
   }
 
@@ -9206,7 +9212,7 @@ class PskWindow {
         await released;
       });
     } else if (message.event === "tx_ended") {
-      this.cleanup(`PSK transmission ended: ${String(message.reason)}`);
+      this.cleanup(`PSK transmission ended: ${endReason(message)}`);
     }
   }
 
@@ -9997,7 +10003,7 @@ class SstvWindow {
       void this.connection.request("tx_release", { lease: this.lease });
       this.cleanupTx("");
     } else if (message.event === "tx_ended") {
-      this.cleanupTx(`SSTV transmission ended: ${String(message.reason)}`);
+      this.cleanupTx(`SSTV transmission ended: ${endReason(message)}`);
     }
   }
 
