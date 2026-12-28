@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """GuardCore: lease, hard limit, lockout, port loss and CI-V forwarding."""
 
-import json
 import logging
 from pathlib import Path
 
@@ -18,7 +17,7 @@ from remoteg90ctl.civ import (
 )
 from remoteg90ctl.config import PttLine
 from remoteg90ctl.guard.core import PortState
-from remoteg90ctl.guard.state import LOCKOUT_FILE, RUNNING_FILE
+from remoteg90ctl.guard.state import RUNNING_FILE
 from remoteg90ctl.serial_port import INACTIVE, LineState
 from remoteg90ctl.sim import SimulatedRadio, SimulatedSerialPort
 
@@ -161,27 +160,6 @@ def test_hard_limit_releases_despite_renewals_and_locks(h: Harness) -> None:
     assert unlock["was_locked"] is True
     assert h.tx_events("tx_unlock")[0]["previous_reason"] == "hard_limit"
     assert h.tx_request()["ok"]
-
-
-def test_hard_limit_persists_lockout_before_release(h: Harness) -> None:
-    h.start_tx()
-    lockout_file = h.config.guard.state_dir / LOCKOUT_FILE
-    seen: list[bool] = []
-    original = h.port.set_lines
-
-    def spy(state: LineState) -> None:
-        if state == INACTIVE:
-            seen.append(json.loads(lockout_file.read_text()) if lockout_file.exists() else None)
-        original(state)
-
-    h.port.set_lines = spy  # type: ignore[method-assign]
-    h.clock.advance(180)
-    h.core.poll()
-    assert seen
-    # What the file says, not only that it exists (it may hold an older unlock).
-    assert seen[0] is not None
-    assert seen[0]["locked"] is True
-    assert seen[0]["reason"] == "hard_limit"
 
 
 def test_shorter_hard_limit(tmp_path: Path) -> None:

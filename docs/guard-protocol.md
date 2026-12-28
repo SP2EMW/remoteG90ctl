@@ -366,7 +366,8 @@ transmission interrupted by a crash is counted until the restart. A
 ## State directory
 
 `guard.state_dir` holds `tx_history.json` (duty cycle, above), `lockout.json` (persistent lockout, written atomically
-before PTT is released on the hard limit) and `running.json` (present while
+right after PTT is released on the hard limit; until then `running.json` stands
+for it) and `running.json` (present while
 the guard runs; records whether a transmission is active and, if so, its
 lease, source, frequency and start time, or an antenna tuning whose end has
 not been seen, `tuning`). Finding

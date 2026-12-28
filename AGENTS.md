@@ -73,7 +73,7 @@ maintainer, recorded in `docs/decisions.md`.
 12. **The systemd watchdog "alive" signal comes only from the guard's safety loop** — the same loop that checks lease expiry and the hard limit — and only after a complete pass. Never from a separate thread, timer or event loop that would keep running while the safety loop is stuck. A stuck loop = no signal = systemd kills the process and the kernel (HUPCL) drops the lines.
 13. **A guard restart never restores a transmission and never clears a lockout.**
     - After a start the guard has no active lease and accepts no "continuation" of a previous one.
-    - The lockout after the hard limit is **persistent**: written to disk (atomically, `fsync`) before PTT is released for the limit, and read at start. Only an explicit `tx_unlock` clears it.
+    - The lockout after the hard limit is **persistent**: written to disk (atomically, `fsync`) as soon as PTT is down, and read at start. No write comes before the release (a disk that hangs must not keep the radio transmitting), and a guard that dies before the lockout is written starts locked all the same. Only an explicit `tx_unlock` clears it.
     - If the state file cannot be read or is corrupt, the guard starts **locked**.
     - Every start after an unclean end (crash, watchdog kill) is recorded in the TX log and the log.
 14. **Transmitting requires a confirmed safe port state.** The guard accepts `tx_request` only when the port is open and DTR/RTS have been set inactive and that state is confirmed. Losing the port (USB unplugged, I/O error) → the lease ends at once, TX is blocked until the port has been reopened safely, and the TX log gets an entry.
