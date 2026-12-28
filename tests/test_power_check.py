@@ -195,6 +195,68 @@ async def test_turning_the_power_up_ends_the_transmission(web: Any) -> None:  # 
     await ws.close()
 
 
+async def test_at_the_limit_the_transmission_goes_on(
+    web: Any,  # noqa: F811
+    monkeypatch: Any,
+) -> None:
+    system, client, _, _ = web
+    limit(system)
+    set_watts(system, 5)
+    ws = await client.ws_connect("/ws", headers=OURS)
+    lease = await lease_of(ws)
+    reads = count_reads(system, monkeypatch)
+    async with watching(system):
+        while len(reads) < 5:
+            assert (await ask(ws, "tx_renew", lease=lease))["ok"]
+            await asyncio.sleep(0.02)
+    assert system.ptt_active
+    assert (await ask(ws, "tx_release", lease=lease))["ok"]
+    await ws.close()
+
+
+async def test_the_watch_spares_the_reading_before_ptt(
+    web: Any,  # noqa: F811
+    monkeypatch: Any,
+) -> None:
+    system, client, _, _ = web
+    limit(system)
+    set_watts(system, 5)
+    ws = await page(client)
+    reads = count_reads(system, monkeypatch)
+    async with watching(system):
+        await async_wait_for(lambda: len(reads) >= 2)  # so the first one is done
+    reads.clear()
+    granted = await request_tx(ws)
+    assert granted["ok"], granted
+    assert reads == []
+    assert (await ask(ws, "tx_release", lease=granted["lease"]))["ok"]
+    await ws.close()
+
+
+async def test_turned_up_while_starting_the_refusal_says_why(
+    web: Any,  # noqa: F811
+    monkeypatch: Any,
+) -> None:
+    """The watch reads the higher power between the guard's grant and the answer."""
+    system, client, _, _ = web
+    limit(system)
+    set_watts(system, 5)
+    ws = await page(client)
+    real = system.core._web_target_check
+
+    async def check(session: Any, request: Any) -> Any:
+        if system.core._tx is not None:  # the check after the grant
+            await system.core._end_above_the_limit(watts_to_setting(8))
+        return await real(session, request)
+
+    monkeypatch.setattr(system.core, "_web_target_check", check)
+    refused = await request_tx(ws)
+    assert refused["error"] == "power_too_high"
+    assert "set to 8 W" in refused["message"]
+    assert not system.ptt_active
+    await ws.close()
+
+
 async def test_the_cli_test_into_a_dummy_load_is_not_covered(tmp_path: Path) -> None:
     async with running_system(make_config(tmp_path, max_rf_power_w=5)) as system:
         client = await system.client()

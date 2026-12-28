@@ -293,6 +293,8 @@ class _Transmission:
     max_guard_renew_s: float = 0.0
     # Set while the server ends it (the tail is played, then PTT is released).
     ended: asyncio.Event | None = None
+    # Why the server ended it, in words for the operator (the power, D44).
+    end_message: str | None = None
 
 
 def mode_name(mode: Mode) -> str:
@@ -1621,7 +1623,10 @@ class ServerCore:
                 return refusal
         if self._tx is not tx:
             # Ended meanwhile: not granted. Only a card that did not open is
-            # "audio_unavailable"; the guard or the port may end it too.
+            # "audio_unavailable"; the guard or the port may end it too, or the
+            # power turned up above the limit (D44).
+            if tx.end_message is not None:
+                return error(request.id, POWER_TOO_HIGH, tx.end_message)
             if self._audio_failed_for is tx:
                 return error(request.id, AUDIO_UNAVAILABLE, "the sound card did not open")
             return error(request.id, UNKNOWN_LEASE, "the transmission ended while starting")
@@ -1714,7 +1719,8 @@ class ServerCore:
         if setting_whole_watts(level) <= limit:
             return
         logger.warning("tx_power_too_high", extra=kv(level=level, limit_w=limit))
-        await self._end_tx(tx, notify_reason=POWER_TOO_HIGH, message=self._too_high(level, limit))
+        tx.end_message = self._too_high(level, limit)
+        await self._end_tx(tx, notify_reason=POWER_TOO_HIGH)
 
     async def _web_target_check(
         self, session: Session, request: Request
@@ -2371,9 +2377,7 @@ class ServerCore:
             return None  # being released: over for its owner
         return tx
 
-    async def _end_tx(
-        self, tx: _Transmission, *, notify_reason: str | None, message: str | None = None
-    ) -> None:
+    async def _end_tx(self, tx: _Transmission, *, notify_reason: str | None) -> None:
         """Release a transmission at the guard; optionally tell the owner why."""
         if self._tx is not tx:
             return
@@ -2392,13 +2396,11 @@ class ServerCore:
                 await self.tx_audio.wait_closed()
         finally:  # also when cancelled: the guard is always told
             try:
-                await self._release(tx, notify_reason, message)
+                await self._release(tx, notify_reason)
             finally:
                 tx.ended.set()
 
-    async def _release(
-        self, tx: _Transmission, notify_reason: str | None, message: str | None
-    ) -> None:
+    async def _release(self, tx: _Transmission, notify_reason: str | None) -> None:
         if self._tx is not tx:
             return  # the guard has ended it meanwhile, and the owner knows
         self._tx = None
@@ -2406,7 +2408,7 @@ class ServerCore:
         with contextlib.suppress(GuardUnavailableError):
             await self.guard.request("tx_release", lease=tx.guard_lease)
         if notify_reason is not None and not tx.session.closed:
-            more = {} if message is None else {"message": message}
+            more = {} if tx.end_message is None else {"message": tx.end_message}
             tx.session.send(event("tx_ended", lease=tx.token, reason=notify_reason, **more))
         logger.info("tx_released", extra=kv(source=tx.session.context.source, reason=notify_reason))
 
