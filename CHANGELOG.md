@@ -37,7 +37,8 @@ section 11:
 
 - With `safety.max_rf_power_w` set, the page no longer transmits or tunes the
   antenna while the radio itself is set to more power, or while the setting
-  cannot be read; the message names both values. If the power is turned up above
+  cannot be read; the message names both values, also when the power is turned
+  up at the very start of a transmission. If the power is turned up above
   the limit during a transmission from the page, the transmission ends, usually
   within a second or two. The program does not turn the power down. Until now
   the limit bounded only the power set from the program (and SSTV). Without a
