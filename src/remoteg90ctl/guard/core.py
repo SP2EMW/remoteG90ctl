@@ -925,12 +925,18 @@ class GuardCore:
         self._events.append(event("line_fault", message=detail))
 
     def _enforce_hard_limit(self) -> None:
-        lockout = Lockout(HARD_LIMIT, self._txlog.timestamp())
-        # Persist before releasing PTT (AGENTS.md rule 13); release regardless of the outcome.
-        # If saving fails, the run marker carries the lockout instead (D25.5).
-        self._lockout_unsaved = not self._persist_lockout(lockout)
-        self._lockout = lockout
+        # PTT goes down first: no write may stand between the limit and the
+        # release, a disk that hangs would keep the radio transmitting. The
+        # lockout counts from here on and is "unsaved", so every run marker
+        # written until lockout.json holds it names it, and until the first of
+        # those the marker still says "transmitting": a guard that dies at any
+        # point of this starts locked (AGENTS.md rule 13, D24).
+        self._lockout = lockout = Lockout(HARD_LIMIT, self._txlog.timestamp())
+        self._lockout_unsaved = True
         self._end_lease(EndReason.HARD_LIMIT)
+        self._lockout_unsaved = not self._persist_lockout(lockout)
+        if not self._lockout_unsaved:
+            self._write_marker(tx_active=False)  # no lockout to carry any more
         self._log_tx("lockout", reason=HARD_LIMIT)
 
     def _end_lease(

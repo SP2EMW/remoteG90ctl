@@ -35,6 +35,11 @@ section 11:
 
 ### Safety
 
+- At the 180 s limit the guard now releases PTT first and writes the lockout to
+  the disk afterwards. Until now it waited for the write, so a disk that hung
+  could keep the radio transmitting past the limit. A guard that dies before the
+  lockout is written still starts locked (AGENTS.md rule 13, decisions.md D12).
+
 - With `safety.max_rf_power_w` set, the page no longer transmits or tunes the
   antenna while the radio itself is set to more power, or while the setting
   cannot be read; the message names both values, also when the power is turned

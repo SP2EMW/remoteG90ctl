@@ -53,6 +53,14 @@ hiccup over a VPN. The hard limit protects the radio (20 W, it gets hot) and
 prevents a "forgotten" transmission; the lockout forces a conscious decision.
 The configuration may shorten these values, never lengthen them.
 
+**At the hard limit PTT goes down before anything is written** (owner's
+decision 2026-12-28; before, the lockout was saved first). A disk that hangs
+would otherwise keep the radio transmitting past the limit, and the watchdog
+cannot kill a process stuck in the kernel on a disk operation. The lockout is
+not lost: until `lockout.json` holds it, the run marker on the disk says that a
+transmission is active or names the lockout, and with either the guard starts
+locked. The tests let the guard die before and after every write at the limit.
+
 ## D13. The lease chain reaches the end client
 
 The lease is renewed by the end client (browser, CLI) → server → guard. The
