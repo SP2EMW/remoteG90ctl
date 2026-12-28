@@ -40,6 +40,11 @@ section 11:
   could keep the radio transmitting past the limit. A guard that dies before the
   lockout is written still starts locked (AGENTS.md rule 13, decisions.md D12).
 
+- FT8/FT4, JS8, RTTY, PSK and SSTV audio stops at the sound card the moment the
+  guard's lease runs out, as the voice already did. Until now a little more of
+  it could reach the card before the server heard that the lease had ended; PTT
+  was already released, so it mattered only with VOX on.
+
 - With `safety.max_rf_power_w` set, the page no longer transmits or tunes the
   antenna while the radio itself is set to more power, or while the setting
   cannot be read; the message names both values, also when the power is turned

@@ -547,6 +547,25 @@ def test_no_voice_reaches_the_card_past_the_guards_lease() -> None:
     tx.stop()
 
 
+def test_no_signal_of_the_server_reaches_the_card_past_the_guards_lease() -> None:
+    """FT8, JS8, RTTY, PSK and SSTV as the voice (review 2026-12-28)."""
+    sink = FakeSink()
+    tx = TxAudio(CONFIG, sink_factory=lambda _c: sink)
+    owner = object()
+    tx.start(owner)
+    tx.lease_until(time.monotonic() + 60.0)
+    for _ in range(3):
+        assert tx.feed_pcm(owner, level_frame())
+    wait_for(lambda: len(sink.frames) == 3)  # within the lease: every frame
+    assert tx.dropped == 0
+    tx.lease_until(time.monotonic() - 0.001)
+    for _ in range(5):
+        tx.feed_pcm(owner, level_frame())
+    wait_for(lambda: tx.dropped == 5)
+    assert len(sink.frames) == 3
+    tx.stop()
+
+
 async def test_the_voice_may_play_as_long_as_the_guard_renewed_the_lease(
     web: tuple[System, TestClient[Any, Any], FakeSink],
 ) -> None:

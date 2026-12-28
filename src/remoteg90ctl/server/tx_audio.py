@@ -243,8 +243,9 @@ class TxAudio:
         self._margin = self._margin_min
         self._calm_since = time.monotonic()  # the last time the voice ran dry
         self._surplus_since: float | None = None  # more than the margin waiting since
-        # The voice reaches the card only while the guard's lease is known to
-        # last (``lease_until``); the event that it ended comes a little later.
+        # Audio, the page's or the server's, reaches the card only while the
+        # guard's lease is known to last (``lease_until``); the event that it
+        # ended comes a little later.
         self._lease_until = float("inf")
         self._server_audio = False
         self._queue: FrameQueue = queue.Queue(QUEUE_FRAMES + self._margin_max)
@@ -578,11 +579,11 @@ class TxAudio:
                         gap = _Gap(written_at, self.received, self.dropped)
                         self._ran_dry()
                     continue
+                if time.monotonic() >= self._lease_until:
+                    self.dropped += 1  # PTT may be off already (section 3)
+                    starts = True
+                    continue
                 if not self._server_audio:
-                    if time.monotonic() >= self._lease_until:
-                        self.dropped += 1  # PTT may be off already (section 3)
-                        starts = True
-                        continue
                     frame, starts = self._voice(
                         frames, frame, margin, starts=starts, ending=stop.is_set()
                     )
