@@ -15,6 +15,25 @@ section 11:
 
 ## [Unreleased]
 
+## [0.15.0rc2] — 2026-12-29
+
+A release candidate after 0.15.0rc1: a WSPR band scan, one picture of the
+propagation from all the scans, a limit of repeated calls in FT8/FT4, and
+transmit safety: PTT is released before anything is written to the disk, and
+the power set on the radio itself is checked against the limit.
+
+**When you update:**
+
+- Use the `curl` command (docs/install.md, section 0); have the radio in SSB:
+  the restart keys it for an instant.
+- **Reload every open page**, on the phone too.
+- With `safety.max_rf_power_w` set: turn the radio's power down to the limit,
+  or the page refuses to transmit and to tune the antenna.
+- FT8/FT4 now stops after 6 calls without an answer; "max repeats" in its
+  window changes that.
+
+**Checked only on the simulator**, not on a radio.
+
 ### Added
 
 - Propagation: **Scan WSPR**. On each band chosen (160-10 m) the radio listens
@@ -60,11 +79,6 @@ section 11:
   the limit bounded only the power set from the program (and SSTV). Without a
   limit nothing changes (decisions.md D44).
 
-### Fixed
-
-- Propagation: a scan started while another scan was running brought back RF
-  gain 50 % at its end, not the value from before the first one.
-
 ### Changed
 
 - DX cluster: on a paused page a click on a spot only tunes the radio and sets
@@ -83,6 +97,8 @@ section 11:
 
 - Propagation: the map no longer shrinks as the lists fill up. In a narrow window
   a list under the map has its full height from the start and scrolls.
+- Propagation: a scan started while another scan was running brought back RF
+  gain 50 % at its end, not the value from before the first one.
 
 ## [0.15.0rc1] — 2026-12-26
 
