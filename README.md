@@ -169,12 +169,13 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   (checkboxes FT8, WSPR and beacons choose them; rough for FT8, whose stations
   do not say their power). The checkbox spots shows or hides the DX cluster
   spots.
-  **Heard by** shows on the same map which stations reported your FT8 and FT4
-  signals in the last 12 minutes, and how strong. For it your browser connects
+  The tab **Heard by** shows on a map which stations reported your digital
+  signals (FT8, FT4, JS8, RTTY, PSK31, PSK63, SSTV; checkboxes choose them) in
+  the last 12 minutes, and how strong. For it your browser connects
   to PSK Reporter's live feed (mqtt.pskreporter.info), only after you agree and
   only while the button is on (also with the window closed); the service sees
-  your IP address and callsign. It goes on with Start of FT8/FT4 decoding and
-  off with its Stop. **withdraw consent** takes your agreement back.
+  your IP address and callsign. It goes on with Start of FT8/FT4 or JS8
+  decoding and off with its Stop. **withdraw consent** takes your agreement back.
 - **A station log** per account, with ADIF import and export. To LoTW you
   upload the export with ARRL's TQSL on your own computer ("export ADIF" in
   the Log window, then "Sign and upload" in TQSL, or
