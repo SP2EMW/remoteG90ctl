@@ -28,6 +28,13 @@ section 11:
   (**Disconnect** ends it). Stations
   report FT8, FT4 and JS8 often, the other modes seldom.
 
+### Fixed
+
+- Propagation: when the connection to the server broke during a scan (FT8, WSPR
+  or beacons), the radio stayed on the scan's frequency, in U-D and with RF
+  gain 50 %. Now it goes back as it was before the scan once the connection
+  returns, unless it was changed meanwhile (decisions.md D64).
+
 ## [0.15.0rc2] — 2026-12-29
 
 A release candidate after 0.15.0rc1: a WSPR band scan, one picture of the

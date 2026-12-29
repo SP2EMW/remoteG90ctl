@@ -19,6 +19,7 @@ import { DEFAULT_MACROS, MACRO_SET, savedMacros, composeMacro, usesText, expandM
 import { atMostEvery, SPOT_BANDS, SPOT_MODES, filterModes, recentSpots, SPOTS_KEPT, spotBand, spotMode, spotPskSpeed, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
 import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, scanSeconds, BEACON_DBM, beaconSnr, dbmText, FT8_DBM, fieldPoint, heardWspr, nextSlot, wsprSeconds, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
+import { PutBack } from "./put-back.js";
 import { WSPR_DECODE_AT_MS, WSPR_DIAL_HZ, WSPR_LATE_MS, WSPR_SLOT_MS } from "./wspr.js";
 import { countryOf, otherPlaces } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
@@ -7369,15 +7370,18 @@ async function main() {
     const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
     const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator, account.admin);
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, psk, cw, sstv, account.admin);
-    const scan = new BandScan(FT8_SCAN, radio, listening);
-    const wspr = new BandScan(WSPR_SCAN, radio, listening);
+    const putBack = installPutBack(connection, radio);
+    const scan = new BandScan(FT8_SCAN, radio, listening, putBack);
+    const wspr = new BandScan(WSPR_SCAN, radio, listening, putBack);
     // Every change of a radio setting from the page passes the band scan first:
     // while it runs, it asks whether to stop (owner's decision 2026-11-27).
     const sendToRadio = radio.send;
-    const beacons = new BeaconScan(radio, listening);
+    const beacons = new BeaconScan(radio, listening, putBack);
     radio.send = (type, fields) => {
-        if (scan.allows(type) && wspr.allows(type) && beacons.allows(type))
+        if (scan.allows(type) && wspr.allows(type) && beacons.allows(type)) {
+            putBack.changed(type);
             sendToRadio(type, fields);
+        }
         else
             window.setTimeout(() => radio.revertControls(), 0); // the controls as the radio is
     };
@@ -10178,6 +10182,36 @@ const SCAN_STALL_MS = 10000; // no audio this long: the scan ends
 // what that one had to, not the settings of that scan (the radio may not have
 // reported the ones put back yet).
 let lastPutBack = null;
+// Puts the radio back after a scan, after a broken connection too (put-back.ts).
+function installPutBack(connection, radio) {
+    const putBack = new PutBack(async () => {
+        const answer = await connection.request("get_frequency");
+        return answer.ok === true && typeof answer.hz === "number" ? answer.hz : null;
+    }, (before) => {
+        if (before.hz !== null)
+            radio.tuneTo(before.hz, before.mode !== null);
+        if (before.mode !== null)
+            radio.requestMode(before.mode); // review 2026-11-30, B3
+        if (before.frontEnd !== "")
+            radio.send("set_front_end", { state: before.frontEnd });
+        radio.send("set_rf_gain", { percent: before.rfGain });
+    }, (text) => errorBox.show(text, "info"));
+    const opened = connection.onOpen;
+    connection.onOpen = () => {
+        opened();
+        putBack.connected();
+    };
+    const closed = connection.onClose;
+    connection.onClose = () => {
+        closed();
+        putBack.disconnected();
+    };
+    connection.eventHandlers.push((message) => {
+        if (message.event === "radio_settings_restored")
+            putBack.settingsRestored();
+    });
+    return putBack;
+}
 const FT8_SCAN = {
     name: "FT8 band scan",
     window: "scan",
@@ -10222,10 +10256,11 @@ const WSPR_SCAN = {
     unitsKey: "wsprscan.slots",
 };
 class BandScan {
-    constructor(kind, radio, listening) {
+    constructor(kind, radio, listening, putBack) {
         this.kind = kind;
         this.radio = radio;
         this.listening = listening;
+        this.putBack = putBack;
         this.running = false;
         this.bands = [];
         this.index = 0;
@@ -10397,7 +10432,8 @@ class BandScan {
         if (this.running || txGate.busy())
             return;
         const audio = this.listening.audio;
-        this.before = putBack ?? { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState, rfGain };
+        const notYet = this.putBack.take(); // the connection broke before the last scan's end
+        this.before = putBack ?? notYet ?? { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState, rfGain };
         this.closeWorker?.(); // of the scan before
         this.bandOf.clear();
         this.bands = bands;
@@ -10531,6 +10567,7 @@ class BandScan {
     end() {
         this.running = false;
         window.clearInterval(this.stallTimer);
+        const left = [this.dial, this.radio.reportedFrequencyHz];
         this.dial = null;
         this.collector = null;
         const audio = this.listening?.audio;
@@ -10558,15 +10595,7 @@ class BandScan {
         this.before = null;
         if (before !== null) {
             lastPutBack = before;
-            this.asking = true;
-            if (before.hz !== null)
-                this.radio.tuneTo(before.hz, before.mode !== null);
-            if (before.mode !== null)
-                this.radio.requestMode(before.mode); // review 2026-11-30, B3
-            if (before.frontEnd !== "")
-                this.radio.send("set_front_end", { state: before.frontEnd });
-            this.radio.send("set_rf_gain", { percent: before.rfGain });
-            this.asking = false;
+            this.putBack.put(before, left, this.kind.name);
         }
         this.save();
         if (this.bandOf.size === 0)
@@ -10628,9 +10657,10 @@ const FIELD_OPACITY = 0.75; // of the FT8 SNR field where many stations were hea
 const BEACON_MARK_STEP = 9; // map pixels between a beacon's band circles
 const BEACON_SLOTS_MAX = BEACON_SLOTS + 6; // slots lost (audio gaps) are waited for this long
 class BeaconScan {
-    constructor(radio, listening) {
+    constructor(radio, listening, putBack) {
         this.radio = radio;
         this.listening = listening;
+        this.putBack = putBack;
         this.running = false;
         this.bands = [];
         this.index = 0;
@@ -10777,7 +10807,8 @@ class BeaconScan {
         if (this.running || txGate.busy() || scanGate.running())
             return;
         const audio = this.listening.audio;
-        this.before = putBack ?? { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState, rfGain };
+        const notYet = this.putBack.take(); // the connection broke before the last scan's end
+        this.before = putBack ?? notYet ?? { hz: this.radio.frequencyHz, mode: this.radio.intendedMode, frontEnd: this.radio.frontEndState, rfGain };
         this.bands = bands;
         this.heard.clear();
         this.savedAt = null;
@@ -10882,6 +10913,7 @@ class BeaconScan {
     end() {
         this.running = false;
         window.clearInterval(this.stallTimer);
+        const left = [this.dial, this.radio.reportedFrequencyHz];
         this.dial = null;
         this.collector = null;
         const audio = this.listening?.audio;
@@ -10893,15 +10925,7 @@ class BeaconScan {
         this.before = null;
         if (before !== null) {
             lastPutBack = before;
-            this.asking = true;
-            if (before.hz !== null)
-                this.radio.tuneTo(before.hz, before.mode !== null);
-            if (before.mode !== null)
-                this.radio.requestMode(before.mode);
-            if (before.frontEnd !== "")
-                this.radio.send("set_front_end", { state: before.frontEnd });
-            this.radio.send("set_rf_gain", { percent: before.rfGain });
-            this.asking = false;
+            this.putBack.put(before, left, "Beacon scan");
         }
         this.savedAt = Date.now();
         try {
