@@ -142,8 +142,9 @@ const PLAN_KINDS = {
     guard: "guard band, no transmission",
 };
 const SPOT_COLOUR = "#ffd166";
-const SPOT_HIT_PX = 70; // from the top of the spectrum: where the calls are written
-const SPOT_HIT_HALF_WIDTH_PX = 6;
+const CALL_FONT_PX = 12.5; // spots and decoded calls over the spectrum
+const SPOT_HIT_PX = 88; // from the top of the spectrum: where the calls are written
+const SPOT_HIT_HALF_WIDTH_PX = 7.5;
 const MARK_COLOURS = {
     mine: "#ff8080",
     cq: "#7dff9a",
@@ -516,7 +517,7 @@ class Waterfall {
             return;
         const width = ctx.canvas.width;
         ctx.save();
-        ctx.font = `${10 * devicePixelRatio}px sans-serif`;
+        ctx.font = `${CALL_FONT_PX * devicePixelRatio}px sans-serif`;
         ctx.textBaseline = "middle";
         ctx.fillStyle = SPOT_COLOUR;
         for (const mark of this.spotMarks) {
@@ -602,7 +603,7 @@ class Waterfall {
             this.txBand.style.width = `${((right - left) / width) * 100}%`;
         }
         ctx.save();
-        ctx.font = `${10 * devicePixelRatio}px sans-serif`;
+        ctx.font = `${CALL_FONT_PX * devicePixelRatio}px sans-serif`;
         ctx.textBaseline = "middle";
         for (const mark of this.marks) {
             const x = this.hzPixel(line, mark.hz, width);

@@ -28,6 +28,11 @@ section 11:
   (**Disconnect** ends it). Stations
   report FT8, FT4 and JS8 often, the other modes seldom.
 
+### Changed
+
+- The spots and the decoded calls over the waterfall are written a quarter
+  larger.
+
 ### Fixed
 
 - Propagation: when the connection to the server broke during a scan (FT8, WSPR
