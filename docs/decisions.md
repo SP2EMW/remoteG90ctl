@@ -1375,6 +1375,11 @@ automatic change made so far is allowed):
    frequency, the mode, the preamp/attenuator setting and RF gain from
    before come back.
    Closing the window warns that the scan will stop, and stops it.
+   When the connection to the server breaks during a scan (this one, or those
+   of points 10 and 13), they come back once it returns (owner's decision
+   29.12.2026): after the server has set the account's saved settings, and
+   only if the radio still is on the frequency where the scan left it and the
+   operator has set nothing on the page meanwhile.
 10. The NCDXF/IARU beacon scan in the Propagation window (07.12.2026):
     started only by its button in the window, on the beacon bands chosen
     there (14.100, 18.110, 21.150, 24.930 and 28.200 MHz); it switches the
