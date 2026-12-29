@@ -89,9 +89,10 @@ class AlsaSink:
         self.latency_ms: float | None = None  # the card's, once open
 
     def open(self) -> None:
+        # The card first: PortAudio lists the cards once, when it is loaded.
+        wanted = f"(hw:{alsa_card_index(self._card_id)},{self._dev})"
         import sounddevice  # type: ignore[import-untyped]  # noqa: PLC0415
 
-        wanted = f"(hw:{alsa_card_index(self._card_id)},{self._dev})"
         devices = [
             i
             for i, d in enumerate(sounddevice.query_devices())

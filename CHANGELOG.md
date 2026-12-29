@@ -40,6 +40,9 @@ section 11:
   undone.
 - Saving a long I/Q recording no longer holds up the server for a moment, which
   could have ended a transmission under way.
+- A server started before its sound cards appear finds them when they do; it
+  needed a restart. With only one of the two cards missing at the start, the
+  restart is still needed.
 
 ## [0.15.0rc2] — 2026-12-29
 
