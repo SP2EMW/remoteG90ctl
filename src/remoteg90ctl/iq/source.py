@@ -233,10 +233,12 @@ class AlsaSource:
         return self._thread is not None and self._thread.is_alive()
 
     def start(self, callback: FrameCallback) -> None:
+        # Before the import: PortAudio lists the cards once, when it is loaded, so
+        # loading it while the card is missing would hide the card until a restart.
+        index = alsa_card_index(self._card_id)
         # Imported here: tests never load PortAudio. No type stubs exist.
         import sounddevice  # type: ignore[import-untyped]  # noqa: PLC0415
 
-        index = alsa_card_index(self._card_id)
         wanted = f"(hw:{index},{self._dev})"
         devices = [
             i

@@ -5,11 +5,13 @@ Everything runs on the synthetic generator; no test opens a sound card
 (AGENTS.md rule 9).
 """
 
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from remoteg90ctl.iq import source
 from remoteg90ctl.iq.analyze import analyze
 from remoteg90ctl.iq.dsp import (
     IqCorrector,
@@ -19,8 +21,10 @@ from remoteg90ctl.iq.dsp import (
     nuttall,
     quantize,
 )
-from remoteg90ctl.iq.source import SourceError, SyntheticIq, Tone, alsa_card_index
+from remoteg90ctl.iq.source import AlsaSource, SourceError, SyntheticIq, Tone, alsa_card_index
 from remoteg90ctl.iq.wav import read_wav, write_wav
+from remoteg90ctl.server import tx_audio
+from remoteg90ctl.server.tx_audio import AlsaSink
 
 RATE = 48_000
 FFT = 4096
@@ -193,6 +197,61 @@ def test_missing_card_is_reported(tmp_path: Path) -> None:
     cards.write_text(CARDS)
     with pytest.raises(SourceError, match="no ALSA card named 'G90'"):
         alsa_card_index("G90", cards)
+
+
+# A stand-in for PortAudio: it lists the cards once, when it is loaded.
+FAKE_SOUNDDEVICE = """\
+import pathlib
+_CARDS = pathlib.Path({cards!r}).read_text()
+
+def query_devices():
+    name = "USB Audio (hw:2,0)"
+    both = {{"name": name, "max_input_channels": 2, "max_output_channels": 2}}
+    return [both] if "G90IQ" in _CARDS else []
+
+class _Stream:
+    latency = 0.02
+    def __init__(self, **_): pass
+    def start(self): pass
+    def stop(self): pass
+    def close(self): pass
+    def read(self, _): raise OSError("the end of the test")
+
+InputStream = RawOutputStream = _Stream
+"""
+
+
+@pytest.mark.parametrize("kind", ["input", "output"])
+def test_a_card_that_appears_after_the_start_is_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """PortAudio is not loaded while the card is missing (stability review
+    2026-12-29, B1): its list of cards would stay without it until a restart."""
+    cards = tmp_path / "cards"
+    cards.write_text(CARDS.replace("G90IQ", "Other"))
+    (tmp_path / "sounddevice.py").write_text(FAKE_SOUNDDEVICE.format(cards=str(cards)))
+    monkeypatch.syspath_prepend(tmp_path)
+    monkeypatch.delitem(sys.modules, "sounddevice", raising=False)
+    for module in (source, tx_audio):
+        monkeypatch.setattr(module, "alsa_card_index", lambda card: alsa_card_index(card, cards))
+
+    def open_card() -> None:
+        if kind == "input":
+            card = AlsaSource("hw:CARD=G90IQ,DEV=0", RATE)
+            card.start(lambda _: None)
+            card.stop()
+        else:
+            sink = AlsaSink("hw:CARD=G90IQ,DEV=0")
+            sink.open()
+            sink.close()
+
+    try:
+        with pytest.raises(SourceError, match="no ALSA card named"):
+            open_card()
+        cards.write_text(CARDS)
+        open_card()  # the next try, as the server makes every few seconds
+    finally:
+        sys.modules.pop("sounddevice", None)  # never the stand-in for other tests
 
 
 # ---- Single precision (the server's CPU on a small computer) ----
