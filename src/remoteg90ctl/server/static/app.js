@@ -11330,7 +11330,9 @@ class PropagationWindow {
             this.heardBy.start();
         else
             this.heardBy.stop();
-        el("heard-start").setAttribute("aria-pressed", String(on));
+        const button = el("heard-start");
+        button.textContent = on ? "Disconnect" : "Connect";
+        button.classList.toggle("active", on);
         if (this.heardTab)
             this.showHeardBy();
         else

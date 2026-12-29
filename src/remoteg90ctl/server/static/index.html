@@ -387,7 +387,7 @@
       <span id="wspr-state" role="status"></span>
     </div>
     <div id="heard-controls">
-      <button id="heard-start" type="button" aria-pressed="false" title="The stations that reported your digital signals to PSK Reporter in the last 12 minutes. This browser connects to mqtt.pskreporter.info for it, only while this is on, also with this window closed; it goes on with Start of FT8/FT4 or JS8 decoding and off with its Stop (unless switched on here); nothing is transmitted">Heard by</button>
+      <button id="heard-start" type="button" title="The stations that reported your digital signals to PSK Reporter in the last 12 minutes. This browser connects to mqtt.pskreporter.info for it, only while this is on, also with this window closed; it goes on with Start of FT8/FT4 or JS8 decoding and off with its Stop (unless switched on here); nothing is transmitted">Connect</button>
       <span id="heard-state" role="status"></span>
       <button id="heard-withdraw" type="button" hidden title="Ends the connection to PSK Reporter and forgets that this account agreed to it: nothing is connected, also with FT8/FT4 or JS8 decoding, until you agree again">withdraw consent</button>
     </div>
@@ -452,7 +452,7 @@
   <dialog id="heard-dialog" aria-label="Heard by">
     <h2>Heard by</h2>
     <p>This shows which stations reported your digital signals (FT8, FT4, JS8, RTTY, PSK, SSTV) to PSK Reporter. For it this browser connects to a service on the internet that is not a part of this program: <strong>mqtt.pskreporter.info</strong>, run by volunteers.</p>
-    <p>The service sees your IP address and your callsign (<span id="heard-call"></span>): it is asked for, and given as a contact, as its operators want. It is connected only while “Heard by” is on, also when this window is closed; it goes on with Start of FT8/FT4 or JS8 decoding and off with its Stop. Nothing is kept, and nothing is transmitted. You can take this back at any time with “withdraw consent”.</p>
+    <p>The service sees your IP address and your callsign (<span id="heard-call"></span>): it is asked for, and given as a contact, as its operators want. It is connected until you press “Disconnect”, also when this window is closed; it goes on with Start of FT8/FT4 or JS8 decoding and off with its Stop. Nothing is kept, and nothing is transmitted. You can take this back at any time with “withdraw consent”.</p>
     <div class="dialog-buttons">
       <button type="button" id="heard-cancel">Cancel</button>
       <button type="button" id="heard-go">Connect</button>

@@ -274,7 +274,7 @@ export class HeardByConsent {
     }
   }
 
-  // The "Heard by" button.
+  // The "Connect" / "Disconnect" button of the tab.
   press(): void {
     this.withDecoding = null; // by hand: Stop of decoding leaves it as it is
     this.askedBy = null;

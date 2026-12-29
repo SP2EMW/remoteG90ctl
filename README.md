@@ -173,7 +173,7 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   signals (FT8, FT4, JS8, RTTY, PSK31, PSK63, SSTV; checkboxes choose them) in
   the last 12 minutes, and how strong. For it your browser connects
   to PSK Reporter's live feed (mqtt.pskreporter.info), only after you agree and
-  only while the button is on (also with the window closed); the service sees
+  only until you press Disconnect (also with the window closed); the service sees
   your IP address and callsign. It goes on with Start of FT8/FT4 or JS8
   decoding and off with its Stop. **withdraw consent** takes your agreement back.
 - **A station log** per account, with ADIF import and export. To LoTW you

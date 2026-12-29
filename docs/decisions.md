@@ -921,7 +921,8 @@ list of them under the map. The scans and the spots come back when it is off.
   the digital modes this program transmits; a checkbox for each chooses what is
   shown. It follows Start and Stop of JS8 decoding as of FT8/FT4, under the
   same consent (the service sees the same: the IP address and the callsign);
-  with RTTY, PSK and SSTV it is switched on only with its button.
+  with RTTY, PSK and SSTV it is switched on only with its button,
+  now "Connect" / "Disconnect" in the tab.
 
 **Why:** it is the quickest answer to "does my signal get out, and where". The
 MQTT client is our own, only able to listen: no new dependency.

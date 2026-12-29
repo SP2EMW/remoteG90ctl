@@ -24,7 +24,8 @@ section 11:
 - "Heard by" shows the reports of every digital mode sent from here: FT8, FT4,
   JS8, RTTY, PSK31, PSK63 and SSTV (decisions.md D70), with a checkbox for each.
   It goes on and off with Start and Stop of JS8 decoding too, with the consent
-  given before; for RTTY, PSK and SSTV switch it on with its button. Stations
+  given before; for RTTY, PSK and SSTV press **Connect** in the tab
+  (**Disconnect** ends it). Stations
   report FT8, FT4 and JS8 often, the other modes seldom.
 
 ## [0.15.0rc2] — 2026-12-29

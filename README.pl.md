@@ -176,7 +176,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   cyfrowy (FT8, FT4, JS8, RTTY, PSK31, PSK63, SSTV; wybierają je pola) w
   ostatnich 12 minutach i jak silny. Twoja przeglądarka łączy się w tym
   celu ze strumieniem PSK Reportera (mqtt.pskreporter.info), tylko za Twoją zgodą
-  i tylko przy włączonym przycisku (także po zamknięciu okna); usługa widzi Twój
+  i tylko do naciśnięcia Disconnect (także po zamknięciu okna); usługa widzi Twój
   adres IP i znak. Włącza się ze Startem dekodowania FT8/FT4 albo JS8 i
   wyłącza z jego Stopem. **withdraw consent** wycofuje zgodę.
 - **Dziennik łączności** dla każdego konta, z importem i eksportem ADIF. Do

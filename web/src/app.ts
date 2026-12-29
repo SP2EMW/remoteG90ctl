@@ -11657,7 +11657,9 @@ class PropagationWindow {
     if (on === this.heardBy.on) return;
     if (on) this.heardBy.start();
     else this.heardBy.stop();
-    el<HTMLButtonElement>("heard-start").setAttribute("aria-pressed", String(on));
+    const button = el<HTMLButtonElement>("heard-start");
+    button.textContent = on ? "Disconnect" : "Connect";
+    button.classList.toggle("active", on);
     if (this.heardTab) this.showHeardBy();
     else this.showHeardState();
   }
