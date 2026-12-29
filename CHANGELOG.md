@@ -38,6 +38,8 @@ section 11:
   in and out works (a login made then lasts until the server restarts), and an
   account or password change that cannot be saved is refused with the reason and
   undone.
+- Saving a long I/Q recording no longer holds up the server for a moment, which
+  could have ended a transmission under way.
 
 ## [0.15.0rc2] — 2026-12-29
 
