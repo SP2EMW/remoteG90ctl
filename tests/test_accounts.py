@@ -529,6 +529,68 @@ async def test_a_full_disk_does_not_keep_the_lease_or_the_account(
     assert status == 200, body
 
 
+async def test_login_and_logout_work_on_a_full_disk(
+    site: tuple[System, TestClient[Any, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from remoteg90ctl.server import accounts as accounts_module  # noqa: PLC0415
+
+    _, client = site
+    await post(client, "/api/first-account", FIRST)
+    monkeypatch.setattr(accounts_module, "_write_json", _disk_full)
+    status, body, token = await post(client, "/api/login", FIRST)
+    assert status == 200, body
+    ws = await page(client, token)
+    assert (await ask(ws, "status"))["ok"]
+    await ws.close()
+    # The account changes that cannot be saved are refused, not an error 500.
+    status, body, _ = await post(client, "/api/accounts", SECOND, token)
+    assert (status, body["error"]) == (503, "accounts_unavailable"), body
+    assert (await post(client, "/api/logout", {}, token))[0] == 200
+
+
+def test_changes_that_a_full_disk_refuses_are_undone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from remoteg90ctl.server import accounts as accounts_module  # noqa: PLC0415
+
+    store = AccountStore(tmp_path)
+    with monkeypatch.context() as full:
+        full.setattr(accounts_module, "_write_json", _disk_full)
+        with pytest.raises(AccountsError, match="No space left"):
+            store.create(*FIRST.values(), only_first=True)
+        assert store.needs_first_account  # the page still offers the first account
+    first = store.create(*FIRST.values(), only_first=True)
+    second = store.create(*SECOND.values())
+    token = store.new_session(second.callsign)
+    with monkeypatch.context() as full:
+        full.setattr(accounts_module, "_write_json", _disk_full)
+        with pytest.raises(AccountsError, match="No space left"):
+            store.delete(second.callsign)
+        with pytest.raises(AccountsError, match="No space left"):
+            store.set_password(second.callsign, "another password")
+        assert store.session_account(token) is second  # nothing was changed
+        assert store.check_login(second.callsign, SECOND["password"]) is second
+    assert [a.callsign for a in AccountStore(tmp_path).accounts()] == [
+        first.callsign,
+        second.callsign,
+    ]
+
+
+def test_a_session_ended_on_a_full_disk_does_not_come_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from remoteg90ctl.server import accounts as accounts_module  # noqa: PLC0415
+
+    store = AccountStore(tmp_path)
+    account = store.create(*FIRST.values(), only_first=True)
+    token = store.new_session(account.callsign)
+    assert AccountStore(tmp_path).session_account(token) is not None
+    monkeypatch.setattr(accounts_module, "_write_json", _disk_full)
+    store.revoke(token)
+    assert store.session_account(token) is None
+    assert AccountStore(tmp_path).session_account(token) is None  # after a restart
+
+
 # The store is used from the event loop and from worker threads (code review 2026-11-10, 8, 10b)
 
 
