@@ -554,6 +554,15 @@ of them was heard, the others. It is a button, not an automation: a place quiet
 here may be busy at the other station. It transmits nothing, changes no tone
 during a transmission, and the server's 200–2800 Hz limit stays.
 
+**`max repeats`** (owner's request 2026-11-15, decided 2026-12-29): after the
+same message has gone out this many times in a row (1–20, 6 by default) and
+the station has not answered, the page halts transmitting and says why. It does
+not go back to calling CQ by itself: what comes next is the operator's choice.
+It waits for the decodes of the cycle after the last call, before taking a
+lease. Any message from the station to us, or a click on a decode, starts the
+count again; a CQ is not counted. It adds to the 6-minute watchdog and does not
+replace it.
+
 **A lease says what it is for** (owner's decision 2026-12-18, server review
 S9): a browser's `tx_request` names its `purpose`. A `voice` lease takes the
 page's audio and none of the server's signals; a `digital` lease takes only

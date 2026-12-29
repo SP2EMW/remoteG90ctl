@@ -33,6 +33,12 @@ section 11:
   the FT8 scan's SNR as heard. **spots** shows or hides the crosses of the DX
   cluster spots, which have no level and are not in the field.
 
+- FT8/FT4 window: **max repeats** (1-20, 6 by default) is how many times in a row
+  the same message goes to a station that does not answer; then transmitting
+  stops, as with Halt TX, and the page says why. An answer or a click on a
+  message starts the count again. A CQ is not counted: it still stops after
+  6 minutes without a click or key on the page.
+
 ### Safety
 
 - At the 180 s limit the guard now releases PTT first and writes the lockout to

@@ -315,6 +315,9 @@ export class Sequencer {
         this.parity = 0;
         // Start of the cycle our last CQ went out in, until transmitting is halted.
         this.lastCqMs = -Infinity;
+        // The message sent last to a station that has not answered since, how many
+        // times in a row, and the start of the cycle it last went out in.
+        this.repeated = { message: "", times: 0, startMs: -Infinity };
         this.onFinished = () => { };
     }
     message() {
@@ -379,10 +382,29 @@ export class Sequencer {
     stop() {
         this.step = null;
         this.lastCqMs = -Infinity;
+        this.answered();
+    }
+    answered() {
+        this.repeated = { message: "", times: 0, startMs: -Infinity };
+    }
+    // "max repeats" (owner's request 2026-11-15, decided 2026-12-29): whether the
+    // message to be sent next has already gone out `max` times in a row without
+    // an answer. "wait": it has, but the cycle after the last one, where the
+    // answer would be, is not decoded yet (`decodedMs`: the last cycle decoded;
+    // waited for until `lateMs` into the next one). A CQ is not counted.
+    repeats(max, decodedMs, nowMs, lateMs) {
+        const { message, times, startMs } = this.repeated;
+        if (times < max || message !== this.message())
+            return "send";
+        const cycle = CYCLE_MS[this.mode];
+        if (decodedMs !== null && decodedMs >= startMs + cycle)
+            return "stop";
+        return nowMs < startMs + 2 * cycle + lateMs ? "wait" : "stop";
     }
     reset() {
         this.dx = this.dxGrid = this.sent = this.rcvd = "";
         this.lastMs = -Infinity;
+        this.answered();
     }
     // The operator picked a decoded message: answer its sender, in the other cycles.
     answer(heard) {
@@ -433,6 +455,7 @@ export class Sequencer {
         }
         this.parity = parity;
         this.lastMs = heard.startMs;
+        this.answered();
         this.advance(p);
         return this.step !== null;
     }
@@ -457,6 +480,7 @@ export class Sequencer {
             if (this.sent === "")
                 this.sent = report(d.snr);
             this.lastMs = d.startMs;
+            this.answered();
             this.advance(p);
             return;
         }
@@ -486,11 +510,16 @@ export class Sequencer {
             this.step = 2;
         }
     }
-    // After each of our transmissions, with the message that went out: RR73 and
+    // After each of our transmissions, with the message that went out and the
+    // start of its cycle: RR73 and
     // 73 end the QSO (WSJT-X logs then). The step may have moved on meanwhile
     // (the partner's R-12 decoded after our previous message had already gone
     // out): only a sent RR73 or 73 finishes it, not the one still to be sent.
-    transmitted(sent) {
+    transmitted(sent, startMs = -Infinity) {
+        if (this.step !== null && !sent.startsWith("CQ ")) {
+            const times = sent === this.repeated.message ? this.repeated.times + 1 : 1;
+            this.repeated = { message: sent, times, startMs };
+        }
         if ((this.step === 4 || this.step === 5) && sent === this.message())
             this.finish();
     }
@@ -513,4 +542,11 @@ export function txTone(value, fallback) {
 export function txLevel(value, fallback) {
     const level = Math.round(Number(value));
     return Number.isFinite(level) ? Math.min(0, Math.max(-40, level)) : fallback;
+}
+// "max repeats": how many times in a row one message goes to a station that
+// does not answer.
+export const FT8_REPEATS_MAX = 20;
+export function txRepeats(value, fallback) {
+    const times = value === "" || value === null ? NaN : Math.round(Number(value));
+    return Number.isFinite(times) ? Math.min(FT8_REPEATS_MAX, Math.max(1, times)) : fallback;
 }

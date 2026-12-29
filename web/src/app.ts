@@ -41,6 +41,7 @@ import {
   FT8_TONE_MAX_HZ,
   FT8_TONE_MIN_HZ,
   txLevel,
+  txRepeats,
   txTone,
 } from "./ft8.js";
 import { type NrKind } from "./rxdsp.js";
@@ -5086,6 +5087,7 @@ interface Ft8Stored {
   parity: number; // CQ in the 1st (0) or 2nd (1) cycles
   onlyCq: boolean; // the list shows only CQ calls and the messages with my call
   cqTo: string; // a directed CQ: DX, JA, ... ("" for a plain CQ)
+  repeats: number; // the same message in a row to a station that does not answer
 }
 
 // FT8/FT4 transmission (stage 7, D53).
@@ -6833,11 +6835,12 @@ class DigitalReceiver {
   private readonly rows = el<HTMLElement>("ft8-rows");
   /** Decoding started (true) or stopped (false): "Heard by" follows it (D70). */
   onListening: (on: boolean) => void = () => {};
-  private stored: Ft8Stored = { mode: "FT8", band: "20m", depth: 3, tone: 1500, level: -10, parity: 0, onlyCq: false, cqTo: "" };
+  private stored: Ft8Stored = { mode: "FT8", band: "20m", depth: 3, tone: 1500, level: -10, parity: 0, onlyCq: false, cqTo: "", repeats: 6 };
   // Transmission (stage 7).
   private readonly toneInput = el<HTMLInputElement>("ft8-tone");
   private readonly levelInput = el<HTMLInputElement>("ft8-level");
   private readonly parityInput = el<HTMLSelectElement>("ft8-parity");
+  private readonly repeatsInput = el<HTMLInputElement>("ft8-repeats");
   private readonly cqToInput = el<HTMLInputElement>("ft8-cq-to");
   private readonly enableButton = el<HTMLButtonElement>("ft8-enable");
   private readonly cqButton = el<HTMLButtonElement>("ft8-cq");
@@ -7214,8 +7217,9 @@ class DigitalReceiver {
   // its cycle and renewed every 0.5 s; the server makes and plays the signal
   // (ft8_transmit) within it. Everything stops on Halt TX, PTT, the end of
   // the QSO's sequence, a hidden page, a lost connection, any refusal or
-  // ended lease, stopping the reception, and after FT8_WATCHDOG_MS without
-  // the operator touching the page (cannot be turned off).
+  // ended lease, stopping the reception, "max repeats" of a message without
+  // an answer, and after FT8_WATCHDOG_MS without the operator touching the
+  // page (cannot be turned off).
 
   private tunedAt = -Infinity;
   private tunings = 0; // each Start and change of band or mode
@@ -7225,19 +7229,23 @@ class DigitalReceiver {
     // Also what was stored or imported (front-end review D7).
     this.stored.tone = txTone(this.stored.tone, 1500);
     this.stored.level = txLevel(this.stored.level, -10);
+    this.stored.repeats = txRepeats(this.stored.repeats, 6);
     this.toneInput.value = String(this.stored.tone);
     this.levelInput.value = String(this.stored.level);
     this.parityInput.value = String(this.stored.parity);
+    this.repeatsInput.value = String(this.stored.repeats);
     const keep = (): void => {
       this.stored.tone = txTone(this.toneInput.value, this.stored.tone);
       this.stored.level = txLevel(this.levelInput.value, this.stored.level);
       this.stored.parity = Number(this.parityInput.value) === 1 ? 1 : 0;
+      this.stored.repeats = txRepeats(this.repeatsInput.value, this.stored.repeats);
+      this.repeatsInput.value = String(this.stored.repeats);
       this.toneInput.value = String(this.stored.tone);
       this.levelInput.value = String(this.stored.level);
       saveSetting(FT8_KEY, JSON.stringify(this.stored));
       this.showMarks();
     };
-    for (const input of [this.toneInput, this.levelInput, this.parityInput]) input.addEventListener("change", keep);
+    for (const input of [this.toneInput, this.levelInput, this.parityInput, this.repeatsInput]) input.addEventListener("change", keep);
     // The tone only: nothing is sent, and a transmission under way keeps its own.
     el<HTMLButtonElement>("ft8-free").addEventListener("click", () => {
       if (this.txStart !== null) {
@@ -7333,8 +7341,9 @@ class DigitalReceiver {
       if (this.lease === null || message.lease !== this.lease) return;
       if (message.event === "ft8_sent") {
         const sent = this.sentMessage;
+        const start = this.txStart;
         this.releaseLease();
-        if (sent !== null) this.sequencer?.transmitted(sent);
+        if (sent !== null && start !== null) this.sequencer?.transmitted(sent, start);
         this.showNext();
       } else if (message.event === "tx_ended") {
         this.lease = null;
@@ -7381,8 +7390,9 @@ class DigitalReceiver {
     const where = `${el<HTMLElement>("frequency").textContent ?? ""}, ${el<HTMLElement>("power").textContent ?? ""}`;
     const approved = window.confirm(
       `Enable ${this.stored.mode} TRANSMISSIONS ON THE ANTENNA: ${where}, tone ${this.stored.tone} Hz.\n\n` +
-        "The page answers stations and finishes QSOs by itself until you press Halt TX — " +
-        "or 6 minutes without you touching the page. Enable?",
+        "The page answers stations and finishes QSOs by itself until you press Halt TX, " +
+        `a station does not answer ${this.stored.repeats}× in a row (max repeats), ` +
+        "or 6 minutes pass without you touching the page. Enable?",
     );
     if (!approved) return false;
     this.txEnabled = true;
@@ -7469,6 +7479,13 @@ class DigitalReceiver {
     if (this.txStart !== null) return; // a transmission is under way
     const now = this.serverNow();
     if (now === null) return; // no time from the server yet
+    // Before a lease is taken: the radio is not keyed for a message not sent.
+    const repeats = sequencer.repeats(this.stored.repeats, this.lastDecoded, now, FT8_MESSAGE_DEADLINE_MS[this.stored.mode]);
+    if (repeats === "wait") return;
+    if (repeats === "stop") {
+      this.halt(`FT8/FT4 transmission stopped: no answer from ${sequencer.dx} to ${this.stored.repeats}× "${sequencer.message() ?? ""}" (max repeats)`);
+      return;
+    }
     const start = sequencer.nextStart(now, FT8_JOIN_LATE_MS);
     if (now < start - FT8_LEASE_AHEAD_MS) return;
     void this.transmit(start);

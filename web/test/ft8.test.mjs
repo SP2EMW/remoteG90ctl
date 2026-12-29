@@ -16,6 +16,7 @@ import {
   MIN_COVERAGE,
   Sequencer,
   standardCall,
+  txRepeats,
   cycleLabel,
   kind,
   parseClock,
@@ -586,4 +587,74 @@ test("a collector of 2-minute WSPR slots hands a slot over 114 s in, and one ret
     assert.equal(at - start, 113_980);
     assert.ok(coverage > 0.99);
   }
+});
+
+// ---- "max repeats" ----
+
+const CALLING = "DL1XYZ SP1ABC JO82";
+
+// Calls DL1XYZ `times` times, from the cycle after its CQ on; the start of the last one.
+function calling(times) {
+  const { seq } = qso();
+  assert.ok(seq.answer({ msg: "CQ DL1XYZ JO62", snr: -12, startMs: EVEN }));
+  for (let i = 0; i < times; i++) seq.transmitted(CALLING, ODD + i * 30000);
+  return { seq, last: ODD + (times - 1) * 30000 };
+}
+
+test("max repeats: stops only after the last call's answer could have come", () => {
+  const before = calling(2);
+  assert.equal(before.seq.repeats(3, before.last + 15000, before.last + 29000, 1000), "send");
+  const { seq, last } = calling(3);
+  assert.equal(seq.repeats(3, last - 15000, last + 13000, 1000), "wait");
+  assert.equal(seq.repeats(3, last - 15000, last + 30900, 1000), "wait");
+  assert.equal(seq.repeats(3, last + 15000, last + 29000, 1000), "stop"); // decoded: no answer
+  assert.equal(seq.repeats(3, last - 15000, last + 31000, 1000), "stop"); // never decoded
+  assert.equal(seq.repeats(3, null, last + 31000, 1000), "stop");
+  assert.equal(seq.repeats(4, last + 15000, last + 29000, 1000), "send"); // raised meanwhile
+});
+
+test("max repeats: an answer, also the same one again, starts the count afresh", () => {
+  const { seq, last } = calling(3);
+  seq.heard([{ msg: "SP1ABC DL1XYZ -05", snr: -11, startMs: last + 15000 }]);
+  assert.equal(seq.repeats(3, last + 15000, last + 29000, 1000), "send");
+  const answer = seq.message();
+  assert.equal(answer, "DL1XYZ SP1ABC R-12");
+  for (let i = 1; i <= 5; i++) {
+    seq.transmitted(answer, last + i * 30000);
+    seq.heard([{ msg: "SP1ABC DL1XYZ -05", snr: -11, startMs: last + i * 30000 + 15000 }]);
+    assert.equal(seq.repeats(1, last + i * 30000 + 15000, last + i * 30000 + 29000, 1000), "send");
+  }
+  // The partner calling somebody else is no answer to us.
+  seq.transmitted(answer, last + 180000);
+  seq.heard([{ msg: "F4NPE DL1XYZ -05", snr: -11, startMs: last + 195000 }]);
+  assert.equal(seq.repeats(1, last + 195000, last + 209000, 1000), "stop");
+});
+
+test("max repeats: an answer read during the last call goes on", () => {
+  const { seq, last } = calling(2);
+  seq.heard([{ msg: "SP1ABC DL1XYZ -05", snr: -11, startMs: last - 15000 }]);
+  seq.transmitted(CALLING, last + 30000);
+  assert.equal(seq.repeats(1, last + 45000, last + 59000, 1000), "send"); // R-12 not sent yet
+});
+
+test("max repeats: a click or a halt starts the count afresh", () => {
+  const { seq, last } = calling(3);
+  seq.stop();
+  assert.ok(seq.answer({ msg: "CQ DL1XYZ JO62", snr: -12, startMs: last + 15000 }));
+  assert.equal(seq.message(), CALLING);
+  assert.equal(seq.repeats(3, last + 15000, last + 29000, 1000), "send");
+});
+
+test("max repeats does not count a CQ", () => {
+  const { seq } = qso();
+  seq.callCq(0);
+  for (let i = 0; i < 9; i++) seq.transmitted(seq.message(), EVEN + i * 30000);
+  assert.equal(seq.repeats(1, EVEN + 300000, EVEN + 300000, 1000), "send");
+});
+
+test("max repeats is 1-20 whatever is typed or stored", () => {
+  assert.equal(txRepeats("7", 6), 7);
+  assert.equal(txRepeats("0", 6), 1);
+  assert.equal(txRepeats("99", 6), 20);
+  for (const bad of ["", "abc", null, undefined, NaN]) assert.equal(txRepeats(bad, 6), 6);
 });
