@@ -34,6 +34,10 @@ section 11:
   or beacons), the radio stayed on the scan's frequency, in U-D and with RF
   gain 50 %. Now it goes back as it was before the scan once the connection
   returns, unless it was changed meanwhile (decisions.md D64).
+- A full disk on the server's computer no longer keeps the operator out: logging
+  in and out works (a login made then lasts until the server restarts), and an
+  account or password change that cannot be saved is refused with the reason and
+  undone.
 
 ## [0.15.0rc2] — 2026-12-29
 

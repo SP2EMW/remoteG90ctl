@@ -14,13 +14,14 @@ readable by the service user only. An unreadable or damaged accounts file
 locks the browser out: nobody can log in and no first account can be made
 (that would let anyone take over the station), until it is repaired.
 
-Standard library only.
+Standard library only (besides this project's own logging helper).
 """
 
 import contextlib
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -30,6 +31,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from remoteg90ctl.logging_setup import kv
+
+logger = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 ACCOUNTS_FILE = "accounts.json"
@@ -240,6 +245,30 @@ class AccountStore:
         sessions = {digest: [c, e] for digest, (c, e) in self._sessions.items()}
         _write_json(self._sessions_path, {"version": FORMAT_VERSION, "sessions": sessions})
 
+    def _save_new_session(self) -> None:
+        """A login works on a full disk too: the session is in memory, and only a
+        restart of the server ends it."""
+        try:
+            self._save_sessions()
+        except OSError as exc:
+            logger.warning("sessions_not_saved", extra=kv(error=str(exc)))
+
+    def _save_revoked_sessions(self) -> None:
+        """Sessions have ended. If that cannot be saved, the old file goes, so that a
+        restart does not bring them back; the other sessions then end with it."""
+        try:
+            self._save_sessions()
+        except OSError as exc:
+            logger.warning("sessions_not_saved", extra=kv(error=str(exc)))
+            try:
+                self._sessions_path.unlink(missing_ok=True)
+            except OSError as failed:
+                logger.error("ended_sessions_still_in_file", extra=kv(error=str(failed)))
+
+    @staticmethod
+    def _not_saved(exc: OSError) -> AccountsError:
+        return AccountsError("accounts_unavailable", f"the accounts file: {exc}")
+
     def _usable(self) -> None:
         if self.broken is not None:
             raise AccountsError("accounts_unavailable", f"accounts file unusable: {self.broken}")
@@ -282,7 +311,11 @@ class AccountStore:
             if account.callsign in self._accounts:
                 raise AccountsError("account_exists", f"{account.callsign} already has an account")
             self._accounts[account.callsign] = account
-            self._save_accounts()
+            try:
+                self._save_accounts()
+            except OSError as exc:  # a full disk: no account that a restart would lose
+                del self._accounts[account.callsign]
+                raise self._not_saved(exc) from exc
             return account
 
     def delete(self, callsign: str) -> None:
@@ -294,7 +327,11 @@ class AccountStore:
             if account.admin:
                 raise AccountsError("invalid_value", "the administrator account cannot be deleted")
             del self._accounts[callsign]
-            self._save_accounts()
+            try:
+                self._save_accounts()
+            except OSError as exc:
+                self._accounts[callsign] = account
+                raise self._not_saved(exc) from exc
             self.revoke_account(callsign)
 
     def set_password(self, callsign: str, password: object) -> None:
@@ -307,8 +344,13 @@ class AccountStore:
             account = self._accounts.get(callsign)
             if account is None:
                 raise AccountsError("unknown_account", f"no account {callsign}")
+            old = account.password_hash
             account.password_hash = password_hash
-            self._save_accounts()
+            try:
+                self._save_accounts()
+            except OSError as exc:  # the old password and the sessions stay
+                account.password_hash = old
+                raise self._not_saved(exc) from exc
             self.revoke_account(callsign)
 
     def set_locator(self, callsign: str, locator: object) -> tuple[str, str]:
@@ -329,7 +371,7 @@ class AccountStore:
                 self._save_accounts()
             except OSError as exc:
                 account.locator = old
-                raise AccountsError("accounts_unavailable", f"the accounts file: {exc}") from exc
+                raise self._not_saved(exc) from exc
             return old, place
 
     def save_settings(self, callsign: str, settings: dict[str, Any]) -> None:
@@ -393,7 +435,7 @@ class AccountStore:
         token = secrets.token_urlsafe(32)
         with self._lock:
             self._sessions[_token_hash(token)] = (callsign, self._clock() + SESSION_LIFETIME_S)
-            self._save_sessions()
+            self._save_new_session()
         return token
 
     def session_account(self, token: str | None) -> Account | None:
@@ -413,14 +455,14 @@ class AccountStore:
     def revoke(self, token: str | None) -> None:
         with self._lock:
             if token and self._sessions.pop(_token_hash(token), None) is not None:
-                self._save_sessions()
+                self._save_revoked_sessions()
 
     def revoke_account(self, callsign: str) -> None:
         with self._lock:
             before = len(self._sessions)
             self._sessions = {d: v for d, v in self._sessions.items() if v[0] != callsign}
             if len(self._sessions) != before:
-                self._save_sessions()
+                self._save_revoked_sessions()
 
     def session_ids(self, callsign: str) -> set[str]:
         """Hashes of the account's live sessions (to close its open pages).
