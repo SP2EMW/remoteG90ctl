@@ -307,7 +307,13 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #map-choice { display: flex; flex-wrap: wrap; gap: 0.1em 1em; align-items: center; margin-bottom: 0.3em; }
 #map-sources { display: inline-flex; gap: 0.7em; font-size: 12px; }
 #map-sources input { margin: 0; vertical-align: middle; }
-#propagation.heard-by #map-sources { display: none; } /* it has the map to itself */
+#prop-tabs { display: flex; margin-bottom: 0.4em; }
+#prop-tabs button[aria-pressed="true"] { background: #2a6a3a; color: #fff; }
+#heard-modes { display: inline-flex; flex-wrap: wrap; gap: 0.1em 0.7em; font-size: 12px; }
+#heard-modes input { margin: 0; vertical-align: middle; }
+/* What belongs to the other tab. */
+#propagation.heard-by :is(#scan-controls, #beacon-controls, #prop-bands, #map-sources) { display: none; }
+#propagation:not(.heard-by) :is(#heard-controls, #heard-modes, #heard-credit, #heard-list-wrap) { display: none; }
 #map-bands { display: flex; flex-wrap: wrap; gap: 0.2em 0.3em; }
 #map-bands button { font-size: 11px; padding: 0.05em 0.5em; background: #101822; border: 1px solid #2c3a50; border-radius: 3px; cursor: pointer; color: #c8d3e0; }
 #map-bands .snr-legend { display: inline-flex; align-items: center; gap: 0.4em; margin-left: 0.6em; font-size: 11px; color: #8fa3bb; }
@@ -355,7 +361,7 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #scan-state, #wspr-state { color: #8fa3bb; font-size: 12px; }
 #scan-legend { display: flex; flex-wrap: wrap; gap: 0 0.5em; font-size: 11px; }
 #heard-controls { display: flex; flex-wrap: wrap; gap: 0.3em 0.8em; align-items: center; margin-bottom: 0.4em; }
-#heard-start[aria-pressed="true"] { background: #2a6a3a; color: #fff; }
+#heard-start.active { background: #2a6a3a; color: #fff; }
 #heard-state, #heard-credit { color: #8fa3bb; font-size: 12px; }
 #heard-list-wrap, #wspr-list-wrap { height: 11em; overflow: auto; margin-top: 0.3em; }
 #heard-table, #wspr-table { border-collapse: collapse; font: 12px monospace; }
@@ -369,7 +375,7 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #config-diff .del { color: #e66; }
 #config-diff .gap { color: #888; }
 #config-problems { color: #e66; }
-/* While "Heard by" is on, the lists of the scans are not those of the map. */
+/* In the tab "Heard by" the lists of the scans are not those of the map. */
 #propagation.heard-by :is(#beacon-list-title, #beacon-list-wrap, #wspr-list-title, #wspr-list-wrap, #scan-list-title, #scan-list-wrap) { display: none; }
 #beacon-list-wrap { overflow: auto; margin-top: 0.3em; }
 #beacon-list-title:not([hidden]) + #beacon-list-wrap { height: 8.5em; }

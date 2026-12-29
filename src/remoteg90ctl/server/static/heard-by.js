@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // "Heard by" in the Propagation window (decisions.md D70): the stations that
-// reported this station's FT8 and FT4 signals to PSK Reporter in the last
+// reported this station's digital signals to PSK Reporter in the last
 // minutes. The browser asks the live feed for reports of the operator's own
 // callsign, and only while the operator has it switched on; nothing goes
 // through this program's server, nothing is kept, and nothing here reaches
@@ -18,7 +18,9 @@ import { connectPacket, DISCONNECT, MqttReader, PINGREQ, subscribePacket } from 
 export const FEED_URL = "wss://mqtt.pskreporter.info:1886/mqtt";
 export const CREDIT = "Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE.";
 export const HEARD_KEPT_MS = 12 * 60000; // receivers report about every 5 minutes
-const MODES = ["FT8", "FT4"];
+// The digital modes this program transmits, by PSK Reporter's names (owner's
+// request 2026-12-29); in the feed's topics and in the checkboxes.
+export const HEARD_MODES = ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "SSTV"];
 const MAX_STATIONS = 3000;
 const MAX_REPORT = 2000; // characters
 const KEEPALIVE_S = 60;
@@ -27,7 +29,7 @@ const LONGEST_WAIT_S = 120;
 const STEADY_MS = 120000; // a connection that lasted this long: the waits begin anew
 // One subscription for each mode; "/" in a call is "." in the feed's topics.
 export function topics(call) {
-    return MODES.map((mode) => `pskr/filter/v2/+/${mode}/${call.toUpperCase().replace(/\//g, ".")}/#`);
+    return HEARD_MODES.map((mode) => `pskr/filter/v2/+/${mode}/${call.toUpperCase().replace(/\//g, ".")}/#`);
 }
 // "remoteG90ctl-SP1ABC-3f9a2c1b": the program, a contact, and something of its own.
 export function clientId(call, random = Math.random) {
@@ -61,7 +63,7 @@ export function parseReport(payload, call, now) {
         return null;
     if (typeof b !== "string" || !SPOT_BANDS.some(([name]) => name === b))
         return null;
-    if (typeof md !== "string" || !MODES.includes(md))
+    if (typeof md !== "string" || !HEARD_MODES.includes(md))
         return null;
     if (typeof rp !== "number" || !Number.isFinite(rp) || Math.abs(rp) > 99)
         return null;
@@ -75,13 +77,14 @@ export function parseReport(payload, call, now) {
         at: typeof at === "number" && Number.isFinite(at) && at > 0 && at < 1e11 ? at * 1000 : now,
     };
 }
-// The newest report of each receiver on each band, for HEARD_KEPT_MS after it came.
+// The newest report of each receiver on each band in each mode, for
+// HEARD_KEPT_MS after it came.
 export class HeardStations {
     constructor() {
         this.kept = new Map();
     }
     add(report, now) {
-        const key = `${report.call} ${report.band}`;
+        const key = `${report.call} ${report.band} ${report.mode}`;
         if (!this.kept.has(key) && this.kept.size >= MAX_STATIONS) {
             this.list(now); // old ones go: with the window closed nothing else lists them
             if (this.kept.size >= MAX_STATIONS)
@@ -89,11 +92,22 @@ export class HeardStations {
         }
         this.kept.set(key, { report, came: now });
     }
-    list(now) {
-        for (const [key, { came }] of this.kept)
-            if (now - came > HEARD_KEPT_MS)
+    // The newest report of each receiver on each band, of the modes shown.
+    list(now, shown = () => true) {
+        const newest = new Map();
+        for (const [key, kept] of this.kept) {
+            if (now - kept.came > HEARD_KEPT_MS) {
                 this.kept.delete(key);
-        return [...this.kept.values()].map((k) => k.report);
+                continue;
+            }
+            if (!shown(kept.report.mode))
+                continue;
+            const place = `${kept.report.call} ${kept.report.band}`;
+            const other = newest.get(place);
+            if (other === undefined || kept.came >= other.came)
+                newest.set(place, kept);
+        }
+        return [...newest.values()].map((k) => k.report);
     }
     clear() {
         this.kept.clear();
@@ -221,39 +235,44 @@ export class HeardByConsent {
         this.kept = kept;
         this.heardBy = heardBy;
         this.page = page;
-        this.asked = false; // FT8/FT4 Start asked for it in this page load
-        this.withFt8 = false; // switched on by Start of FT8/FT4: its Stop switches it off
-        this.askedByFt8 = false; // the open question came from that Start
+        this.asked = false; // a Start of decoding asked for it in this page load
+        this.withDecoding = null; // switched on by its Start: its Stop switches it off
+        this.askedBy = null; // the open question came from its Start
     }
     get given() {
         return this.kept.load() === "1";
     }
-    // FT8/FT4 decoding started or stopped (owner's decision 2026-12-15). The
-    // first Start in a page load asks; "Heard by" switched on by hand stays on.
-    followFt8(on) {
+    // Decoding started or stopped. The first Start in a page load asks;
+    // "Heard by" switched on by hand stays on.
+    follow(decoding, on) {
         if (!on) {
-            if (this.withFt8)
+            if (this.withDecoding === decoding) {
+                this.withDecoding = null;
                 this.page.set(false);
-            this.withFt8 = false;
-            this.askedByFt8 = false;
+            }
+            if (this.askedBy === decoding)
+                this.askedBy = null;
             return;
         }
-        if (this.heardBy.on)
+        if (this.heardBy.on) {
+            if (this.withDecoding !== null)
+                this.withDecoding = decoding; // the newest one's Stop ends it
             return;
+        }
         if (this.given) {
             this.page.set(true);
-            this.withFt8 = true;
+            this.withDecoding = decoding;
         }
         else if (!this.asked) {
             this.asked = true;
-            this.askedByFt8 = true;
+            this.askedBy = decoding;
             this.page.ask();
         }
     }
-    // The "Heard by" button.
+    // The "Connect" / "Disconnect" button of the tab.
     press() {
-        this.withFt8 = false; // by hand: Stop of FT8/FT4 leaves it as it is
-        this.askedByFt8 = false;
+        this.withDecoding = null; // by hand: Stop of decoding leaves it as it is
+        this.askedBy = null;
         if (this.heardBy.on)
             this.page.set(false);
         else if (this.given)
@@ -265,16 +284,16 @@ export class HeardByConsent {
     agree() {
         this.kept.save("1");
         this.page.set(true);
-        this.withFt8 = this.askedByFt8;
-        this.askedByFt8 = false;
+        this.withDecoding = this.askedBy;
+        this.askedBy = null;
     }
-    // Off, and the next Start of FT8/FT4 asks again (owner's decision 2026-12-19).
+    // Off, and the next Start of decoding asks again (owner's decision 2026-12-19).
     withdraw() {
         this.kept.save("0");
         if (this.heardBy.on)
             this.page.set(false);
         this.asked = false;
-        this.withFt8 = false;
-        this.askedByFt8 = false;
+        this.withDecoding = null;
+        this.askedBy = null;
     }
 }

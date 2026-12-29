@@ -42,7 +42,7 @@ test("what comes is read however it is cut", () => {
 });
 
 test("only the operator's own callsign is asked for, and the program says who it is", () => {
-  assert.deepEqual(topics("sp1abc/p"), ["pskr/filter/v2/+/FT8/SP1ABC.P/#", "pskr/filter/v2/+/FT4/SP1ABC.P/#"]);
+  assert.deepEqual(topics("sp1abc/p"), ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "SSTV"].map((mode) => `pskr/filter/v2/+/${mode}/SP1ABC.P/#`));
   assert.equal(clientId("SP1ABC", () => 0.5), "remoteG90ctl-SP1ABC-80000000");
   assert.doesNotMatch(clientId("F/SP1ABC/P"), /[+#/]/);
   assert.notEqual(clientId("SP1ABC"), clientId("SP1ABC"));
@@ -69,6 +69,21 @@ test("what is not a report about us is left out", () => {
     { md: "WSPR" }, { rp: "4" }, { rp: 1e9 }, { rp: null },
   ]) assert.equal(report(change), null, JSON.stringify(change));
   for (const payload of ["", "{", "null", "5", "[]", JSON.stringify({ ...SPOT, x: "y".repeat(2000) })]) assert.equal(parseReport(payload, "SP1ABC", NOW), null, payload.slice(0, 20));
+});
+
+test("every digital mode sent here is shown, and by the modes chosen", () => {
+  const heard = new HeardStations();
+  for (const [i, md] of ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "SSTV"].entries()) {
+    assert.equal(report({ md }).mode, md);
+    heard.add(report({ md, rp: i }), NOW + i);
+  }
+  // One receiver on one band: its newest report, of the modes chosen.
+  assert.deepEqual(heard.list(NOW + 10).map((r) => r.mode), ["SSTV"]);
+  assert.deepEqual(heard.list(NOW + 10, (mode) => mode !== "SSTV").map((r) => r.mode), ["PSK63"]);
+  assert.deepEqual(heard.list(NOW + 10, (mode) => mode === "FT8").map((r) => [r.mode, r.snr]), [["FT8", 0]]);
+  assert.deepEqual(heard.list(NOW + 10, () => false), []);
+  heard.add(report({ md: "FT8", rp: 9 }), NOW + 11); // the newest again, though first kept
+  assert.deepEqual(heard.list(NOW + 12).map((r) => [r.mode, r.snr]), [["FT8", 9]]);
 });
 
 test("the newest report of each receiver on a band, for 12 minutes", () => {
@@ -241,40 +256,65 @@ test("without the consent nothing is connected, whatever is pressed or started",
     const page = consentPage(kept);
     page.consent.press();
     assert.deepEqual([page.on, page.asked], [false, 1], kept);
-    page.consent.followFt8(true);
-    page.consent.followFt8(false);
-    page.consent.followFt8(true); // asked once a page load
+    page.consent.follow("FT8/FT4", true);
+    page.consent.follow("FT8/FT4", false);
+    page.consent.follow("FT8/FT4", true); // asked once a page load
     assert.deepEqual([page.on, page.asked, page.consent.given], [false, 2, false], kept);
   }
 });
 
 test("with the consent it follows FT8/FT4, unless switched on by hand", () => {
   const page = consentPage("1");
-  page.consent.followFt8(true);
+  page.consent.follow("FT8/FT4", true);
   assert.equal(page.on, true);
-  page.consent.followFt8(false);
+  page.consent.follow("FT8/FT4", false);
   assert.equal(page.on, false);
   page.consent.press();
-  page.consent.followFt8(true);
-  page.consent.followFt8(false);
+  page.consent.follow("FT8/FT4", true);
+  page.consent.follow("FT8/FT4", false);
   assert.equal(page.on, true);
   assert.equal(page.asked, 0);
   // Agreed to when a Start asked: its Stop switches it off.
   const asked = consentPage();
-  asked.consent.followFt8(true);
+  asked.consent.follow("FT8/FT4", true);
   asked.consent.agree();
   assert.deepEqual([asked.on, asked.kept], [true, "1"]);
-  asked.consent.followFt8(false);
+  asked.consent.follow("FT8/FT4", false);
   assert.equal(asked.on, false);
+});
+
+test("it follows JS8 as FT8/FT4: only the Stop of what switched it on ends it", () => {
+  const page = consentPage("1");
+  page.consent.follow("JS8", true);
+  assert.equal(page.on, true);
+  page.consent.follow("FT8/FT4", false);
+  assert.equal(page.on, true);
+  page.consent.follow("JS8", false);
+  assert.equal(page.on, false);
+  // One decoding takes over from the other before it ends.
+  page.consent.follow("FT8/FT4", true);
+  page.consent.follow("JS8", true);
+  page.consent.follow("FT8/FT4", false);
+  assert.equal(page.on, true);
+  page.consent.follow("JS8", false);
+  assert.equal(page.on, false);
+  // Asked by JS8, stopped before the answer: agreeing then is by hand.
+  const asked = consentPage();
+  asked.consent.follow("JS8", true);
+  assert.equal(asked.asked, 1);
+  asked.consent.follow("JS8", false);
+  asked.consent.agree();
+  asked.consent.follow("JS8", false);
+  assert.equal(asked.on, true);
 });
 
 test("a withdrawn consent disconnects, and the next Start asks again", () => {
   const page = consentPage("1");
-  page.consent.followFt8(true);
+  page.consent.follow("FT8/FT4", true);
   page.consent.withdraw();
   assert.deepEqual([page.on, page.consent.given, page.asked], [false, false, 0]);
-  page.consent.followFt8(false);
-  page.consent.followFt8(true);
+  page.consent.follow("FT8/FT4", false);
+  page.consent.follow("FT8/FT4", true);
   assert.deepEqual([page.on, page.asked], [false, 1]);
   page.consent.withdraw(); // also after a reload, with nothing connected
   page.consent.press();

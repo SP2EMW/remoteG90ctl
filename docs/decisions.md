@@ -645,7 +645,7 @@ comes first, the scan after its measurements.
   and count half as much. A result an hour old counts half as much as a new
   one. A beacon not heard, or whose callsign was not read, is left out of the
   field. A fourth checkbox, spots, shows or hides the DX cluster spots, which
-  have no level and never count in the field. "Heard by" stays as it was (D70): it has the map to itself and shows
+  have no level and never count in the field. "Heard by" stays as it was (D70; since 2026-12-29 in its own tab): it has the map to itself and shows
   the SNR as reported.
 - **Nothing is transmitted** and nothing is sent to WSPRnet or anywhere else.
   A WSPR beacon transmits in a loop with nobody at the radio, which section 9
@@ -913,6 +913,16 @@ list of them under the map. The scans and the spots come back when it is off.
 - **No path to the radio:** nothing it receives transmits, tunes or changes
   anything. Reports are untrusted: checked, limited, shown as text, placed only
   to the locator's square.
+
+- **A tab of its own, and every digital mode** (owner, 2026-12-29): the
+  Propagation window has the tabs "Scans" and "Heard by"; which one is open is
+  the operator's choice, and the connection going on or off does not change it.
+  The feed is asked for reports of FT8, FT4, JS8, RTTY, PSK31, PSK63 and SSTV,
+  the digital modes this program transmits; a checkbox for each chooses what is
+  shown. It follows Start and Stop of JS8 decoding as of FT8/FT4, under the
+  same consent (the service sees the same: the IP address and the callsign);
+  with RTTY, PSK and SSTV it is switched on only with its button,
+  now "Connect" / "Disconnect" in the tab.
 
 **Why:** it is the quickest answer to "does my signal get out, and where". The
 MQTT client is our own, only able to listen: no new dependency.

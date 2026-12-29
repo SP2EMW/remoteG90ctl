@@ -172,12 +172,13 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   wszystkich przeglądów razem (wybierają je pola FT8, WSPR i beacons; dla FT8,
   gdzie stacje nie podają mocy, w przybliżeniu). Pole spots pokazuje albo ukrywa
   spoty z DX clustra.
-  **Heard by** pokazuje na tej samej mapie, które stacje zgłosiły Twój sygnał FT8
-  i FT4 w ostatnich 12 minutach i jak silny. Twoja przeglądarka łączy się w tym
+  Zakładka **Heard by** pokazuje na mapie, które stacje zgłosiły Twój sygnał
+  cyfrowy (FT8, FT4, JS8, RTTY, PSK31, PSK63, SSTV; wybierają je pola) w
+  ostatnich 12 minutach i jak silny. Twoja przeglądarka łączy się w tym
   celu ze strumieniem PSK Reportera (mqtt.pskreporter.info), tylko za Twoją zgodą
-  i tylko przy włączonym przycisku (także po zamknięciu okna); usługa widzi Twój
-  adres IP i znak. Włącza się ze Startem dekodowania FT8/FT4 i wyłącza z jego
-  Stopem. **withdraw consent** wycofuje zgodę.
+  i tylko do naciśnięcia Disconnect (także po zamknięciu okna); usługa widzi Twój
+  adres IP i znak. Włącza się ze Startem dekodowania FT8/FT4 albo JS8 i
+  wyłącza z jego Stopem. **withdraw consent** wycofuje zgodę.
 - **Dziennik łączności** dla każdego konta, z importem i eksportem ADIF. Do
   LoTW wysyłasz eksport programem TQSL z ARRL na swoim komputerze („export
   ADIF” w oknie Log, potem „Sign and upload” w TQSL albo

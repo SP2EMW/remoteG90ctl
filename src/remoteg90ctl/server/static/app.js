@@ -36,7 +36,7 @@ import { alongPath, forwardText, parseRelay } from "./js8-relay.js";
 import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
-import { CREDIT, HeardBy, HeardByConsent } from "./heard-by.js";
+import { CREDIT, HEARD_MODES, HeardBy, HeardByConsent } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing, tooLong, TxLease } from "./lease.js";
 import { onNewLine, TypedQueue } from "./typed-queue.js";
@@ -4954,6 +4954,8 @@ class Js8Window {
         this.onMessageReceived = () => { };
         // Set by the page: called before reception starts (it ends a pause).
         this.beforeStart = async () => { };
+        /** Decoding started (true) or stopped (false): "Heard by" follows it (D70). */
+        this.onListening = () => { };
         // The "to" list: JS8Call's groups, ours, and the operator's own, which the
         // button next to "to" keeps on the account or drops (owner's decision 2026-12-10).
         this.groupKeep = el("js8-group-keep");
@@ -5201,6 +5203,7 @@ class Js8Window {
         this.collect();
         this.view.setJs8Bands(true);
         this.showTxMark();
+        this.onListening(true);
     }
     // One collector a submode switched on, all fed from the same audio.
     collect() {
@@ -6458,6 +6461,7 @@ class Js8Window {
         }
         if (this.before === null)
             return;
+        this.onListening(false);
         const audio = this.listening?.audio;
         if (audio !== undefined) {
             audio.onPcm = null;
@@ -7379,7 +7383,8 @@ async function main() {
     };
     cluster.scanRunning = () => scan.running || wspr.running || beacons.running;
     const propagation = new PropagationWindow(cluster, account.locator, scan, wspr, beacons, account.callsign.toUpperCase());
-    digital.onListening = (on) => propagation.followFt8(on);
+    digital.onListening = (on) => propagation.followDecoding("FT8/FT4", on);
+    js8.onListening = (on) => propagation.followDecoding("JS8", on);
     // The EmComm view (D69) keeps and shows messages; it gets no way to transmit,
     // and changes the radio only by the operator's click on "Set radio".
     const emcomm = new EmcommView({
@@ -10615,6 +10620,7 @@ const BEACON_SLOTS = BEACONS.length; // a full cycle
 const MAP_ZOOM_MAX = 8;
 const MAP_SOURCES = ["ft8", "wspr", "beacons", "spots"]; // what the map shows: the scans and the DX cluster, each with a checkbox
 const MAP_SOURCES_KEY = "propagation.sources"; // those checked, kept on the account
+const HEARD_MODES_KEY = "propagation.heardmodes"; // likewise, in the "Heard by" tab
 const HEARD_BY_KEY = HEARD_BY_CONSENT_KEY; // the account agreed to connect (D70)
 const HEARD_DRAW_MS = 2000;
 const HEARD_LIST_MAX = 500;
@@ -10970,13 +10976,18 @@ class PropagationWindow {
         this.beaconBands = el("beacon-bands");
         this.mapBands = el("map-bands");
         // The band shown on the map (owner's request 2026-12-07); null: all.
-        this.viewBand = null;
+        // Each tab keeps its own: the bands of the one are not those of the other.
+        this.viewBands = { scans: null, heard: null };
         this.bandTable = el("prop-bands");
         this.bandsShownAt = 0;
         this.estimates = [];
         this.mapTip = el("propagation-map-tip");
         this.scanMapTitle = this.map.title;
         this.mapTitle = this.scanMapTitle;
+        // "Heard by" (D70), in its own tab: there the map and the list show only the
+        // stations that reported this one to PSK Reporter.
+        this.heardTab = false; // that tab is open
+        this.heardModes = new Map(); // the checkbox of each mode
         this.heard = []; // as last shown
         this.heardDrawnAt = 0;
         this.home = locatorCentre(locator);
@@ -11216,8 +11227,8 @@ class PropagationWindow {
             return;
         this.showSolar();
         this.tick();
-        if (this.heardBy.on)
-            this.showHeardBy(); // it went on while the window was closed
+        if (this.heardTab)
+            this.showHeardBy(); // reports came while the window was closed
         else
             this.drawMap();
         this.clockTimer = window.setInterval(() => this.tick(), 1000);
@@ -11228,7 +11239,7 @@ class PropagationWindow {
             this.showBands();
         }, ESTIMATE_EVERY_MS);
         this.mapTimer = window.setInterval(() => {
-            if (this.heardBy.on)
+            if (this.heardTab)
                 this.showHeardBy(); // old reports go
             else
                 this.drawMap();
@@ -11242,12 +11253,43 @@ class PropagationWindow {
             this.showScanState(this.wspr, "wspr", "Scan WSPR"); // its slots are long
     }
     // ---- Heard by (D70; owner's decision 2026-12-14)
-    // FT8/FT4 decoding started or stopped: "Heard by" goes on and off with it,
-    // with the account's consent (owner's decision 2026-12-15, D70).
-    followFt8(on) {
-        this.heardConsent.followFt8(on);
+    // FT8/FT4 or JS8 decoding started or stopped: "Heard by" goes on and off
+    // with it, with the account's consent (owner's decisions 2026-12-15 and
+    // 2026-12-29, D70).
+    followDecoding(decoding, on) {
+        this.heardConsent.follow(decoding, on);
+    }
+    get viewBand() {
+        return this.viewBands[this.heardTab ? "heard" : "scans"];
+    }
+    set viewBand(band) {
+        this.viewBands[this.heardTab ? "heard" : "scans"] = band;
     }
     installHeardBy(mycall) {
+        el("prop-tab-scans").addEventListener("click", () => this.openTab(false));
+        el("prop-tab-heard").addEventListener("click", () => this.openTab(true));
+        let chosen = null;
+        try {
+            chosen = JSON.parse(loadSetting(HEARD_MODES_KEY) ?? "null");
+        }
+        catch {
+            // all of them
+        }
+        for (const mode of HEARD_MODES) {
+            const label = document.createElement("label");
+            const input = document.createElement("input");
+            input.type = "checkbox";
+            input.checked = !Array.isArray(chosen) || chosen.includes(mode);
+            input.addEventListener("change", () => {
+                saveSetting(HEARD_MODES_KEY, JSON.stringify(HEARD_MODES.filter((name) => this.heardModes.get(name)?.checked)));
+                this.hideMapTip();
+                this.showHeardBy();
+            });
+            label.append(input, ` ${mode}`);
+            el("heard-modes").append(label);
+            this.heardModes.set(mode, input);
+        }
+        this.showHeardState();
         const dialog = el("heard-dialog");
         el("heard-call").textContent = mycall;
         el("heard-credit").textContent = CREDIT;
@@ -11270,12 +11312,13 @@ class PropagationWindow {
         let waiting;
         this.heardBy.onChange = () => {
             this.showHeardState();
-            // With the window closed the reports are only collected (owner's decision 2026-12-14).
-            if (waiting !== undefined || !this.heardBy.on || this.box.hidden)
+            // With the window closed, or its other tab open, the reports are only
+            // collected (owner's decision 2026-12-14).
+            if (waiting !== undefined || !this.heardBy.on || !this.heardTab || this.box.hidden)
                 return;
             waiting = window.setTimeout(() => {
                 waiting = undefined;
-                if (this.heardBy.on && !this.box.hidden)
+                if (this.heardBy.on && this.heardTab && !this.box.hidden)
                     this.showHeardBy();
             }, Math.max(0, HEARD_DRAW_MS - (performance.now() - this.heardDrawnAt)));
         };
@@ -11287,15 +11330,26 @@ class PropagationWindow {
             this.heardBy.start();
         else
             this.heardBy.stop();
-        this.heard = [];
-        this.viewBand = null; // the bands of the one are not those of the other
-        this.box.classList.toggle("heard-by", on);
-        el("heard-start").setAttribute("aria-pressed", String(on));
-        for (const id of ["heard-credit", "heard-list-wrap"])
-            el(id).hidden = !on;
-        this.mapTitle = on ? "The stations that reported your FT8 and FT4 signals in the last 12 minutes, at the middle of their locator square. The colours around them: how strong they heard you, as after an FT8 band scan" : this.scanMapTitle;
+        const button = el("heard-start");
+        button.textContent = on ? "Disconnect" : "Connect";
+        button.classList.toggle("active", on);
+        if (this.heardTab)
+            this.showHeardBy();
+        else
+            this.showHeardState();
+    }
+    // The tabs (owner's request 2026-12-29): the scans and the spots, or who
+    // heard this station. One map, which shows what is of the open tab.
+    openTab(heard) {
+        if (heard === this.heardTab)
+            return;
+        this.heardTab = heard;
+        this.box.classList.toggle("heard-by", heard);
+        el("prop-tab-scans").setAttribute("aria-pressed", String(!heard));
+        el("prop-tab-heard").setAttribute("aria-pressed", String(heard));
+        this.mapTitle = heard ? "The stations that reported your digital signals in the last 12 minutes, at the middle of their locator square. The colours around them, with one band shown: how strong they heard you" : this.scanMapTitle;
         this.hideMapTip();
-        if (on)
+        if (heard)
             this.showHeardBy();
         else
             this.showScan();
@@ -11305,7 +11359,7 @@ class PropagationWindow {
         const n = new Set(this.heard.map((h) => h.call)).size;
         const far = this.home === null ? null : this.heard.reduce((km, h) => Math.max(km, this.heardKm(h) ?? 0), 0);
         el("heard-state").textContent =
-            !on ? "" : state !== "connected" ? state : n === 0 ? "connected; nobody yet: receivers report about every 5 minutes" : `${n} station${n === 1 ? "" : "s"} in the last 12 min${far === null ? "" : `, the farthest ${Math.round(far)} km`}`;
+            !on ? "off: not connected" : state !== "connected" ? state : n === 0 ? "connected; nobody yet in the modes checked: receivers report about every 5 minutes" : `${n} station${n === 1 ? "" : "s"} in the last 12 min${far === null ? "" : `, the farthest ${Math.round(far)} km`}`;
     }
     heardKm(h) {
         const at = locatorCentre(h.grid);
@@ -11313,7 +11367,7 @@ class PropagationWindow {
     }
     showHeardBy() {
         this.heardDrawnAt = performance.now();
-        this.heard = this.heardBy.stations.list(Date.now());
+        this.heard = this.heardBy.stations.list(Date.now(), (mode) => this.heardModes.get(mode)?.checked ?? true);
         this.showHeardState();
         this.showMapBands();
         this.showHeardList();
@@ -11337,7 +11391,7 @@ class PropagationWindow {
     }
     // The stations on the map: those that heard this one, or those the scan heard.
     mapStations() {
-        return this.heardBy.on ? this.heard : this.shown("ft8") ? this.scan.stations.values() : [];
+        return this.heardTab ? this.heard : this.shown("ft8") ? this.scan.stations.values() : [];
     }
     // Whether a scan's results, or the spots, are on the map: its checkbox (owner's requests 2026-12-27).
     shown(source) {
@@ -11345,7 +11399,7 @@ class PropagationWindow {
     }
     // What the beacon scan heard or missed, while it is on the map.
     beaconResults() {
-        return this.heardBy.on || !this.shown("beacons") ? [] : [...this.beacons.heard.values()];
+        return this.heardTab || !this.shown("beacons") ? [] : [...this.beacons.heard.values()];
     }
     // The field's points on a band. "Heard by": the SNR as reported. The scans
     // shown, together: how strong a 20 W station there would be (fieldPoint),
@@ -11362,7 +11416,7 @@ class PropagationWindow {
             points.push(dbm === null ? { lat: at.lat, lon: at.lon, snr: st.snr, weight } : fieldPoint(at, st.snr, dbm, weight, trust, now - st.at));
         };
         for (const st of this.mapStations())
-            add(st, this.heardBy.on ? null : FT8_DBM, 0.5);
+            add(st, this.heardTab ? null : FT8_DBM, 0.5);
         for (const st of this.wsprStations())
             add(st, st.dbm ?? null, 1);
         for (const h of this.beaconResults()) {
@@ -11377,11 +11431,11 @@ class PropagationWindow {
     }
     // Those the WSPR scan heard: with marks of their own.
     wsprStations() {
-        return this.heardBy.on || !this.shown("wspr") ? [] : this.wspr.stations.values();
+        return this.heardTab || !this.shown("wspr") ? [] : this.wspr.stations.values();
     }
     // The band whose field is drawn; with one band only, "all" is that band.
     fieldBand() {
-        if (this.viewBand !== null || !this.heardBy.on)
+        if (this.viewBand !== null || !this.heardTab)
             return this.viewBand;
         const bands = new Set(this.heard.map((h) => h.band));
         return bands.size === 1 ? [...bands][0] : null;
@@ -11493,7 +11547,7 @@ class PropagationWindow {
     }
     // The bands the switch above the map offers: scanned, or spotted lately.
     mapBandNames() {
-        if (this.heardBy.on) {
+        if (this.heardTab) {
             const reported = new Set(this.heard.map((h) => h.band));
             return SPOT_BANDS.map(([name]) => name).filter((band) => reported.has(band));
         }
@@ -11520,7 +11574,7 @@ class PropagationWindow {
                 this.viewBand = band;
                 this.showMapBands();
                 this.hideMapTip();
-                if (this.heardBy.on)
+                if (this.heardTab)
                     this.showHeardList();
                 this.showWsprList();
                 this.drawMap();
@@ -11533,7 +11587,7 @@ class PropagationWindow {
         if (field) {
             const legend = document.createElement("span");
             legend.className = "snr-legend";
-            legend.title = (this.heardBy.on ? "The field on the map, like a hypsometric map: how strong the stations heard you," : "The field on the map, like a hypsometric map, from the scans checked: how strong a 20 W station there would be heard here. WSPR stations and beacons count with the power they send, FT8 stations roughly, as if with 50 W, and half as much; newer results count more. The SNR in 2500 Hz,") + " in 5 dB bands from blue (-20 dB and below) through green and yellow to red (+10 dB and above); opaque where many stations were heard, faint around a lone one";
+            legend.title = (this.heardTab ? "The field on the map, like a hypsometric map: how strong the stations say they heard you," : "The field on the map, like a hypsometric map, from the scans checked: how strong a 20 W station there would be heard here. WSPR stations and beacons count with the power they send, FT8 stations roughly, as if with 50 W, and half as much; newer results count more. The SNR in 2500 Hz,") + " in 5 dB bands from blue (-20 dB and below) through green and yellow to red (+10 dB and above); opaque where many stations were heard, faint around a lone one";
             const bar = document.createElement("span");
             bar.className = "snr-bar";
             // The bands as they are drawn: one colour each.
@@ -11546,7 +11600,7 @@ class PropagationWindow {
                 bands.push(`rgb(${r}, ${g}, ${b}) ${(100 * k) / count}% ${(100 * (k + 1)) / count}%`);
             }
             bar.style.background = `linear-gradient(to right, ${bands.join(", ")})`;
-            legend.append(`${this.heardBy.on ? "FT8/FT4" : "20 W:"} ${SNR_COLOURS[0][0]} dB`, bar, `+${SNR_COLOURS[SNR_COLOURS.length - 1][0]} dB`);
+            legend.append(`${this.heardTab ? "heard you:" : "20 W:"} ${SNR_COLOURS[0][0]} dB`, bar, `+${SNR_COLOURS[SNR_COLOURS.length - 1][0]} dB`);
             this.mapBands.append(legend);
         }
     }
@@ -11818,7 +11872,7 @@ class PropagationWindow {
         }
         // DX cluster spots there (the last 30 minutes, roughly placed).
         const spotLines = [];
-        for (const r of this.heardBy.on ? [] : this.recentSpots()) {
+        for (const r of this.heardTab ? [] : this.recentSpots()) {
             if (!this.shows(r.band))
                 continue;
             const sx = ((r.lon + 180) / 360) * MAP_WIDTH;
@@ -11829,7 +11883,7 @@ class PropagationWindow {
         }
         // The NCDXF beacons there (their row of circles is wider than a station).
         const beaconLines = [];
-        (this.heardBy.on || !this.shown("beacons") ? [] : BEACONS).forEach((beacon, index) => {
+        (this.heardTab || !this.shown("beacons") ? [] : BEACONS).forEach((beacon, index) => {
             const at = locatorCentre(beacon.grid);
             const results = this.beacons.bands
                 .filter((band) => this.shows(band))
@@ -12032,7 +12086,7 @@ class PropagationWindow {
         }
         // The DX cluster's spots of the last 30 minutes: a small cross in the
         // band's colour where the spotted call places the station, roughly.
-        for (const r of this.heardBy.on ? [] : this.recentSpots()) {
+        for (const r of this.heardTab ? [] : this.recentSpots()) {
             if (!this.shows(r.band))
                 continue;
             ctx.strokeStyle = BAND_COLOURS[r.band] ?? "#fff";
@@ -12047,7 +12101,7 @@ class PropagationWindow {
         }
         // The NCDXF beacons of the last beacon scan: a circle for each band
         // scanned, in a row at the beacon's place.
-        (this.heardBy.on || !this.shown("beacons") ? [] : BEACONS).forEach((beacon, index) => {
+        (this.heardTab || !this.shown("beacons") ? [] : BEACONS).forEach((beacon, index) => {
             const at = locatorCentre(beacon.grid);
             const results = this.beacons.bands
                 .filter((band) => this.shows(band))
