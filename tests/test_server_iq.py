@@ -6,6 +6,7 @@ rule 9).
 """
 
 import asyncio
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,8 @@ from remoteg90ctl import cli
 from remoteg90ctl.config import IqConfig, IqSourceKind
 from remoteg90ctl.iq.analyze import analyze
 from remoteg90ctl.iq.source import FrameCallback, SourceError, SyntheticIq, Tone
-from remoteg90ctl.iq.wav import read_wav, write_wav
+from remoteg90ctl.iq.wav import Frames, read_wav, write_wav
+from remoteg90ctl.server import iq_service
 from remoteg90ctl.server.core import ClientContext, ServerCore, Session
 from remoteg90ctl.server.iq_service import MAX_PENDING_BLOCKS, IqService
 from remoteg90ctl.server.protocol import (
@@ -107,6 +109,35 @@ async def test_recording_contains_the_synthetic_signal(tmp_path: Path) -> None:
     assert recording.frames.shape == (RATE, 2)
     # The synthetic source sends a -40 dBFS tone 5 kHz above the centre.
     assert analyze(recording.frames, RATE).peaks[0].offset_hz == pytest.approx(5_000, abs=5)
+
+
+async def test_a_recording_is_joined_and_written_outside_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """30 s of frames held the loop for half a second and more, and with it the
+    renewals of a transmit lease (stability review 2026-12-29, B6)."""
+    threads: dict[str, threading.Thread] = {}
+    concatenate = np.concatenate
+
+    def joining(blocks: list[Frames]) -> Frames:
+        if len(blocks) > 2:  # the recording, not the spectrum's own joining
+            threads["join"] = threading.current_thread()
+        return concatenate(blocks)
+
+    def writing(path: Path, frames: Frames, rate: int, bits: int) -> None:
+        threads["write"] = threading.current_thread()
+        write_wav(path, frames, rate, bits)
+
+    monkeypatch.setattr(np, "concatenate", joining)
+    monkeypatch.setattr(iq_service, "write_wav", writing)
+    config = make_config(tmp_path, iq=iq_config(tmp_path))
+    async with running_system(config) as system:
+        client = await system.client()
+        response = await client.request("iq_record", seconds=0.5)
+        await client.close()
+    assert response["ok"], response
+    assert set(threads) == {"join", "write"}
+    assert threading.current_thread() not in threads.values()
 
 
 @pytest.mark.parametrize("seconds", [0, -1, 31, "1"])

@@ -190,12 +190,19 @@ class IqService:
         self._record_done = asyncio.get_running_loop().create_future()
         try:
             await asyncio.wait_for(self._record_done, seconds + 5.0)
-            return np.concatenate(self._recording)[: self._record_frames]
+            blocks, wanted = self._recording, self._record_frames
         except TimeoutError:
             raise IqUnavailableError("no I/Q data arrived during the recording") from None
         finally:
             self._recording = None
             self._record_done = None
+
+        def join() -> Frames:
+            return np.concatenate(blocks)[:wanted]
+
+        # In a thread, as the writing in record(): up to 30 s of frames would
+        # stop the event loop, and with it the renewals of a transmit lease.
+        return await asyncio.to_thread(join)
 
     async def record(self, seconds: float) -> Path:
         """Record ``seconds`` of raw card frames to a WAV file; return its path."""
@@ -203,7 +210,9 @@ class IqService:
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         path = self.config.recordings_dir / f"iq-{stamp}-{self.config.sample_rate}.wav"
         try:
-            write_wav(path, frames, self.config.sample_rate, self.config.sample_bits)
+            await asyncio.to_thread(
+                write_wav, path, frames, self.config.sample_rate, self.config.sample_bits
+            )
         except OSError as exc:
             raise IqUnavailableError(f"cannot write {path}: {exc}") from exc
         logger.info("iq_recorded", extra=kv(path=path, seconds=seconds))
