@@ -247,7 +247,10 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #cw-table tr:hover { background: #142033; }
 #cw-table tr.cw-quiet { color: #6b7a90; }
 #cw-table tr.cw-chosen { background: #1f3a24; }
-#cw-table .cw-call { color: #7dff9a; }
+#cw .cw-call { color: #7dff9a; }
+#cw-read { margin-top: 0.4em; }
+#cw-read-head { color: #8fa3bb; font: 13px monospace; }
+#cw-read-text { height: 5.5em; box-sizing: border-box; overflow-y: auto; white-space: pre-wrap; word-break: break-word; font: 14px monospace; color: #e8eef6; background: #05080c; border: 1px solid #1f2a3a; padding: 0.3em 0.5em; }
 #rtty-text .rtty-callsign { color: #7dff9a; cursor: pointer; }
 #cw-open.active, #cw-zoom.active { background: #2a6a3a; color: #fff; }
 /* FT8/FT4 and JS8 receiving: green as their Start (owner's request 2026-12-12); HB/AUTO orange wins. */

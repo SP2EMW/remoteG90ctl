@@ -145,7 +145,8 @@ import { WSPR_DECODE_AT_MS, WSPR_DIAL_HZ, WSPR_LATE_MS, WSPR_SLOT_MS } from "./w
 import type { WsprAnswer } from "./wspr-worker.js";
 import { countryOf, otherPlaces } from "./countries.js";
 import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js";
-import { CwSkimmer, splitCalls, type Skimmed } from "./cw.js";
+import { CwSkimmer, lastCall, splitCalls, type Skimmed } from "./cw.js";
+import { CwListener } from "./cw-exact.js";
 import { calibrationResult, correctionInUse } from "./calibration.js";
 import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder, pskSendable, type PskSpeed } from "./psk.js";
 import { makeFloating } from "./floating.js";
@@ -9260,6 +9261,18 @@ function clampPskTone(hz: number): number {
 
 const CW_VIEW_HZ = 3200; // "zoom", as RTTY's and PSK's
 
+const CW_SAME_HZ = 25; // a signal this close to the tone being read is that station
+
+// Text with the call read last in green.
+function withCall(text: string, call: string | null): (string | HTMLElement)[] {
+  const at = call === null ? -1 : text.lastIndexOf(call);
+  if (call === null || at < 0) return [text];
+  const mark = document.createElement("span");
+  mark.className = "cw-call";
+  mark.textContent = call;
+  return [text.slice(0, at), mark, text.slice(at + call.length)];
+}
+
 class CwWindow {
   private readonly box = el<HTMLElement>("cw");
   private readonly openButton = el<HTMLButtonElement>("cw-open");
@@ -9272,6 +9285,12 @@ class CwWindow {
   private last: Skimmed[] = [];
   private readonly zoomButton = el<HTMLButtonElement>("cw-zoom");
   private zoomed = false;
+  // The clicked station, read closely below the list (owner's choice 2026-12-30).
+  private readonly listener = new CwListener(48000);
+  private readonly readBox = el<HTMLElement>("cw-read");
+  private readonly readHead = el<HTMLElement>("cw-read-head");
+  private readonly readText = el<HTMLElement>("cw-read-text");
+  private readonly readToEnd = followEnd(this.readText);
 
   constructor(
     private readonly connection: Connection,
@@ -9301,6 +9320,7 @@ class CwWindow {
     this.radio.retuneListeners.push(() => {
       if (!this.running) return;
       this.skimmer.reset();
+      this.listener.leave(true);
       this.last = [];
       this.chosen = null;
       this.render();
@@ -9313,12 +9333,15 @@ class CwWindow {
     el<HTMLButtonElement>("cw-wide").addEventListener("click", () => this.wide());
     el<HTMLButtonElement>("cw-clear").addEventListener("click", () => {
       this.skimmer.reset();
+      this.listener.leave(true);
       this.last = [];
       this.chosen = null;
       this.render();
     });
+    this.listener.onText = () => this.showRead();
     this.skimmer.onUpdate = (signals) => {
       this.last = signals;
+      this.followChosen();
       this.drawRows();
       this.showMarks();
     };
@@ -9348,7 +9371,11 @@ class CwWindow {
     if (this.running || this.box.hidden) return;
     this.skimmer.reset();
     this.listening.audio.holdAnfOff("cw", true); // the automatic notch would take the signals from the ear and the recording
-    this.listening.audio.onCwPcm = (_seq, samples) => this.skimmer.push(samples);
+    this.listener.leave(true);
+    this.listening.audio.onCwPcm = (_seq, samples) => {
+      this.skimmer.push(samples);
+      this.listener.push(samples);
+    };
     this.running = true;
     this.openButton.classList.add("active");
     this.state.textContent = "looking for signals…";
@@ -9364,6 +9391,8 @@ class CwWindow {
       this.listening.audio.holdAnfOff("cw", false);
     }
     this.setZoom(false);
+    this.listener.leave(true);
+    this.chosen = null;
     this.running = false;
     this.openButton.classList.remove("active");
     if (this.ownsMarks()) this.view.setMarks([]);
@@ -9393,14 +9422,49 @@ class CwWindow {
     if (toneHz <= 0) return false; // on the other side of the dial: nothing to hear
     if (!this.radio.narrowTo(toneHz, Number(this.widthSelect.value))) return false;
     this.chosen = null;
+    this.listener.leave(false);
     this.render();
     return true;
   }
 
   private wide(): void {
     this.chosen = null;
+    this.listener.leave(false);
     this.radio.restoreWide();
     this.render();
+  }
+
+  // The reader follows the tone of the chosen signal. A station silent for long
+  // leaves the list; when it is back, its new row is the chosen one again.
+  private followChosen(): void {
+    const { reader } = this.listener;
+    if (reader === null) return;
+    const signal =
+      this.last.find((s) => s.id === this.chosen) ?? this.last.find((s) => Math.abs(s.toneHz - reader.toneHz) <= CW_SAME_HZ);
+    if (signal === undefined) return;
+    this.chosen = signal.id;
+    if (signal.toneHz !== reader.toneHz) reader.toneHz = signal.toneHz;
+    this.showRead();
+  }
+
+  private showRead(): void {
+    const { reader } = this.listener;
+    this.readBox.hidden = reader === null;
+    if (reader === null) {
+      this.readText.replaceChildren();
+      return;
+    }
+    const kHz = this.rfKhz(reader.toneHz);
+    this.readHead.textContent = `${Math.round(reader.toneHz)} Hz${kHz === "" ? "" : ` · ${kHz} kHz`} · ${Math.round(reader.wpm)} WPM`;
+    if (this.readText.textContent === reader.text) return;
+    this.readText.replaceChildren(...withCall(reader.text, lastCall(reader.text)));
+    this.readToEnd();
+  }
+
+  private rfKhz(toneHz: number): string {
+    const dial = this.radio.frequencyHz;
+    const sideband = this.sideband();
+    return dial !== null && sideband !== null ? ((dial + sideband * toneHz) / 1000).toFixed(2) : "";
   }
 
   private sideband(): -1 | 1 | null {
@@ -9412,15 +9476,13 @@ class CwWindow {
 
   private render(): void {
     const sideband = this.sideband();
-    const dial = this.radio.frequencyHz;
     this.state.textContent = sideband === null ? "set the radio to U-D or L-D for the skimmer" : this.last.length === 0 ? "looking for signals…" : "";
     const rows = this.last.map((signal) => {
       const tr = document.createElement("tr");
       if (!signal.active) tr.classList.add("cw-quiet");
       if (signal.id === this.chosen) tr.classList.add("cw-chosen");
-      const rf = dial !== null && sideband !== null ? ((dial + sideband * signal.toneHz) / 1000).toFixed(2) : "";
       const text = signal.text.slice(-CW_TEXT_SHOWN);
-      const cells = [String(Math.round(signal.toneHz)), rf, String(signal.wpm)];
+      const cells = [String(Math.round(signal.toneHz)), this.rfKhz(signal.toneHz), String(signal.wpm)];
       for (const value of cells) {
         const td = document.createElement("td");
         td.textContent = value;
@@ -9428,21 +9490,12 @@ class CwWindow {
       }
       tr.append(countryCell(signal.call));
       const td = document.createElement("td");
-      // The call read last, in green.
-      const call = signal.call;
-      const at = call === null ? -1 : text.lastIndexOf(call);
-      if (call !== null && at >= 0) {
-        const mark = document.createElement("span");
-        mark.className = "cw-call";
-        mark.textContent = call;
-        td.append(text.slice(0, at), mark, text.slice(at + call.length));
-      } else {
-        td.textContent = text;
-      }
+      td.append(...withCall(text, signal.call));
       tr.append(td);
-      tr.title = "Click: narrow the receive filter around this signal";
+      tr.title = "Click: read this signal closely below the list and narrow the receive filter around it";
       tr.addEventListener("click", () => {
         if (this.radio.narrowTo(signal.toneHz, Number(this.widthSelect.value))) {
+          if (this.chosen !== signal.id || this.listener.reader === null) this.listener.choose(signal.toneHz, signal.wpm);
           this.chosen = signal.id;
           this.render();
         } else {
