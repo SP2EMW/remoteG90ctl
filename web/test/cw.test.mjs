@@ -165,6 +165,58 @@ test("a fading signal is read through its weaker moments", () => {
   assert.ok(read >= 15, `${read} of ${text.split(" ").length} words: ${words.join(" ")}`);
 });
 
+// What the skimmer writes, all its channels, also those it gave up.
+function skim(samples) {
+  const skimmer = new CwSkimmer(RATE);
+  const texts = new Map();
+  skimmer.onUpdate = (channels) => channels.forEach((c) => texts.set(c.id, c));
+  for (let i = 0; i < samples.length; i += 960) skimmer.push(samples.subarray(i, i + 960));
+  return [...texts.values()].filter((c) => c.text.trim() !== "");
+}
+
+test("a station that comes on a noisy band is read from its first letter", () => {
+  // 8 s of noise first: noise must not take the channels, nor write anything.
+  const station = audio([{ text: "OK1CF DX OK1CF", hz: 2170, speed: 24, level: 0.1 }], 0);
+  const samples = new Float32Array(8 * RATE + station.length);
+  samples.set(station, 8 * RATE);
+  for (let i = 0; i < samples.length; i++) samples[i] += 0.1 * random();
+  const channels = skim(samples);
+  assert.deepEqual(channels.map((c) => c.text.trim()), ["OK1CF DX OK1CF"]);
+});
+
+test("a retune, silence for a moment, does not turn the noise into text", () => {
+  const samples = new Float32Array(20 * RATE);
+  for (let i = 0; i < samples.length; i++) samples[i] = 0.1 * random();
+  samples.fill(0, 6 * RATE, 6.3 * RATE);
+  const letters = skim(samples).map((c) => c.text.replace(/\s/g, "")).join("");
+  assert.ok(letters.length <= 2, letters);
+});
+
+test("a strong station does not hide a weaker one that answers on its frequency", () => {
+  const strong = audio([{ text: "TEST R2ZU TEST R2ZU", hz: 700, speed: 35, level: 0.4 }], 0);
+  const weak = audio([{ text: "R3EC R3EC", hz: 700, speed: 33, level: 0.06 }], 0);
+  const samples = new Float32Array(strong.length + weak.length);
+  samples.set(strong);
+  samples.set(weak, strong.length);
+  for (let i = 0; i < samples.length; i++) samples[i] += 0.03 * random();
+  const texts = skim(samples).map((c) => c.text.trim());
+  assert.ok(texts.includes("TEST R2ZU TEST R2ZU R3EC R3EC"), texts.join(" | "));
+});
+
+test("a sudden change of speed: the gaps kept from the old speed do not join words", () => {
+  const parts = [
+    ["CQ CQ DE SM9XPC SM9XPC K EA3VKT DE SM9XPC", 16],
+    ["PSE 73 WX DIPOLE 599 NAME 559 RAIN", 25],
+  ].map(([text, speed]) => audio([{ text, hz: 700, speed, level: 0.3 }], 0));
+  // Without the pause between the two: the speed changes within a sentence.
+  const first = parts[0].subarray(0, parts[0].length - 1.5 * RATE);
+  const second = parts[1].subarray(0.5 * RATE);
+  const samples = new Float32Array(first.length + second.length);
+  samples.set(first);
+  samples.set(second, first.length);
+  assert.match(decodeOne(samples, 700).text, /DE SM9XPC PSE 73 WX DIPOLE 599 NAME 559 RAIN/);
+});
+
 test("uneven keying, as by hand, decodes", () => {
   for (const speed of [15, 25]) {
     seed = 31;
