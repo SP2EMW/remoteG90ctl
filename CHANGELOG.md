@@ -48,6 +48,9 @@ section 11:
 - A server started before its sound cards appear finds them when they do; it
   needed a restart. With only one of the two cards missing at the start, the
   restart is still needed.
+- CW: the skimmer reads fading and weak signals better (the level it compares
+  the signal with now follows a fade in time); the beacon scan reads CW the same
+  way. After a sudden change of speed a few more words may be lost.
 
 ## [0.15.0rc2] — 2026-12-29
 
