@@ -498,7 +498,10 @@ latency). The receive band-pass follows the passband sliders on the waterfall.
 Manual notches are set by clicking the audio spectrum; the automatic notch is
 switched off in CW and CW-R. Both notches work in U-D/L-D: at this station
 those modes carry voice through the DE-19 (owner's decision); the automatic
-notch is held off only while FT8/FT4, JS8, RTTY or SSTV decodes. The transmit equaliser has 6 bands (100–3200 Hz).
+notch is held off only while FT8/FT4, JS8, RTTY, PSK or SSTV decodes and while
+the CW window is open (owner, 2026-12-30: CW is read in U-D/L-D, where the
+notch took it out of what is heard and recorded). The transmit equaliser has 6
+bands (100–3200 Hz).
 RNNoise was rejected for now (good for speech, harmful to CW and weak signals).
 
 ## D50. One station log per account
