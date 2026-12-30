@@ -9025,9 +9025,9 @@ class CwWindow {
             if (signal === undefined || !this.radio.narrowTo(signal.toneHz, width))
                 this.radio.renarrow(width);
         });
-        // A right click on the waterfall narrows the filter around the clicked
-        // place (owner's choice 2026-11-24); RTTY, when it runs, keeps the right
-        // click for its tones.
+        // A right click on the waterfall reads the station there and narrows the
+        // filter around it, as RTTY and PSK choose their signal (owner's choices
+        // 2026-11-24 and 2026-12-30); RTTY, when it runs, keeps the right click.
         const before = this.view.onRightClickHz;
         this.view.onRightClickHz = (hz) => before?.(hz) === true || this.narrowAt(hz);
         // After a retune the tones found belong to the old frequency: start over,
@@ -9135,14 +9135,27 @@ class CwWindow {
         const sideband = this.sideband();
         if (!this.running || dial === null || sideband === null)
             return false;
-        const toneHz = sideband * (hz - dial);
-        if (toneHz <= 0)
+        const clickedHz = sideband * (hz - dial);
+        if (clickedHz <= 0)
             return false; // on the other side of the dial: nothing to hear
+        // The tone nearby (a pixel of the whole waterfall is tens of Hz), in the
+        // list or too weak for it; with none, exactly the clicked place.
+        const toneHz = this.listener.toneNear(clickedHz);
+        const signal = this.last.find((s) => Math.abs(s.toneHz - toneHz) <= CW_SAME_HZ);
+        if (!this.read(signal?.toneHz ?? toneHz, signal))
+            return false;
+        this.render();
+        return true;
+    }
+    // Narrows the filter around a station and reads it closely; false when the
+    // mode does not allow it.
+    read(toneHz, signal) {
         if (!this.radio.narrowTo(toneHz, Number(this.widthSelect.value)))
             return false;
-        this.chosen = null;
-        this.listener.leave(false);
-        this.render();
+        const same = signal !== undefined && signal.id === this.chosen && this.listener.reader !== null;
+        if (!same)
+            this.listener.choose(toneHz, signal?.wpm);
+        this.chosen = signal?.id ?? null;
         return true;
     }
     wide() {
@@ -9214,10 +9227,7 @@ class CwWindow {
             tr.append(td);
             tr.title = "Click: read this signal closely below the list and narrow the receive filter around it";
             tr.addEventListener("click", () => {
-                if (this.radio.narrowTo(signal.toneHz, Number(this.widthSelect.value))) {
-                    if (this.chosen !== signal.id || this.listener.reader === null)
-                        this.listener.choose(signal.toneHz, signal.wpm);
-                    this.chosen = signal.id;
+                if (this.read(signal.toneHz, signal)) {
                     this.render();
                 }
                 else {

@@ -148,3 +148,17 @@ test("the text kept does not grow without end", () => {
   reader.push(new Float32Array(RATE));
   assert.equal(reader.text.length, 3000);
 });
+
+test("a click near a tone finds it, weak ones too", () => {
+  const near = (samples, hz) => {
+    const listener = new CwListener(RATE);
+    listener.push(samples.subarray(0, 12 * RATE));
+    return listener.toneNear(hz);
+  };
+  for (const db of [10, -6]) {
+    const samples = keyed(TEXT, { db });
+    for (const off of [-40, 0, 40]) assert.ok(Math.abs(near(samples, TONE + off) - TONE) <= 4, `${db} dB, ${off} Hz`);
+    assert.equal(near(samples, TONE + 400), TONE + 400); // nothing there: the clicked place
+  }
+  assert.equal(near(new Float32Array(0), 700), 700);
+});

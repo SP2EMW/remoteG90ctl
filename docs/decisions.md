@@ -1526,8 +1526,10 @@ DeepCW stays an option for later.
 radio's filter and mode are not changed. CW transmission stays out of scope.
 
 **The clicked station is read closely** (owner, 2026-12-30): a second decoder
-reads the station clicked in the list, in its own field below the list, while
-the list stays as it is. Instead of a threshold it looks for the series of
+reads the station clicked in the list, or with a right click on the waterfall
+(the nearest tone within 50 Hz, also one too weak for the list; as RTTY and PSK
+choose their signal), in its own field below the list, while the list stays as
+it is. Instead of a threshold it looks for the series of
 Morse characters that explains the envelope best (Viterbi over the tree of the
 code, with the spread of the lengths and the noise measured beside the tone),
 so weak and fading signals, a hand key and a change of speed are read better.
