@@ -249,7 +249,7 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #cw-table tr.cw-chosen { background: #1f3a24; }
 #cw-table .cw-call { color: #7dff9a; }
 #rtty-text .rtty-callsign { color: #7dff9a; cursor: pointer; }
-#cw-open.active { background: #2a6a3a; color: #fff; }
+#cw-open.active, #cw-zoom.active { background: #2a6a3a; color: #fff; }
 /* FT8/FT4 and JS8 receiving: green as their Start (owner's request 2026-12-12); HB/AUTO orange wins. */
 #ft8-open.listening, #js8-open.listening { background: #2a6a3a; color: #fff; }
 #js8-open.automating { background: #a06a10; color: #fff; }

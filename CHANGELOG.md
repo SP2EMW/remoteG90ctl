@@ -27,6 +27,9 @@ section 11:
   given before; for RTTY, PSK and SSTV press **Connect** in the tab
   (**Disconnect** ends it). Stations
   report FT8, FT4 and JS8 often, the other modes seldom.
+- CW window: a **zoom** button, as in the RTTY and PSK windows: the waterfall
+  shows the 3.2 kHz beside the dial, sharper; pressed again, the view from
+  before.
 
 ### Changed
 
@@ -53,6 +56,9 @@ section 11:
   noise no longer takes the places of stations, a station is read from its first
   letter, words that are not dots and dashes are left out, and fading and a
   change of speed are followed. The beacon scan follows fading better too.
+- CW window: the automatic notch is held off while it is open, as with the
+  digital modes. In U-D/L-D it took the CW signals out of what is heard and
+  recorded.
 
 ## [0.15.0rc2] — 2026-12-29
 

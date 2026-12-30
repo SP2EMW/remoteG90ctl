@@ -3529,10 +3529,10 @@ function installRxDsp(audio, radio) {
         cw = mode === "CW" || mode === "CW-R";
         // U-D/L-D keeps both notches: at this station they carry voice through
         // the DE-19 (owner's decision, decisions.md D49). The automatic one is held off
-        // while FT8/FT4, RTTY or SSTV decodes instead (RxAudio.holdAnfOff).
+        // while FT8/FT4, RTTY, PSK, SSTV or the CW window decodes instead (RxAudio.holdAnfOff).
         anf.title = cw
             ? "Automatic notch: off in CW (it would remove the signal)"
-            : "Automatic notch: removes steady tones (carriers, heterodynes); held off while FT8/FT4, RTTY or SSTV decodes";
+            : "Automatic notch: removes steady tones (carriers, heterodynes); held off while FT8/FT4, RTTY, PSK or SSTV decodes and while the CW window is open";
         apply();
     };
     radio.refreshPassband();
@@ -7365,7 +7365,7 @@ async function main() {
     const digital = new DigitalReceiver(connection, radio, view, listening, account.callsign.toUpperCase(), account.locator);
     // After FT8/FT4: it chains its click on the waterfall.
     const rtty = new RttyReceiver(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
-    const cw = new CwWindow(radio, view, listening, digital, rtty);
+    const cw = new CwWindow(connection, radio, view, listening, digital, rtty);
     // After CW: it chains the right click on the waterfall.
     const psk = new PskWindow(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
@@ -8974,8 +8974,10 @@ class PskWindow {
 function clampPskTone(hz) {
     return Math.round(Math.min(PSK_TONE_MAX_HZ, Math.max(PSK_TONE_MIN_HZ, hz)));
 }
+const CW_VIEW_HZ = 3200; // "zoom", as RTTY's and PSK's
 class CwWindow {
-    constructor(radio, view, listening, digital, rtty) {
+    constructor(connection, radio, view, listening, digital, rtty) {
+        this.connection = connection;
         this.radio = radio;
         this.view = view;
         this.listening = listening;
@@ -8990,6 +8992,8 @@ class CwWindow {
         this.running = false;
         this.chosen = null; // the signal whose tone the filter is on
         this.last = [];
+        this.zoomButton = el("cw-zoom");
+        this.zoomed = false;
         this.drawRows = drawUnlessPressed(this.rows, window, () => this.render());
         const saved = loadSetting(CW_KEY);
         if (saved !== null && ["200", "300", "500"].includes(saved))
@@ -9022,6 +9026,7 @@ class CwWindow {
         modeWindows.set("cw", () => this.stop());
         this.openButton.addEventListener("click", () => void this.start());
         el("cw-close").addEventListener("click", () => this.stop());
+        this.zoomButton.addEventListener("click", () => this.setZoom(!this.zoomed));
         el("cw-wide").addEventListener("click", () => this.wide());
         el("cw-clear").addEventListener("click", () => {
             this.skimmer.reset();
@@ -9058,6 +9063,7 @@ class CwWindow {
         if (this.running || this.box.hidden)
             return;
         this.skimmer.reset();
+        this.listening.audio.holdAnfOff("cw", true); // the automatic notch would take the signals from the ear and the recording
         this.listening.audio.onCwPcm = (_seq, samples) => this.skimmer.push(samples);
         this.running = true;
         this.openButton.classList.add("active");
@@ -9069,13 +9075,32 @@ class CwWindow {
         this.radio.restoreWide(); // the skimmer's narrow filter goes with it (review 2026-11-30, A3)
         if (!this.running)
             return;
-        if (this.listening !== null)
+        if (this.listening !== null) {
             this.listening.audio.onCwPcm = null;
+            this.listening.audio.holdAnfOff("cw", false);
+        }
+        this.setZoom(false);
         this.running = false;
         this.openButton.classList.remove("active");
         if (this.ownsMarks())
             this.view.setMarks([]);
         this.state.textContent = "";
+    }
+    setZoom(on) {
+        if (on) {
+            const dial = this.radio.frequencyHz;
+            if (dial === null)
+                return;
+            const sideband = this.sideband() ?? -1;
+            const [low, high] = sideband === 1 ? [dial, dial + CW_VIEW_HZ] : [dial - CW_VIEW_HZ, dial];
+            this.view.showRange(low, high, dial);
+        }
+        else if (this.zoomed) {
+            this.view.releaseRange();
+        }
+        this.zoomed = on;
+        this.zoomButton.classList.toggle("active", on);
+        this.connection.sharpWaterfall("cw", on);
     }
     narrowAt(hz) {
         const dial = this.radio.frequencyHz;
