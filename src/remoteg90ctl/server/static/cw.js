@@ -34,6 +34,12 @@ const CHANNEL_TEXT_KEPT = 2000; // characters: about a quarter of an hour
 const FILTER_DOTS = 0.5; // the channel's filter averages this part of a dot
 const FILTER_MIN_MS = 10; // about 100 Hz wide
 const FILTER_MAX_MS = 40; // about 25 Hz wide: narrower would miss a drifting tone
+const AUDIBLE = 6; // the signal at least this many times the noise (noise alone reaches 5)
+// A word whose marks are this far from dots and dashes (rms of the logarithm of
+// the ratio) is noise or a disturbance: the skimmer does not show it.
+const MARKS_OFF = 0.35;
+const LONE_MARKS = 3; // a word of fewer marks says little by itself: ...
+const TRUSTED = 0.5; // ... it is shown only if about half of the last words were good
 // Morse code; a prosign shown as the characters it is usually written as.
 const MORSE = {
     ".-": "A", "-...": "B", "-.-.": "C", "-..": "D", ".": "E", "..-.": "F", "--.": "G",
@@ -55,8 +61,13 @@ export function wpm(dotMs) {
 }
 // One signal: its envelope, the threshold, the timing and the text.
 export class CwChannel {
-    constructor(toneHz) {
+    // `skim`: the skimmer's channel, opened where the spectrum shows a signal.
+    // The noise is then known from the spectrum (`density`: the power of white
+    // noise in one sample), so the channel reads from its first sample; and words
+    // that are not Morse code are left out.
+    constructor(toneHz, skim = null) {
         this.toneHz = toneHz;
+        this.skim = skim;
         this.text = ""; // decoded so far (the page keeps what it shows)
         this.dotMs = 60; // 20 WPM until the signal shows its own speed
         this.lastMarkAt = 0; // ms of the end of the last mark (for "active")
@@ -78,10 +89,20 @@ export class CwChannel {
         // first word at a new speed is read right too.
         this.marks = [];
         this.gaps = [];
+        this.good = 1; // the share of the last words whose marks were dots and dashes
         this.cut = false; // decoded at a gap that may still turn out a word gap
         this.spacing = []; // the last gaps longer than 2 dots, ms
         this.charGapMs = 3 * this.dotMs; // the sender's gap between characters
         this.fitFilter();
+        if (skim !== null) {
+            this.noise = 0.886 * Math.sqrt(skim.density / this.length); // the mean of the mixer's output
+            this.peak = 3 * this.noise;
+            this.now = WARM_UP_MS;
+        }
+    }
+    // The signal's level as the channel follows it.
+    get level() {
+        return this.peak;
     }
     // The mixer's moving average lasts half a dot of the speed known so far:
     // the narrower the filter, the less noise, and half a dot still keeps the
@@ -152,9 +173,16 @@ export class CwChannel {
         // The signal's level rises fast and falls slowly; the noise's the other
         // way round, so each follows its own and fading moves both.
         this.peak += (level - this.peak) * (level > this.peak ? 0.03 : 0.001);
-        this.noise += (level - this.noise) * (level < this.noise ? 0.01 : 0.0005);
+        // Two exceptions for the noise in the skimmer: a mark does not raise it (a strong station
+        // would raise its own threshold; past 1 s it is no mark, and the noise may
+        // have risen), and missing audio (a retune: silence, far below any noise)
+        // does not take it down.
+        const skim = this.skim !== null;
+        const fall = skim && level < this.noise * 0.1 ? 0.0005 : 0.01;
+        const rise = skim && this.key && this.since < 1000 ? 0 : 0.0005;
+        this.noise += (level - this.noise) * (level < this.noise ? fall : rise);
         const span = this.peak - this.noise;
-        const audible = this.peak > 3 * this.noise; // about 10 dB: something to read
+        const audible = this.peak > (skim ? AUDIBLE : 3) * this.noise; // something to read
         const threshold = this.noise + span * (this.key ? 0.4 : 0.6); // hysteresis
         const down = audible && level > threshold;
         this.since += 1;
@@ -202,8 +230,11 @@ export class CwChannel {
         // Marks much shorter than a dot at the speed known so far (noise) do not
         // count for the speed: one would pass for the dots of the word.
         const floor = Math.max(MIN_DOT_MS, 0.4 * this.dotMs);
+        const before = this.dotMs;
         this.dotMs = speedFrom(heard.filter((m) => m >= floor), this.dotMs);
         const dot = this.dotMs;
+        // The gaps kept were sent at the speed before.
+        this.spacing = this.spacing.map((gap) => (gap * dot) / before);
         for (const gap of heardGaps)
             this.noteGap(gap);
         this.charGapMs = charGapFrom(this.spacing, dot, this.charGapMs);
@@ -224,6 +255,11 @@ export class CwChannel {
             marks.push(mark);
             gaps.push(gap);
         });
+        if (this.skim !== null && !this.isMorse(marks)) {
+            this.cut = false;
+            this.fitFilter();
+            return "";
+        }
         let out = "";
         let code = "";
         marks.forEach((mark, i) => {
@@ -239,6 +275,13 @@ export class CwChannel {
         this.cut = !wordEnds;
         this.fitFilter();
         return wordEnds ? `${out} ` : out;
+    }
+    // Whether the marks of a word are dots and dashes at the speed known.
+    isMorse(marks) {
+        const off = (mark) => Math.min(Math.abs(Math.log(mark / this.dotMs)), Math.abs(Math.log(mark / (3 * this.dotMs)))) ** 2;
+        const fits = marks.length > 0 && Math.sqrt(marks.reduce((sum, mark) => sum + off(mark), 0) / marks.length) <= MARKS_OFF;
+        this.good += ((fits ? 1 : 0) - this.good) * 0.4;
+        return fits && (marks.length >= LONE_MARKS || this.good >= TRUSTED);
     }
 }
 // The sender's gap between characters from the gaps longer than 2 dots:
@@ -364,6 +407,9 @@ const IDLE_DROP_MS = 30000; // a channel silent this long is given up
 // does not hold the channels when a signal comes.
 const NEVER_KEYED_DROP_MS = 5000;
 const REPLACE_RATIO = 4; // 6 dB stronger
+// A new channel first gets this much of the audio already heard (blocks of
+// SCAN_EVERY samples, 1 s): its signal began before the spectrum showed it.
+const HEARD_BLOCKS = 2;
 const TEXT_KEPT = 200;
 // Finds the signals and decodes each in its own channel.
 export class CwSkimmer {
@@ -380,12 +426,14 @@ export class CwSkimmer {
         this.nextId = 1;
         this.nowMs = 0;
         this.batch = [];
+        this.heard = []; // the last HEARD_BLOCKS blocks
         this.decimation = Math.max(1, Math.round(sampleRate / WORK_RATE));
     }
     reset() {
         this.channels = [];
         this.power = null;
         this.ring.fill(0);
+        this.heard.length = 0;
     }
     push(samples) {
         for (const x of samples) {
@@ -408,6 +456,9 @@ export class CwSkimmer {
     feed() {
         const block = Float32Array.from(this.batch);
         this.batch.length = 0;
+        this.heard.push(block);
+        if (this.heard.length > HEARD_BLOCKS)
+            this.heard.shift();
         for (const { channel } of this.channels)
             channel.push(block);
         this.nowMs += (block.length / WORK_RATE) * 1000;
@@ -467,11 +518,12 @@ export class CwSkimmer {
             if (near !== undefined)
                 channel.toneHz = near.hz;
         }
-        // Of channels that came together on one signal one stays: the one that has
-        // keyed, else the oldest.
+        // Of channels that came together on one signal one stays: of those that have
+        // keyed the one that heard it strongest (another may have keyed on noise
+        // beside it), else the oldest.
         const keyed = (c) => (c.channel.lastMarkAt > 0 ? 0 : 1);
         const kept = [];
-        for (const c of [...this.channels].sort((a, b) => keyed(a) - keyed(b) || a.id - b.id)) {
+        for (const c of [...this.channels].sort((a, b) => keyed(a) - keyed(b) || b.channel.level - a.channel.level || a.id - b.id)) {
             if (kept.every((k) => Math.abs(k.channel.toneHz - c.channel.toneHz) >= SAME_SIGNAL_HZ))
                 kept.push(c);
         }
@@ -494,7 +546,13 @@ export class CwSkimmer {
                     continue;
                 this.channels = this.channels.filter((c) => c !== idle);
             }
-            this.channels.push({ id: this.nextId++, channel: new CwChannel(peak.hz), startedAt: this.nowMs });
+            // The median power of noise in a bin of the Hann-windowed spectrum is
+            // FFT_SIZE * 3/8 * ln 2 of its density; the max-hold about doubles it.
+            const channel = new CwChannel(peak.hz, { density: floor / (FFT_SIZE * 0.375 * Math.LN2 * 2) });
+            for (const block of this.heard)
+                channel.push(block);
+            const heardMs = (this.heard.reduce((n, block) => n + block.length, 0) / WORK_RATE) * 1000;
+            this.channels.push({ id: this.nextId++, channel, startedAt: this.nowMs - heardMs });
         }
     }
 }
