@@ -9309,6 +9309,7 @@ class SstvWindow {
         this.worker = null;
         this.pictures = []; // newest first
         this.current = null; // being received
+        this.ended = null; // the last one received, which later lines scroll
         this.shown = null; // in the big view
         // ---- Sending a picture (decisions.md D66): the page draws it, the server
         // checks it and makes the signal within this page's lease.
@@ -9463,6 +9464,7 @@ class SstvWindow {
                     hint: sstvTuneHint(message.offsetHz, ["LSB", "L-D"].includes(this.radio.modeName ?? "")),
                     image: new ImageData(message.width, message.height),
                     lines: 0,
+                    scrolled: 0,
                     done: false,
                     thumb,
                 };
@@ -9476,6 +9478,7 @@ class SstvWindow {
                 this.pictures.length = Math.min(this.pictures.length, SSTV_KEPT);
                 this.list.replaceChildren(...this.pictures.map((p) => p.thumb));
                 this.current = picture;
+                this.ended = null;
                 this.show(picture);
                 break;
             }
@@ -9489,6 +9492,23 @@ class SstvWindow {
                 picture.thumb.getContext("2d")?.putImageData(rows, 0, message.first);
                 if (this.shown === picture)
                     this.canvas.getContext("2d")?.putImageData(rows, 0, message.first);
+                this.showState();
+                break;
+            }
+            case "scroll": {
+                // The transmission goes on after a whole picture (a stronger station
+                // that came over a weaker one): up it goes, the new lines below.
+                const picture = this.ended;
+                if (picture === null || message.width !== picture.image.width)
+                    return;
+                const { data } = picture.image;
+                data.copyWithin(0, message.rgba.length);
+                data.set(message.rgba, data.length - message.rgba.length);
+                picture.scrolled += message.rows;
+                picture.thumb.getContext("2d")?.putImageData(picture.image, 0, 0);
+                picture.thumb.title = this.describe(picture);
+                if (this.shown === picture)
+                    this.canvas.getContext("2d")?.putImageData(picture.image, 0, 0);
                 this.showState();
                 break;
             }
@@ -9508,6 +9528,7 @@ class SstvWindow {
         picture.done = true;
         picture.thumb.title = this.describe(picture);
         this.current = null;
+        this.ended = picture;
         this.showState();
     }
     show(picture) {
@@ -9521,7 +9542,7 @@ class SstvWindow {
     }
     describe(picture) {
         const time = picture.at.toISOString().slice(11, 19);
-        const lines = picture.done ? `${picture.lines} lines` : `line ${picture.lines}/${picture.image.height}`;
+        const lines = picture.done ? `${picture.lines} lines${picture.scrolled > 0 ? ` +${picture.scrolled}` : ""}` : `line ${picture.lines}/${picture.image.height}`;
         const hint = picture.hint === "" ? "" : `  ${picture.hint}`;
         return `${time} UTC  ${picture.mode}${picture.vis ? "" : " (joined late)"}  ${lines}${hint}`;
     }

@@ -64,6 +64,10 @@ section 11:
 - CW window: the automatic notch is held off while it is open, as with the
   digital modes. In U-D/L-D it took the CW signals out of what is heard and
   recorded.
+- SSTV: when a stronger station came over a weaker one, its picture was cut off
+  where the weaker one's ended. Now the picture scrolls up until the
+  transmission ends ("256 lines +110"), and a station up to about 90 Hz off is
+  drawn with its own timing and colours (decisions.md D60).
 
 ## [0.15.0rc2] — 2026-12-29
 

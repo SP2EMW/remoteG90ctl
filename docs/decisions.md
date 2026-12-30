@@ -1591,6 +1591,19 @@ the browser's processing, as FT8/FT4 (D52); the server decodes nothing. The
 decoder finds the mode by itself (VIS code and line length) and draws the
 picture line by line.
 
+A stronger station that comes over a weaker one in the same mode is drawn in
+the weaker one's picture when its VIS code was not received. **When the
+picture is full and the transmission still goes on, the picture scrolls up**
+until the transmission ends (maintainer's order, 2026-12-30); before, the rest
+was thrown away. The scrolling starts after 4 sync pulses, so that the end of
+an ordinary picture moves nothing. A line without its pulse waits for the next
+pulse, so that the noise afterwards does not push the picture away. The end is
+8 lines without a pulse, a new VIS code, a retune, or one picture height
+scrolled: SSTV has no signal for the end of a picture. Sync pulses count up to
+100 Hz off instead of 50. On synthetic signals a stronger Scottie 2 station
+is then drawn whole from 0 to 90 Hz too low; at 120 Hz too low or 90 Hz too
+high still not.
+
 **Why:** pictures can be watched without a separate program; reception has
 no path to transmitting or to CAT.
 

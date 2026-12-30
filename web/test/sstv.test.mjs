@@ -114,10 +114,15 @@ function synth(segments, { offsetHz = 0, noise = 0, leadMs = 300 } = {}) {
 function decode(samples) {
   const decoder = new SstvDecoder(RATE);
   const pictures = [];
-  decoder.onPicture = (p) => pictures.push({ ...p, rows: [], ended: false });
+  decoder.onPicture = (p) => pictures.push({ ...p, rows: [], scrolled: [], ended: false });
   decoder.onLines = (first, rows, width, rgba) => {
     const picture = pictures[pictures.length - 1];
     for (let r = 0; r < rows; r++) picture.rows[first + r] = rgba.slice(r * width * 4, (r + 1) * width * 4);
+  };
+  decoder.onScroll = (rows, width, rgba) => {
+    const picture = pictures[pictures.length - 1];
+    assert.ok(picture.ended, "lines scroll a whole picture only");
+    for (let r = 0; r < rows; r++) picture.scrolled.push(rgba.slice(r * width * 4, (r + 1) * width * 4));
   };
   decoder.onEnd = () => (pictures[pictures.length - 1].ended = true);
   for (let i = 0; i < samples.length; i += 960) decoder.push(samples.subarray(i, i + 960));
@@ -381,6 +386,88 @@ test("lines sent after a whole picture do not start another", () => {
   const pictures = decode(synth(segments));
   assert.equal(pictures.length, 1);
   assert.equal(pictures[0].ended, true);
+});
+
+// Owner's order 2026-12-30: a transmission that goes on after the picture is
+// full moves it up, until it ends.
+test("lines sent after a whole picture scroll it, the noise after them does not", () => {
+  const segments = [];
+  vis(segments, 8);
+  robot36(segments, 270); // 240 lines and 30 more
+  segments.push([1700, 100]);
+  const samples = synth(segments);
+  const longer = new Float32Array(samples.length + 30 * RATE);
+  longer.set(samples);
+  for (let i = 0; i < longer.length; i++) longer[i] += 0.1 * random();
+  const pictures = decode(longer);
+  assert.equal(pictures.length, 1);
+  const { scrolled } = pictures[0];
+  assert.ok(scrolled.length >= 26 && scrolled.length <= 32, `${scrolled.length} lines`);
+  checkBars({ ...pictures[0], rows: scrolled }, 2, 26);
+});
+
+test("a whole picture alone does not scroll", () => {
+  for (const [code, draw, lines] of [[8, robot36, 240], [44, martin1, 256], [60, scottie1, 256]]) {
+    const segments = [];
+    vis(segments, code);
+    draw(segments, lines);
+    const pictures = decode(synth(segments, { noise: 0.1 }));
+    assert.equal(pictures.length, 1);
+    assert.equal(pictures[0].scrolled.length, 0, pictures[0].mode);
+  }
+});
+
+test("a picture scrolls by its own height at most", () => {
+  const segments = [];
+  vis(segments, 8);
+  robot36(segments, 520);
+  const pictures = decode(synth(segments));
+  assert.equal(pictures.length, 1);
+  assert.equal(pictures[0].scrolled.length, 240);
+});
+
+test("a retune ends the scrolling", () => {
+  const segments = [];
+  vis(segments, 8);
+  robot36(segments, 300);
+  const samples = synth(segments);
+  const decoder = new SstvDecoder(RATE);
+  let scrolled = 0;
+  let after = 0;
+  let retuned = false;
+  decoder.onScroll = (rows) => {
+    if (retuned) after += rows;
+    else scrolled += rows;
+  };
+  for (let i = 0; i < samples.length; i += 960) {
+    if (!retuned && scrolled >= 10) {
+      decoder.endPicture();
+      retuned = true;
+    }
+    decoder.push(samples.subarray(i, i + 960));
+  }
+  assert.ok(retuned);
+  assert.equal(after, 0);
+});
+
+test("a stronger station 70 Hz off, over a weaker picture, is drawn to its end", () => {
+  const weak = [];
+  vis(weak, 60);
+  scottie1(weak, 256);
+  const strong = []; // under way without its VIS code, from about line 200
+  scottie1(strong, 100);
+  const under = synth(weak).map((v) => 0.35 * v);
+  const over = synth(strong, { offsetHz: -70, leadMs: 0 });
+  const from = Math.round(((300 + 910 + 200.4 * 428.22) * RATE) / 1000);
+  const samples = new Float32Array(from + over.length + 5 * RATE);
+  samples.set(under);
+  for (let i = 0; i < over.length; i++) samples[from + i] += over[i];
+  for (let i = 0; i < samples.length; i++) samples[i] += 0.03 * random();
+  const pictures = decode(samples);
+  assert.equal(pictures.length, 1);
+  assert.ok(pictures[0].scrolled.length >= 40 && pictures[0].scrolled.length <= 48, `${pictures[0].scrolled.length} lines`);
+  checkBars(pictures[0], 212, 254, 60);
+  checkBars({ ...pictures[0], rows: pictures[0].scrolled }, 0, 40, 60);
 });
 
 test("after a retune the same transmission starts a new picture", () => {
