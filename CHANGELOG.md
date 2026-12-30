@@ -31,9 +31,10 @@ section 11:
   shows the 3.2 kHz beside the dial, sharper; pressed again, the view from
   before.
 - CW window: the station clicked in the list, or with a right click on the
-  waterfall, is also read by a second, closer decoder, in a field below the list: it copes much better with weak and fading
-  signals, a hand key and a change of speed (decisions.md D62). The field closes
-  with **wide**, **clear** and a retune.
+  waterfall, is also read by a second, closer decoder, in a field below the
+  list. It copes better with weak signals, slow fading, a hand key and two
+  stations in turn at different speeds (decisions.md D62). The field closes with
+  **wide**, **clear** and a retune.
 
 ### Changed
 

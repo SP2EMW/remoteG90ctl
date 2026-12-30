@@ -98,6 +98,14 @@ test("fast sending is read", () => close({ db: 8, wpm: () => 35 }, 0.05));
 
 test("a change of speed is followed", () => close({ db: 6, wpm: (i) => (i < TEXT.length / 2 ? 16 : 25) }, 0.08));
 
+// As in the owner's recording of 2026-12-30, with speeds further apart.
+test("two stations that take turns at different speeds are both read", () => {
+  const overs = ["CQ DE SP2EMW K", "SP2EMW DE OK1ABC K", "OK1ABC UR 5NN TU", "TU 5NN 73"];
+  const text = overs.join(" ");
+  const over = [...text].map((_, i) => overs.findIndex((_, n) => i < overs.slice(0, n + 1).join(" ").length + 1));
+  close({ db: 15, wpm: (i) => (over[i] % 2 === 0 ? 14 : 30) }, 0.03, text);
+});
+
 test("characters spaced out for learners still make words", () => {
   const { text } = read(keyed(TEXT, { db: 6, wpm: () => 18, spaced: 2 }));
   // The words fall apart until the spacing is learnt.
@@ -131,14 +139,14 @@ test("the chosen station is read from before the choice, until it is left", () =
   packets(0, 6);
   assert.equal(listener.reader, null);
   assert.equal(told, 0);
-  listener.choose(TONE, 20);
+  listener.choose(TONE);
   assert.ok(listener.reader.text.startsWith("CQ C"), listener.reader.text);
   packets(6, 60);
   assert.equal(listener.reader.text.trim(), "CQ CQ DE SP2EMW SP2EMW K");
   assert.ok(told > 5);
   listener.leave(true);
   assert.equal(listener.reader, null);
-  listener.choose(TONE, 20);
+  listener.choose(TONE);
   assert.equal(listener.reader.text, ""); // nothing heard before a retune comes back
 });
 

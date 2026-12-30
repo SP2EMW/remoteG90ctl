@@ -16,28 +16,24 @@ const STEPS_PER_S = WORK_RATE / STEP;
 const LOOKAHEAD = Math.round(0.4 * STEPS_PER_S); // the signal's level is taken from both sides of a step
 const LEVEL_STEPS = Math.round(0.8 * STEPS_PER_S); // and as long back
 const COMMIT_LAG = Math.round(0.8 * STEPS_PER_S); // a character is final this long after its end
-const KEPT_S = 12; // of samples, for reading again at another speed
-const TICK = Math.round(0.25 * STEPS_PER_S);
-const SPEED_EVERY = STEPS_PER_S; // the speed is looked for once a second ...
-const SPEED_WINDOW = 7 * STEPS_PER_S; // ... in this much of the signal
+const TICK = Math.round(0.1 * STEPS_PER_S);
 const WPM_MIN = 8;
 const WPM_MAX = 50;
-const SPEED_RATIO = 1.1;
-const SPEED_DOT_STEPS = 6;
-const SPEED_EVIDENCE = 15; // a score below this may be noise: the speed stays
-const REREAD_RATIO = 1.06; // a speed this much off: read again since the last final character
+const SPEED_RATIO = 1.17; // between the speeds tried, all at the same time
+const SPEED_COST = 5; // of another speed after a pause: another station answers
 const SPREAD = 0.2; // of the logarithm of a mark's length
 const MARK_COST = 3; // against marks made of noise
 const CHAR_COST = 0.7;
 const WORD_COST = 1.8;
 const RARE_COST = 2.5; // signs other than letters, digits, ? / = and +
 const LONE_COST = 1; // E and T: a single mark is what noise makes most often
-const LLR_MAX = 14;
-const FILTER_DOTS = 0.6; // the filter averages this part of a dot
+const LLR_MAX = 3.5; // a step
+const FILTER_MS = 18; // short enough for the gaps of fast sending; the same for every speed, or they could not be compared
+const BEAM = 30; // paths this much worse than the best are not followed
+const HISTORY = 2048; // steps kept (10 s), a power of two
 const SIDE_HZ = [-170, -120, 120, 170]; // the noise is measured there
 const NONE = -1e9;
 const GAPS_KEPT = 24;
-const FAR = -1e8;
 const TEXT_KEPT = 3000; // characters
 const HEARD_S = 8; // of audio before the choice of a station, read as well
 const BLOCK = WORK_RATE / 10;
@@ -59,8 +55,14 @@ for (const code of Object.keys(MORSE)) {
 const NODES = CODES.length;
 const IDLE = NODES; // the state between words
 const STATES = NODES + 1;
-const DOT = CODES.map((code) => NODE.get(`${code}.`) ?? -1);
-const DASH = CODES.map((code) => NODE.get(`${code}-`) ?? -1);
+// From a state, by a mark, to a node: pairs one after another.
+const after = (mark: string): Int32Array =>
+  Int32Array.from([...CODES.keys(), IDLE].flatMap((s) => {
+    const to = NODE.get((CODES[s] ?? "") + mark);
+    return to === undefined ? [] : [s, to];
+  }));
+const DOT = after(".");
+const DASH = after("-");
 const SIGN = CODES.map((code) => (code === "" ? null : (MORSE[code] ?? null)));
 const SIGN_COST = SIGN.map((sign, node) => {
   if (sign === null) return 0;
@@ -128,10 +130,10 @@ class Mixer {
     this.im = new Float64Array(length);
   }
 
-  // The mean level after STEP samples from `from` on.
-  step(samples: Float32Array, from: number): number {
+  // The mean level after these samples.
+  step(samples: Float32Array): number {
     const turn = (2 * Math.PI * this.toneHz) / WORK_RATE;
-    for (let i = from; i < from + STEP; i++) {
+    for (let i = 0; i < samples.length; i++) {
       this.phase += turn;
       const re = samples[i] * Math.cos(this.phase);
       const im = -samples[i] * Math.sin(this.phase);
@@ -147,19 +149,21 @@ class Mixer {
 }
 
 // From samples to the running sum of the logarithm of "key down against key up"
-// (its difference between two steps says how much the time between looks like a mark).
+// (its difference between two steps says how much the time between looks like a
+// mark). Everything is kept for the last HISTORY steps.
 class Evidence {
-  readonly sum: number[] = [0]; // after each step
-  private readonly level: number[] = [];
+  readonly sum = new Float64Array(HISTORY); // after each step
+  private readonly level = new Float64Array(HISTORY);
+  private readonly noiseAt = new Float64Array(HISTORY); // the noise at each step
+  private seen = 0; // steps
   private readonly mixer: Mixer;
   private readonly sides: Mixer[];
   private readonly noise: number[];
-  private readonly noiseThen: number[] = []; // the noise at each step
   private readonly weight: number; // neighbouring steps share the filter
   private signal = 0;
 
-  constructor(toneHz: number, dotMs: number) {
-    const length = Math.round((Math.min(40, Math.max(10, dotMs * FILTER_DOTS)) * WORK_RATE) / 1000);
+  constructor(toneHz: number) {
+    const length = Math.round((FILTER_MS * WORK_RATE) / 1000);
     this.mixer = new Mixer(toneHz, length);
     this.sides = SIDE_HZ.map((hz) => new Mixer(toneHz + hz, length));
     this.noise = SIDE_HZ.map(() => 0);
@@ -172,190 +176,196 @@ class Evidence {
   }
 
   // One step of samples; the evidence follows LOOKAHEAD steps later.
-  step(samples: Float32Array, from: number): void {
-    this.level.push(this.mixer.step(samples, from));
-    const seen = this.level.length;
-    const follow = Math.max(1 / seen, 1 / (1.5 * STEPS_PER_S));
+  step(samples: Float32Array): void {
+    const last = this.seen++;
+    this.level[last % HISTORY] = this.mixer.step(samples);
+    const follow = Math.max(1 / this.seen, 1 / (1.5 * STEPS_PER_S));
     this.sides.forEach((side, i) => {
-      this.noise[i] += (side.step(samples, from) ** 2 - this.noise[i]) * follow;
+      this.noise[i] += (side.step(samples) ** 2 - this.noise[i]) * follow;
     });
-    this.noiseThen.push(Math.min(...this.noise));
-    if (seen <= LOOKAHEAD) return;
-    const at = seen - 1 - LOOKAHEAD;
+    this.noiseAt[last % HISTORY] = Math.min(...this.noise);
+    const at = last - LOOKAHEAD;
+    if (at < 0) return;
     // Of each of the two parts; noise that has just stopped was there at this step.
-    const noise = Math.max(1e-12, this.noiseThen[at], this.noiseThen[seen - 1]) / 2;
+    const noise = Math.max(1e-12, this.noiseAt[at % HISTORY], this.noiseAt[last % HISTORY]) / 2;
     if (at % 10 === 0) {
-      const near = this.level.slice(Math.max(0, at - LEVEL_STEPS), seen).sort((a, b) => a - b);
+      const from = Math.max(0, at - LEVEL_STEPS);
+      const near = Float64Array.from({ length: this.seen - from }, (_, i) => this.level[(from + i) % HISTORY]).sort();
       const high = near[Math.floor(near.length * 0.88)];
       this.signal = Math.sqrt(Math.max(9 * noise, high * high - noise));
     }
     const a = this.signal;
-    const llr = logI0((a * this.level[at]) / noise) - (a * a) / 2 / noise;
-    this.sum.push(this.sum[at] + this.weight * Math.max(-LLR_MAX, Math.min(LLR_MAX, llr)));
+    const llr = logI0((a * this.level[at % HISTORY]) / noise) - (a * a) / 2 / noise;
+    this.sum[(at + 1) % HISTORY] = this.sum[at % HISTORY] + Math.max(-LLR_MAX, Math.min(LLR_MAX, this.weight * llr));
   }
-}
-
-// How well a speed explains the evidence: marks and gaps without the code. Slow
-// speeds are tried in longer steps (at least SPEED_DOT_STEPS in a dot).
-function speedScore(evidence: readonly number[], from: number, to: number, dotMs: number, charGap: number): number {
-  const every = Math.max(1, Math.floor((dotMs * STEPS_PER_S) / 1000 / SPEED_DOT_STEPS));
-  const times = timing(dotMs / every, charGap);
-  const n = Math.floor((to - from) / every);
-  const sum = new Float64Array(n + 1);
-  for (let t = 0; t <= n; t++) sum[t] = evidence[from + t * every];
-  const gap = new Float64Array(n + 1).fill(NONE);
-  const mark = new Float64Array(n + 1).fill(NONE);
-  gap[0] = 0;
-  const marks = [times.dot, times.dash];
-  const gaps: [Lengths, number][] = [
-    [times.element, 0],
-    [times.character, CHAR_COST],
-    [times.word, WORD_COST],
-  ];
-  for (let t = 1; t <= n; t++) {
-    for (const { from: first, cost } of marks) {
-      for (let i = 0, d = first; i < cost.length && d <= t; i++, d++) {
-        const v = gap[t - d] + cost[i] + sum[t] - sum[t - d] - MARK_COST;
-        if (v > mark[t]) mark[t] = v;
-      }
-    }
-    let best = gap[t - 1];
-    for (const [{ from: first, cost }, price] of gaps) {
-      for (let i = 0, d = first; i < cost.length && d <= t; i++, d++) {
-        const v = mark[t - d] + cost[i] - price;
-        if (v > best) best = v;
-      }
-    }
-    gap[t] = best;
-  }
-  return gap[n];
 }
 
 interface Sign {
   start: number; // steps
   end: number; // of its last mark
-  text: string;
+  node: number;
   gap: number; // after it, in steps
   word: boolean; // the gap ends a word
 }
 
-// The search itself, a step at a time. Step 0 is a pause between words.
-class Search {
-  private readonly gap: Float64Array[] = [new Float64Array(STATES).fill(NONE)]; // best path in a gap after the node
-  private readonly mark: Float64Array[] = [new Float64Array(STATES).fill(NONE)]; // ... ending with a mark
-  private readonly gapFrom: Int32Array[] = [new Int32Array(STATES).fill(-1)];
-  private readonly markFrom: Int32Array[] = [new Int32Array(STATES).fill(-1)];
+// The paths at one speed: the best that is, at each of the last HISTORY steps,
+// in a gap after each node, and the best that ends there with a mark.
+class Speed {
+  readonly gap = new Float64Array(HISTORY * STATES).fill(NONE);
+  readonly mark = new Float64Array(HISTORY * STATES).fill(NONE);
+  readonly gapFrom = new Int32Array(HISTORY * STATES);
+  readonly markFrom = new Int32Array(HISTORY * STATES);
   // The best character that a mark ending at each step would complete.
-  private readonly ended: number[] = [NONE];
-  private readonly endedAs: number[] = [0];
+  readonly ended = new Float64Array(HISTORY).fill(NONE);
+  readonly endedAs = new Int32Array(HISTORY);
+  // The best of each step's gaps and marks.
+  readonly bestGap = new Float64Array(HISTORY).fill(NONE);
+  readonly bestMark = new Float64Array(HISTORY).fill(NONE);
 
-  constructor(private readonly times: Timing) {
-    this.gap[0][IDLE] = 0;
+  constructor(
+    readonly dotMs: number,
+    public times: Timing,
+  ) {
+    this.gap[IDLE] = 0;
+    this.bestGap[0] = 0;
+  }
+}
+
+const START = -1; // in gapFrom: the path begins here
+const PAUSE = -2; // one more step of the pause; PAUSE - 1 - i: from speed i's pause
+
+// The search itself, a step at a time, at every speed; the speed may change in
+// a pause between words. Step 0 is such a pause.
+class Search {
+  steps = 0;
+
+  constructor(
+    private readonly speeds: readonly Speed[],
+    private readonly sum: Float64Array,
+  ) {
+    for (const speed of speeds) speed.gapFrom[IDLE] = START;
   }
 
-  get steps(): number {
-    return this.gap.length - 1;
+  advance(): void {
+    const t = ++this.steps;
+    const before = ((t - 1) % HISTORY) * STATES + IDLE;
+    let pause = 0;
+    let best = NONE;
+    this.speeds.forEach((speed, i) => {
+      if (speed.gap[before] > this.speeds[pause].gap[before]) pause = i;
+      best = Math.max(best, speed.bestGap[(t - 1) % HISTORY], speed.bestMark[(t - 1) % HISTORY]);
+    });
+    const changed = this.speeds[pause].gap[before] - SPEED_COST;
+    for (const speed of this.speeds) this.advanceAt(speed, t, changed, PAUSE - 1 - pause, best - BEAM);
   }
 
-  // `sum[offset + t]` is the evidence up to step t.
-  advance(sum: readonly number[], offset: number): void {
-    const t = this.gap.length;
-    const gap = new Float64Array(STATES).fill(NONE);
-    const mark = new Float64Array(STATES).fill(NONE);
-    const gapFrom = new Int32Array(STATES).fill(-1);
-    const markFrom = new Int32Array(STATES).fill(-1);
-    const { dot, dash, element, character, word } = this.times;
-    const now = sum[offset + t];
-    for (const [{ from, cost }, next, kind] of [
-      [dot, DOT, 0],
-      [dash, DASH, 1],
-    ] as const) {
+  private advanceAt(speed: Speed, t: number, changed: number, changedFrom: number, least: number): void {
+    const { gap, mark, gapFrom, markFrom, ended, endedAs, bestGap, bestMark } = speed;
+    const { sum } = this;
+    const { dot, dash, element, character, word } = speed.times;
+    const row = (t % HISTORY) * STATES;
+    gap.fill(NONE, row, row + STATES);
+    mark.fill(NONE, row, row + STATES);
+    const now = sum[t % HISTORY];
+    const marks = (lengths: Lengths, pairs: Int32Array, kind: number): void => {
+      const { from, cost } = lengths;
       for (let i = 0, d = from; i < cost.length && d <= t; i++, d++) {
-        const before = this.gap[t - d];
-        const gain = cost[i] + now - sum[offset + t - d] - MARK_COST;
-        for (let s = 0; s < STATES; s++) {
-          const v = before[s] + gain;
-          if (v < FAR) continue;
-          const to = next[s === IDLE ? 0 : s];
-          if (to < 0 || v <= mark[to]) continue;
-          mark[to] = v;
-          markFrom[to] = (d * STATES + s) * 2 + kind;
+        const at = (t - d) % HISTORY;
+        const gain = cost[i] + now - sum[at] - MARK_COST;
+        if (bestGap[at] + gain < least) continue;
+        for (let j = 0; j < pairs.length; j += 2) {
+          const s = pairs[j];
+          const to = pairs[j + 1];
+          const v = gap[at * STATES + s] + gain;
+          if (v <= mark[row + to]) continue;
+          mark[row + to] = v;
+          markFrom[row + to] = (d * STATES + s) * 2 + kind;
         }
       }
-    }
+    };
+    marks(dot, DOT, 0);
+    marks(dash, DASH, 1);
     for (let i = 0, d = element.from; i < element.cost.length && d <= t; i++, d++) {
-      const before = this.mark[t - d];
+      if (bestMark[(t - d) % HISTORY] + element.cost[i] < least) continue;
+      const at = ((t - d) % HISTORY) * STATES;
       for (let s = 1; s < NODES; s++) {
-        const v = before[s] + element.cost[i];
-        if (v > gap[s]) {
-          gap[s] = v;
-          gapFrom[s] = d * STATES + s;
-        }
+        const v = mark[at + s] + element.cost[i];
+        if (v <= gap[row + s]) continue;
+        gap[row + s] = v;
+        gapFrom[row + s] = d * STATES + s;
       }
     }
     const ends = (lengths: Lengths, price: number, to: number): void => {
       for (let i = 0, d = lengths.from; i < lengths.cost.length && d <= t; i++, d++) {
-        const v = this.ended[t - d] + lengths.cost[i] - price;
-        if (v <= gap[to]) continue;
-        gap[to] = v;
-        gapFrom[to] = d * STATES + this.endedAs[t - d];
+        const at = (t - d) % HISTORY;
+        const v = ended[at] + lengths.cost[i] - price;
+        if (v <= gap[row + to]) continue;
+        gap[row + to] = v;
+        gapFrom[row + to] = d * STATES + endedAs[at];
       }
     };
     ends(character, CHAR_COST, 0);
-    gap[IDLE] = this.gap[t - 1][IDLE];
-    gapFrom[IDLE] = -2; // one more step of the pause
+    const same = gap[((t - 1) % HISTORY) * STATES + IDLE];
+    gap[row + IDLE] = Math.max(same, changed);
+    gapFrom[row + IDLE] = same >= changed ? PAUSE : changedFrom;
     ends(word, WORD_COST, IDLE);
-    let ended = NONE;
-    let endedAs = 0;
+    let best = NONE;
+    let as = 0;
     for (let s = 1; s < NODES; s++) {
-      if (SIGN[s] === null || mark[s] - SIGN_COST[s] <= ended) continue;
-      ended = mark[s] - SIGN_COST[s];
-      endedAs = s;
+      if (SIGN[s] === null || mark[row + s] - SIGN_COST[s] <= best) continue;
+      best = mark[row + s] - SIGN_COST[s];
+      as = s;
     }
-    this.ended.push(ended);
-    this.endedAs.push(endedAs);
-    this.gap.push(gap);
-    this.mark.push(mark);
-    this.gapFrom.push(gapFrom);
-    this.markFrom.push(markFrom);
+    ended[t % HISTORY] = best;
+    bestGap[t % HISTORY] = NONE;
+    bestMark[t % HISTORY] = NONE;
+    for (let s = 0; s < STATES; s++) {
+      if (gap[row + s] > bestGap[t % HISTORY]) bestGap[t % HISTORY] = gap[row + s];
+      if (mark[row + s] > bestMark[t % HISTORY]) bestMark[t % HISTORY] = mark[row + s];
+    }
+    endedAs[t % HISTORY] = as;
   }
 
-  // The characters of the best path up to now.
-  signs(): Sign[] {
+  // The characters of the best path up to now that begin after step `from`.
+  signs(from: number): Sign[] {
     let t = this.steps;
+    const oldest = Math.max(from, t - HISTORY + 1);
+    let row = (t % HISTORY) * STATES;
+    let speed = this.speeds[0];
     let state = 0;
     let inMark = false;
     let best = NONE;
-    for (let s = 0; s < STATES; s++) {
-      if (this.gap[t][s] > best) [best, state, inMark] = [this.gap[t][s], s, false];
-      if (this.mark[t][s] > best) [best, state, inMark] = [this.mark[t][s], s, true];
+    for (const one of this.speeds) {
+      for (let s = 0; s < STATES; s++) {
+        if (one.gap[row + s] > best) [best, speed, state, inMark] = [one.gap[row + s], one, s, false];
+        if (one.mark[row + s] > best) [best, speed, state, inMark] = [one.mark[row + s], one, s, true];
+      }
     }
     const out: Sign[] = [];
     let pause = t; // where the pause that follows ends
-    while (t > 0) {
-      if (!inMark) {
-        const from = this.gapFrom[t][state];
-        if (from === -1) break;
-        if (from === -2) {
-          t--;
-          continue;
-        }
-        const before = from % STATES;
-        const d = Math.floor(from / STATES);
-        if (state === 0 || state === IDLE) {
-          out.unshift({ start: 0, end: t - d, text: SIGN[before] ?? "", gap: pause - (t - d), word: state === IDLE });
-        }
-        t -= d;
-        state = before;
-        inMark = true;
-      } else {
-        const from = Math.floor(this.markFrom[t][state] / 2);
-        t -= Math.floor(from / STATES);
-        state = from % STATES;
+    while (t > oldest) {
+      row = (t % HISTORY) * STATES;
+      if (inMark) {
+        const came = speed.markFrom[row + state] >> 1;
+        t -= Math.floor(came / STATES);
+        state = came % STATES;
         inMark = false;
         pause = t;
         if ((state === 0 || state === IDLE) && out.length > 0) out[0].start = t;
+        continue;
       }
+      const came = speed.gapFrom[row + state];
+      if (came === START) break;
+      if (came < 0) {
+        if (came < PAUSE) speed = this.speeds[PAUSE - 1 - came];
+        t--;
+        continue;
+      }
+      const node = came % STATES;
+      t -= Math.floor(came / STATES);
+      if (state === 0 || state === IDLE) out.unshift({ start: 0, end: t, node, gap: pause - t, word: state === IDLE });
+      state = node;
+      inMark = true;
     }
     return out;
   }
@@ -363,28 +373,23 @@ class Search {
 
 export class CwReader {
   text = "";
-  private dotMs: number;
-  // The last KEPT_S and a little more, from step `first` on; `filled` of them in use.
-  private samples = new Float32Array((KEPT_S + 4) * WORK_RATE);
-  private filled = 0;
-  private first = 0;
-  private evidence: Evidence;
-  private evidenceAt = 0; // the step its sum starts at
-  private search: Search;
-  private searchAt = 0; // the step its step 0 is
+  private readonly left = new Float32Array(STEP); // samples short of a step
+  private leftCount = 0;
+  private readonly evidence: Evidence;
+  private readonly speeds: Speed[] = [];
+  private readonly search: Search;
+  private seen = 0; // steps
   private done = 0; // the text is final up to this step
-  private sinceTick = 0;
-  private sinceSpeed = 0;
+  private dotMs = 60; // of the last characters
   private charGap = 3; // in dots
   private gaps: number[] = []; // the last gaps between characters and words, in dots
 
-  constructor(
-    private tone: number,
-    wpm = 20, // until the signal shows its own speed
-  ) {
-    this.dotMs = 1200 / wpm;
-    this.evidence = new Evidence(tone, this.dotMs);
-    this.search = new Search(timing(this.dotMs, this.charGap));
+  constructor(private tone: number) {
+    this.evidence = new Evidence(tone);
+    for (let wpm = WPM_MIN; wpm <= WPM_MAX; wpm *= SPEED_RATIO) {
+      this.speeds.push(new Speed(1200 / wpm, timing(1200 / wpm, this.charGap)));
+    }
+    this.search = new Search(this.speeds, this.evidence.sum);
   }
 
   get wpm(): number {
@@ -403,99 +408,41 @@ export class CwReader {
   // Samples at WORK_RATE; the characters that became final.
   push(input: Float32Array): string {
     const before = this.text.length;
-    for (let i = 0; i < input.length; i += WORK_RATE) this.take(input.subarray(i, i + WORK_RATE));
+    for (const x of input) {
+      this.left[this.leftCount++] = x;
+      if (this.leftCount < STEP) continue;
+      this.leftCount = 0;
+      this.evidence.step(this.left);
+      if (++this.seen > LOOKAHEAD) this.search.advance();
+      if (this.seen % TICK === 0) this.commit();
+    }
     const added = this.text.slice(before);
     this.text = this.text.slice(-TEXT_KEPT);
     return added;
   }
 
-  // At most a second of samples.
-  private take(input: Float32Array): void {
-    let step = this.evidenceAt + this.evidenceSteps;
-    if (this.filled + input.length > this.samples.length) {
-      const spare = step - KEPT_S * STEPS_PER_S - this.first;
-      this.samples.copyWithin(0, spare * STEP, this.filled);
-      this.filled -= spare * STEP;
-      this.first += spare;
-    }
-    this.samples.set(input, this.filled);
-    this.filled += input.length;
-    while ((step - this.first + 1) * STEP <= this.filled) {
-      this.evidence.step(this.samples, (step - this.first) * STEP);
-      this.evidenceSteps++;
-      step++;
-      this.follow();
-      if (++this.sinceTick >= TICK) {
-        this.sinceTick = 0;
-        this.commit(COMMIT_LAG);
-        this.sinceSpeed += TICK;
-        if (this.sinceSpeed >= SPEED_EVERY) {
-          this.sinceSpeed = 0;
-          this.findSpeed();
-        }
-      }
-    }
-  }
-
-  private evidenceSteps = 0; // steps given to the evidence
-
-  private follow(): void {
-    const { sum } = this.evidence;
-    const offset = this.searchAt - this.evidenceAt;
-    while (offset + this.search.steps + 1 < sum.length) this.search.advance(sum, offset);
-  }
-
-  private commit(lag: number): void {
-    const now = this.search.steps;
-    for (const sign of this.search.signs()) {
-      const end = this.searchAt + sign.end;
-      if (this.searchAt + sign.start < this.done || sign.end > now - lag) continue;
-      this.text += sign.text + (sign.word ? " " : "");
-      this.done = end;
+  private commit(): void {
+    for (const sign of this.search.signs(this.done)) {
+      if (sign.start < this.done || sign.end > this.search.steps - COMMIT_LAG) continue;
+      this.text += (SIGN[sign.node] ?? "") + (sign.word ? " " : "");
+      this.done = sign.end;
+      const code = CODES[sign.node];
+      const dots = [...code].reduce((n, element) => n + (element === "-" ? 4 : 2), -1);
+      const dotMs = ((sign.end - sign.start) * 1000) / STEPS_PER_S / dots;
+      const off = Math.abs(Math.log(dotMs / this.dotMs));
+      if (code.length > 1) this.dotMs += (dotMs - this.dotMs) * (off > 0.2 ? 0.6 : 0.2);
       this.gaps.push(((sign.gap / STEPS_PER_S) * 1000) / this.dotMs);
       if (this.gaps.length > GAPS_KEPT) this.gaps.shift();
+      this.learnGap();
     }
-    // Nothing to read for long: start again, or the search would grow.
-    if (now > 6 * STEPS_PER_S) this.restart(Math.max(this.done, this.searchAt + now - 3 * STEPS_PER_S));
   }
 
-  private findSpeed(): void {
-    const { sum } = this.evidence;
-    const to = sum.length - 1;
-    const from = Math.max(0, to - SPEED_WINDOW);
-    if (to - from < STEPS_PER_S) return;
-    let best = SPEED_EVIDENCE;
-    let found = this.dotMs;
-    for (let wpm = WPM_MIN; wpm <= WPM_MAX; wpm *= SPEED_RATIO) {
-      const score = speedScore(sum, from, to, 1200 / wpm, this.charGap);
-      if (score > best) [best, found] = [score, 1200 / wpm];
-    }
-    const charGap = Math.min(9, Math.max(3, charGapFrom(this.gaps.filter((g) => g > 2 && g < 40), 1, this.charGap)));
-    const ratio = Math.max(found / this.dotMs, this.dotMs / found);
-    if (ratio < REREAD_RATIO && Math.abs(charGap - this.charGap) < 0.4) return;
-    this.dotMs = found;
+  private learnGap(): void {
+    const gaps = this.gaps.filter((g) => g > 2 && g < 40);
+    const charGap = Math.min(9, Math.max(3, charGapFrom(gaps, 1, this.charGap)));
+    if (Math.abs(charGap - this.charGap) < 0.4) return;
     this.charGap = charGap;
-    this.restart(this.done);
-  }
-
-  // Reads again from a step on, at the speed known now.
-  private restart(at: number): void {
-    const until = this.evidenceAt + this.evidenceSteps;
-    // The evidence starts earlier, to know the levels.
-    const lead = Math.max(this.first, Math.min(at, until) - 2 * STEPS_PER_S);
-    this.evidence = new Evidence(this.tone, this.dotMs);
-    this.evidenceAt = lead;
-    this.evidenceSteps = 0;
-    while (this.evidenceAt + this.evidenceSteps < until) {
-      this.evidence.step(this.samples, (lead + this.evidenceSteps - this.first) * STEP);
-      this.evidenceSteps++;
-    }
-    // A dot after the last final character: the tail of its last mark, longer or
-    // shorter through another filter, would be read as one more dot.
-    const tail = at === this.done && at > 0 ? Math.round((this.dotMs * STEPS_PER_S) / 1000) : 0;
-    this.searchAt = Math.max(lead, Math.min(at + tail, until));
-    this.search = new Search(timing(this.dotMs, this.charGap));
-    this.follow();
+    for (const speed of this.speeds) speed.times = timing(speed.dotMs, charGap);
   }
 }
 
@@ -515,8 +462,8 @@ export class CwListener {
   }
 
   // From now on (and what was heard just before) the station at this tone.
-  choose(toneHz: number, wpm?: number): void {
-    this.reader = new CwReader(toneHz, wpm);
+  choose(toneHz: number): void {
+    this.reader = new CwReader(toneHz);
     for (const block of this.heard) this.reader.push(block);
     this.onText();
   }

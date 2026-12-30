@@ -9154,7 +9154,7 @@ class CwWindow {
             return false;
         const same = signal !== undefined && signal.id === this.chosen && this.listener.reader !== null;
         if (!same)
-            this.listener.choose(toneHz, signal?.wpm);
+            this.listener.choose(toneHz);
         this.chosen = signal?.id ?? null;
         return true;
     }
