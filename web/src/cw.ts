@@ -160,7 +160,7 @@ export class CwChannel {
     }
     // The signal's level rises fast and falls slowly; the noise's the other
     // way round, so each follows its own and fading moves both.
-    this.peak += (level - this.peak) * (level > this.peak ? 0.1 : 0.0005);
+    this.peak += (level - this.peak) * (level > this.peak ? 0.03 : 0.001);
     this.noise += (level - this.noise) * (level < this.noise ? 0.01 : 0.0005);
     const span = this.peak - this.noise;
     const audible = this.peak > 3 * this.noise; // about 10 dB: something to read

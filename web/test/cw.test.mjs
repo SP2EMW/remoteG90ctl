@@ -40,7 +40,8 @@ function keying(text, speed, jitter = 0, spacing = 1) {
   return out;
 }
 
-// Several signals summed: [{text, hz, speed, level}], plus noise.
+// Several signals summed: [{text, hz, speed, level}], plus noise. `fade`: the
+// signal sinks by that many dB and comes back, every 6 s.
 function audio(signals, noise = 0) {
   const parts = signals.map((s) => ({ ...s, steps: keying(s.text, s.speed, s.jitter, s.spacing) }));
   const ms = Math.max(...parts.map((p) => p.steps.reduce((a, [, d]) => a + d, 0)));
@@ -52,7 +53,8 @@ function audio(signals, noise = 0) {
       for (let i = t; i < end && i < out.length; i++) {
         // 4 ms rise and fall, as a real keyer
         const edge = Math.min(1, (i - t) / (0.004 * RATE), (end - i) / (0.004 * RATE));
-        if (on) out[i] += p.level * edge * Math.sin((2 * Math.PI * p.hz * i) / RATE);
+        const fade = 10 ** (((-(p.fade ?? 0) / 20) * (1 - Math.cos((2 * Math.PI * i) / RATE / 6))) / 2);
+        if (on) out[i] += p.level * fade * edge * Math.sin((2 * Math.PI * p.hz * i) / RATE);
       }
       t = end;
     }
@@ -152,6 +154,15 @@ test("weak signals: the channel's filter narrows with the speed", () => {
     const channel = decodeOne(audio([{ text, hz: 700, speed, level: 0.1 }], 0.6), 700);
     assert.equal(channel.text.trim(), text, `${speed} WPM`);
   }
+});
+
+test("a fading signal is read through its weaker moments", () => {
+  // 12 dB down every 6 s: the level the threshold follows must sink in time.
+  const text = "CQ CQ DE DL5XYZ DL5XYZ K R R SP2EMW DE DL5XYZ GM UR 579 579 NAME HANS QTH KIEL";
+  const samples = audio([{ text, hz: 700, speed: 20, level: 0.2, fade: 12 }], 0.2);
+  const words = decodeOne(samples, 700).text.trim().split(/\s+/);
+  const read = text.split(" ").filter((word) => words.includes(word)).length;
+  assert.ok(read >= 15, `${read} of ${text.split(" ").length} words: ${words.join(" ")}`);
 });
 
 test("uneven keying, as by hand, decodes", () => {
