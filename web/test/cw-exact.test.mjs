@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { MORSE } from "../../src/remoteg90ctl/server/static/cw.js";
-import { CwReader } from "../../src/remoteg90ctl/server/static/cw-exact.js";
+import { CwListener, CwReader } from "../../src/remoteg90ctl/server/static/cw-exact.js";
 
 const RATE = 8000;
 const TONE = 900;
@@ -116,4 +116,35 @@ test("silence gives no text", () => assert.equal(read(new Float32Array(10 * RATE
 test("the size of the blocks does not matter", () => {
   const samples = keyed("CQ DE SP2EMW K");
   assert.equal(read(samples, TONE, 37).text, read(samples, TONE, 4000).text);
+});
+
+test("the chosen station is read from before the choice, until it is left", () => {
+  const at8 = keyed("CQ CQ DE SP2EMW SP2EMW K");
+  const samples = new Float32Array(at8.length * 6);
+  for (let i = 0; i < samples.length; i++) samples[i] = at8[Math.floor(i / 6)];
+  const listener = new CwListener(48000);
+  let told = 0;
+  listener.onText = () => told++;
+  const packets = (from, to) => {
+    for (let i = from * 48000; i < Math.min(samples.length, to * 48000); i += 960) listener.push(samples.subarray(i, i + 960));
+  };
+  packets(0, 6);
+  assert.equal(listener.reader, null);
+  assert.equal(told, 0);
+  listener.choose(TONE, 20);
+  assert.ok(listener.reader.text.startsWith("CQ C"), listener.reader.text);
+  packets(6, 60);
+  assert.equal(listener.reader.text.trim(), "CQ CQ DE SP2EMW SP2EMW K");
+  assert.ok(told > 5);
+  listener.leave(true);
+  assert.equal(listener.reader, null);
+  listener.choose(TONE, 20);
+  assert.equal(listener.reader.text, ""); // nothing heard before a retune comes back
+});
+
+test("the text kept does not grow without end", () => {
+  const reader = new CwReader(TONE);
+  reader.text = "E".repeat(5000);
+  reader.push(new Float32Array(RATE));
+  assert.equal(reader.text.length, 3000);
 });

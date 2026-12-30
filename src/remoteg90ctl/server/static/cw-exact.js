@@ -35,6 +35,9 @@ const SIDE_HZ = [-170, -120, 120, 170]; // the noise is measured there
 const NONE = -1e9;
 const GAPS_KEPT = 24;
 const FAR = -1e8;
+const TEXT_KEPT = 3000; // characters
+const HEARD_S = 8; // of audio before the choice of a station, read as well
+const BLOCK = WORK_RATE / 10;
 // The tree of the code: node 0 is the start of a character.
 const CODES = [""];
 const NODE = new Map([["", 0]]);
@@ -325,10 +328,9 @@ class Search {
     }
 }
 export class CwReader {
-    constructor(tone) {
+    constructor(tone, wpm = 20) {
         this.tone = tone;
         this.text = "";
-        this.dotMs = 60; // 20 WPM until the signal shows its own speed
         // The last KEPT_S and a little more, from step `first` on; `filled` of them in use.
         this.samples = new Float32Array((KEPT_S + 4) * WORK_RATE);
         this.filled = 0;
@@ -341,6 +343,7 @@ export class CwReader {
         this.charGap = 3; // in dots
         this.gaps = []; // the last gaps between characters and words, in dots
         this.evidenceSteps = 0; // steps given to the evidence
+        this.dotMs = 1200 / wpm;
         this.evidence = new Evidence(tone, this.dotMs);
         this.search = new Search(timing(this.dotMs, this.charGap));
     }
@@ -359,7 +362,9 @@ export class CwReader {
         const before = this.text.length;
         for (let i = 0; i < input.length; i += WORK_RATE)
             this.take(input.subarray(i, i + WORK_RATE));
-        return this.text.slice(before);
+        const added = this.text.slice(before);
+        this.text = this.text.slice(-TEXT_KEPT);
+        return added;
     }
     // At most a second of samples.
     take(input) {
@@ -449,5 +454,53 @@ export class CwReader {
         this.searchAt = Math.max(lead, Math.min(at + tail, until));
         this.search = new Search(timing(this.dotMs, this.charGap));
         this.follow();
+    }
+}
+// The receive audio, and the reader of the station chosen in it, if any.
+export class CwListener {
+    constructor(sampleRate = 48000) {
+        this.reader = null;
+        this.onText = () => { };
+        this.gathered = 0;
+        this.gatheredCount = 0;
+        this.block = new Float32Array(BLOCK);
+        this.blockAt = 0;
+        this.heard = []; // the last HEARD_S
+        this.decimation = Math.max(1, Math.round(sampleRate / WORK_RATE));
+    }
+    // From now on (and what was heard just before) the station at this tone.
+    choose(toneHz, wpm) {
+        this.reader = new CwReader(toneHz, wpm);
+        for (const block of this.heard)
+            this.reader.push(block);
+        this.onText();
+    }
+    // No station is read; the audio heard before belongs to another frequency
+    // when `forget`.
+    leave(forget) {
+        this.reader = null;
+        if (forget)
+            this.heard = [];
+        this.onText();
+    }
+    push(samples) {
+        for (const x of samples) {
+            this.gathered += x;
+            if (++this.gatheredCount < this.decimation)
+                continue;
+            this.block[this.blockAt++] = this.gathered / this.decimation;
+            this.gathered = 0;
+            this.gatheredCount = 0;
+            if (this.blockAt < BLOCK)
+                continue;
+            const block = this.block;
+            this.block = new Float32Array(BLOCK);
+            this.blockAt = 0;
+            this.heard.push(block);
+            if (this.heard.length > (HEARD_S * WORK_RATE) / BLOCK)
+                this.heard.shift();
+            if (this.reader !== null && this.reader.push(block) !== "")
+                this.onText();
+        }
     }
 }
