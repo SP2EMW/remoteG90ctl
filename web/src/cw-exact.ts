@@ -9,6 +9,7 @@
 // at once. Our own code. Pure functions of the samples: no Web Audio.
 
 import { charGapFrom, MORSE, WORK_RATE } from "./cw.js";
+import { fft } from "./rxdsp.js";
 
 const STEP = 40; // samples at WORK_RATE between steps: 5 ms
 const STEPS_PER_S = WORK_RATE / STEP;
@@ -40,6 +41,9 @@ const FAR = -1e8;
 const TEXT_KEPT = 3000; // characters
 const HEARD_S = 8; // of audio before the choice of a station, read as well
 const BLOCK = WORK_RATE / 10;
+const NEAR_HZ = 50; // a click on the waterfall means a tone this close
+const NEAR_FFT = 2048; // samples at WORK_RATE: about 4 Hz a bin
+const NEAR_RATIO = 4; // of a tone's power to the median around it
 
 // The tree of the code: node 0 is the start of a character.
 const CODES: string[] = [""];
@@ -511,10 +515,36 @@ export class CwListener {
   }
 
   // From now on (and what was heard just before) the station at this tone.
-  choose(toneHz: number, wpm: number): void {
+  choose(toneHz: number, wpm?: number): void {
     this.reader = new CwReader(toneHz, wpm);
     for (const block of this.heard) this.reader.push(block);
     this.onText();
+  }
+
+  // The strongest tone near this one in what was heard, or the same when there
+  // is none.
+  toneNear(toneHz: number): number {
+    const heard = new Float32Array(this.heard.length * BLOCK);
+    this.heard.forEach((block, i) => heard.set(block, i * BLOCK));
+    const power = new Float64Array(NEAR_FFT / 2);
+    for (let at = 0; at + NEAR_FFT <= heard.length; at += NEAR_FFT / 2) {
+      const re = new Float32Array(NEAR_FFT);
+      const im = new Float32Array(NEAR_FFT);
+      for (let i = 0; i < NEAR_FFT; i++) re[i] = heard[at + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / NEAR_FFT));
+      fft(re, im);
+      for (let k = 0; k < power.length; k++) power[k] += re[k] ** 2 + im[k] ** 2;
+    }
+    const bin = WORK_RATE / NEAR_FFT;
+    const around = (hz: number): [number, number] => [
+      Math.max(1, Math.ceil((toneHz - hz) / bin)),
+      Math.min(power.length - 1, Math.floor((toneHz + hz) / bin)),
+    ];
+    const [low, high] = around(NEAR_HZ);
+    let best = low;
+    for (let k = low; k <= high; k++) if (power[k] > power[best]) best = k;
+    const [first, last] = around(6 * NEAR_HZ);
+    const sorted = power.slice(first, last + 1).sort();
+    return power[best] > NEAR_RATIO * sorted[sorted.length >> 1] ? best * bin : toneHz;
   }
 
   // No station is read; the audio heard before belongs to another frequency
