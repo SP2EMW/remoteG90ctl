@@ -17,7 +17,7 @@ export const MAX_CHANNELS = 8;
 export const TONE_MIN_HZ = 250;
 export const TONE_MAX_HZ = 2900;
 
-const WORK_RATE = 8000; // the audio is brought down to this rate first
+export const WORK_RATE = 8000; // the audio is brought down to this rate first
 const ENVELOPE_RATE = 1000; // the envelope is followed at 1 ms steps
 const WARM_UP_MS = 200; // a new channel first learns the noise
 const MIN_DOT_MS = 20; // 60 WPM: shorter marks are not dots
@@ -44,7 +44,7 @@ const MARKS_OFF = 0.35;
 const LONE_MARKS = 3; // a word of fewer marks says little by itself: ...
 const TRUSTED = 0.5; // ... it is shown only if about half of the last words were good
 // Morse code; a prosign shown as the characters it is usually written as.
-const MORSE: Record<string, string> = {
+export const MORSE: Record<string, string> = {
   ".-": "A", "-...": "B", "-.-.": "C", "-..": "D", ".": "E", "..-.": "F", "--.": "G",
   "....": "H", "..": "I", ".---": "J", "-.-": "K", ".-..": "L", "--": "M", "-.": "N",
   "---": "O", ".--.": "P", "--.-": "Q", ".-.": "R", "...": "S", "-": "T", "..-": "U",
