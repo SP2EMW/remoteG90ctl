@@ -250,7 +250,7 @@ export class RxAudio {
     this.apply();
   }
 
-  // RTTY and SSTV decoding hold the automatic notch off as FT8/FT4 does (AGENTS.md
+  // RTTY, PSK, SSTV and CW decoding hold the automatic notch off as FT8/FT4 does (AGENTS.md
   // stage 8: it would take out the signals); each window by its own name.
   private anfHeld = new Set<string>();
 
