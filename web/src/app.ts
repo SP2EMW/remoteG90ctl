@@ -9434,7 +9434,7 @@ class CwWindow {
   private read(toneHz: number, signal: Skimmed | undefined): boolean {
     if (!this.radio.narrowTo(toneHz, Number(this.widthSelect.value))) return false;
     const same = signal !== undefined && signal.id === this.chosen && this.listener.reader !== null;
-    if (!same) this.listener.choose(toneHz, signal?.wpm);
+    if (!same) this.listener.choose(toneHz);
     this.chosen = signal?.id ?? null;
     return true;
   }

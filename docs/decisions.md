@@ -1533,6 +1533,8 @@ it is. Instead of a threshold it looks for the series of
 Morse characters that explains the envelope best (Viterbi over the tree of the
 code, with the spread of the lengths and the noise measured beside the tone),
 so weak and fading signals, a hand key and a change of speed are read better.
+It is tried at every speed from 8 to 50 WPM at the same time, and the speed may
+change in any pause between words: two stations in a contact seldom send alike.
 A character appears as soon as it is decided, about a second after its end;
 there is no delay to set (owner, 2026-12-29). It also reads the 8 s before the
 click. Our own code; it takes a few per cent of one processor core.
