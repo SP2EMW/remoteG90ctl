@@ -1525,6 +1525,20 @@ DeepCW stays an option for later.
 **Consequences:** reception only, with no path to transmitting or to CAT; the
 radio's filter and mode are not changed. CW transmission stays out of scope.
 
+**The clicked station is read closely** (owner, 2026-12-30): a second decoder
+reads the station clicked in the list, or with a right click on the waterfall
+(the nearest tone within 50 Hz, also one too weak for the list; as RTTY and PSK
+choose their signal), in its own field below the list, while the list stays as
+it is. Instead of a threshold it looks for the series of
+Morse characters that explains the envelope best (Viterbi over the tree of the
+code, with the spread of the lengths and the noise measured beside the tone),
+so weak and fading signals, a hand key and a change of speed are read better.
+It is tried at every speed from 8 to 50 WPM at the same time, and the speed may
+change in any pause between words: two stations in a contact seldom send alike.
+A character appears as soon as it is decided, about a second after its end;
+there is no delay to set (owner, 2026-12-29). It also reads the 8 s before the
+click. Our own code; it takes a few per cent of one processor core.
+
 ## D61. RTTY: reception in the browser, transmission from the server
 
 RTTY at 45.45 baud with a 170 Hz shift, as AFSK in L-D (mark 2125 Hz,

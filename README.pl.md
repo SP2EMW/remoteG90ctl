@@ -100,8 +100,10 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   CQ kierunkowe (CQ DX, CQ JA, CQ POTA…) i limit wołań do stacji, która nie
   odpowiada („max repeats”).
 - **CW skimmer** w U-D/L-D: do 8 sygnałów CW odczytywanych naraz w
-  przeglądarce, ich znaki na wodospadzie; kliknięcie sygnału zawęża filtr
-  odbioru wokół niego (200, 300 albo 500 Hz).
+  przeglądarce, ich znaki na wodospadzie; kliknięcie sygnału na liście albo
+  prawym przyciskiem na wodospadzie zawęża filtr odbioru wokół niego (200, 300
+  albo 500 Hz) i odczytuje go dokładniej w osobnym polu (słabe sygnały, zaniki,
+  klucz ręczny).
 - **JS8:** własne okno (Start/Stop, jak FT8) stroi na częstotliwość JS8 pasma i dekoduje w
   przeglądarce Normal, Fast, Turbo i Slow; wiadomości składane z ramek i lista
   usłyszanych stacji. Wiadomości idą na Twoje kliknięcie (do stacji albo
