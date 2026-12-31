@@ -16,6 +16,7 @@ const scope = self as unknown as {
 const decoder = new SstvDecoder(48000);
 decoder.onPicture = (picture) => scope.postMessage({ kind: "picture", ...picture });
 decoder.onLines = (first, rows, width, rgba) => scope.postMessage({ kind: "lines", first, rows, width, rgba }, [rgba.buffer]);
+decoder.onScroll = (rows, width, rgba) => scope.postMessage({ kind: "scroll", rows, width, rgba }, [rgba.buffer]);
 decoder.onEnd = () => scope.postMessage({ kind: "end" });
 
 scope.onmessage = (e) => {

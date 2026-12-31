@@ -27,8 +27,9 @@
 // by up to FIND_OFFSET_HZ is found in the spectrum (HeaderFinder) and its
 // picture decoded with the demodulator moved by the offset, the radio left
 // where it is; a pixel is the mean over its width; lines with their sync
-// pulse lost are drawn by the whole picture's line length. Listed in
-// docs/third-party.md.
+// pulse lost are drawn by the whole picture's line length; a sync pulse is
+// taken up to 100 Hz off (robot36: 50 Hz); lines that go on after a whole
+// picture are passed on to scroll it. Listed in docs/third-party.md.
 import { fft } from "./rxdsp.js";
 // ---- Small DSP blocks
 class SimpleMovingSum {
@@ -175,6 +176,9 @@ const SYNC_PULSE_HZ = 1200;
 // Lines without a sync pulse after which a picture counts as lost: about 3.6 s
 // in Martin 1, 1.2 s in Robot 36 (owner's choice 2026-12-05).
 const LOST_LINES = 8;
+// Lines that go on after a whole picture scroll it from this many pulses on:
+// the end of an ordinary transmission moves nothing.
+const SCROLL_PULSES = 4;
 // How many lines the mode's own line length counts as in the picture's (our change).
 const LINE_PRIOR = 32;
 // Our change: how far off a VIS header may be and still start a picture
@@ -222,7 +226,9 @@ class Demodulator {
         this.deltaRe = Math.cos(omega);
         this.deltaIm = Math.sin(omega);
         this.syncValue = this.normalize(SYNC_PULSE_HZ);
-        this.syncTolerance = (50 * 2) / this.bandwidthHz;
+        // Our change (robot36: 50 Hz): a stronger station joined without its VIS
+        // code, tuned further off, is drawn by its own pulses.
+        this.syncTolerance = (100 * 2) / this.bandwidthHz;
         const porchHz = 1500;
         const highHz = (SYNC_PULSE_HZ + porchHz) / 2;
         const lowHz = (SYNC_PULSE_HZ + highHz) / 2;
@@ -695,6 +701,9 @@ export class SstvDecoder {
         // `rows` lines from `first`, `width` pixels each, RGBA.
         this.onLines = () => { };
         this.onEnd = () => { };
+        // Lines after the end of a whole picture, from a transmission still going on
+        // (owner's order 2026-12-30): the picture moves up, these come in below.
+        this.onScroll = () => { };
         this.replayPos = 0;
         this.replayFilled = 0;
         this.shiftHz = 0; // how far the demodulator is moved
@@ -722,6 +731,10 @@ export class SstvDecoder {
         // on there is no transmission to go on with: at the start, after the operator
         // ended the picture, or when the pulses stopped.
         this.missedLines = LOST_LINES;
+        // After a whole picture, while its sync pulses go on: the lines not passed
+        // on yet (none is, until a pulse shows the transmission is still there, so
+        // the noise after it does not push the picture away).
+        this.tail = null;
         this.demodulator = new Demodulator(sampleRate);
         this.finder = new HeaderFinder(sampleRate);
         this.replay = new Float32Array(Math.round(REPLAY_S * sampleRate));
@@ -796,7 +809,7 @@ export class SstvDecoder {
                 return;
             }
         }
-        if (this.shiftHz !== 0 && idle && this.clock > this.shiftHoldUntil)
+        if (this.shiftHz !== 0 && idle && this.tail === null && this.clock > this.shiftHoldUntil)
             this.moveTo(0);
     }
     moveTo(shiftHz) {
@@ -806,6 +819,7 @@ export class SstvDecoder {
     }
     // The audio kept, from a clean start (a lost picture ends).
     decodeAgain() {
+        this.tail = null;
         if (this.picture !== null) {
             this.picture = null;
             this.onEnd();
@@ -833,6 +847,7 @@ export class SstvDecoder {
     // The same transmission may then start a new picture, joined late (owner's
     // choice 2026-12-05): its pulses no longer count as the old picture's.
     endPicture() {
+        this.tail = null;
         this.missedLines = LOST_LINES;
         if (this.picture === null)
             return;
@@ -877,6 +892,8 @@ export class SstvDecoder {
             this.decodeLine(this.lastSyncPulseIndex, this.currentScanLineSamples, this.lastFrequencyOffset);
             this.lastSyncPulseIndex += this.currentScanLineSamples;
             this.missedLines++;
+            if (this.missedLines >= LOST_LINES)
+                this.tail = null;
         }
     }
     shiftSamples(shift) {
@@ -894,6 +911,7 @@ export class SstvDecoder {
     }
     // `frequencyOffset` as the demodulator gives it (400 Hz per unit).
     startPicture(mode, vis, frequencyOffset) {
+        this.tail = null;
         if (this.picture !== null)
             this.onEnd();
         this.picture = { mode, line: 0 };
@@ -915,25 +933,59 @@ export class SstvDecoder {
     copyLines() {
         const picture = this.picture;
         const buffer = this.pixelBuffer;
-        if (picture === null || picture.mode !== this.currentMode || buffer.width !== picture.mode.width)
+        const mode = picture?.mode ?? this.tail?.mode;
+        if (mode === undefined || mode !== this.currentMode || buffer.width !== mode.width)
             return;
-        const rows = Math.min(buffer.height, picture.mode.height - picture.line);
+        if (picture === null) {
+            if (buffer.height > 0)
+                this.tail?.held.push({ rows: buffer.height, rgba: this.rgba(buffer.height) });
+            return;
+        }
+        const rows = Math.min(buffer.height, mode.height - picture.line);
         if (rows <= 0)
             return;
-        const rgba = new Uint8ClampedArray(rows * buffer.width * 4);
-        for (let i = 0; i < rows * buffer.width; ++i) {
-            const p = buffer.pixels[i];
+        this.onLines(picture.line, rows, buffer.width, this.rgba(rows));
+        picture.line += rows;
+        if (picture.line >= mode.height) {
+            this.picture = null;
+            this.tail = { mode, held: [], pulses: 0, sent: 0 };
+            this.onEnd();
+        }
+    }
+    // The first `rows` of the line buffer as canvas pixels.
+    rgba(rows) {
+        const { pixels, width } = this.pixelBuffer;
+        const rgba = new Uint8ClampedArray(rows * width * 4);
+        for (let i = 0; i < rows * width; ++i) {
+            const p = pixels[i];
             rgba[4 * i] = (p >>> 16) & 0xff;
             rgba[4 * i + 1] = (p >>> 8) & 0xff;
             rgba[4 * i + 2] = p & 0xff;
             rgba[4 * i + 3] = 255;
         }
-        this.onLines(picture.line, rows, buffer.width, rgba);
-        picture.line += rows;
-        if (picture.line >= picture.mode.height) {
-            this.picture = null;
-            this.onEnd();
+        return rgba;
+    }
+    // A sync pulse after a whole picture: the lines held so far go out, at most
+    // one picture height in all.
+    scroll() {
+        const tail = this.tail;
+        if (tail === null)
+            return;
+        if (tail.mode !== this.currentMode) {
+            this.tail = null;
+            return;
         }
+        if (++tail.pulses < SCROLL_PULSES)
+            return;
+        for (const { rows, rgba } of tail.held) {
+            if (tail.sent + rows > tail.mode.height) {
+                this.tail = null;
+                return;
+            }
+            tail.sent += rows;
+            this.onScroll(rows, tail.mode.width, rgba);
+        }
+        tail.held = [];
     }
     findMode(code) {
         for (const history of [this.history5ms, this.history9ms, this.history20ms]) {
@@ -1176,6 +1228,7 @@ export class SstvDecoder {
         }
         this.lastFrequencyOffset = frequencyOffset;
         this.missedLines = 0;
+        this.scroll();
         const first = this.currentMode?.firstPixelSampleIndex ?? 0;
         this.shiftSamples(this.lastSyncPulseIndex + first);
     }
