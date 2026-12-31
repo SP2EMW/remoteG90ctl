@@ -173,7 +173,7 @@ export class RxAudio {
     static supported() {
         return typeof AudioDecoder !== "undefined" && typeof AudioWorkletNode !== "undefined";
     }
-    // Must run from a click: browsers start audio only after a user gesture.
+    // From a click: browsers let the sound out only after a user gesture (`waiting`).
     async start() {
         const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: "interactive" });
         await context.audioWorklet.addModule(WORKLET_URL());
@@ -215,7 +215,9 @@ export class RxAudio {
                 data.close();
                 this.dated(seq);
                 this.tap(seq, samples);
-                node.port.postMessage({ type: "push", samples }, [samples.buffer]);
+                // Silent until a click (see `waiting`): nothing is stored up meanwhile.
+                if (context.state !== "suspended")
+                    node.port.postMessage({ type: "push", samples }, [samples.buffer]);
             },
             error: (e) => console.warn("audio decoder:", e.message),
         });
@@ -352,6 +354,16 @@ export class RxAudio {
     }
     get running() {
         return this.context !== null;
+    }
+    // Started without a user gesture: the browser keeps the sound back until one.
+    // The decoders are fed all the same (`tap`).
+    get waiting() {
+        return this.context?.state === "suspended" && navigator.userActivation?.hasBeenActive !== true;
+    }
+    // From a user gesture: lets the sound out.
+    async wake() {
+        if (this.context?.state === "suspended")
+            await this.context.resume();
     }
     setVolume(volume) {
         this.volume = volume;

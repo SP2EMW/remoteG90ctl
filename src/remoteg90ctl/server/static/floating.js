@@ -6,8 +6,8 @@
 // touched; a double click on the title puts the window back where it was by
 // default. Place and size are kept on the account. A button in the title bar
 // makes a window fill the page (owner's request 2026-12-26: one window on each
-// of several monitors); that is kept in this browser tab only, as each tab
-// shows another window. Only the page's look: no request to the server.
+// of several monitors); each browser tab keeps its own, as each shows another
+// window. Which windows are open is kept too (open-windows.ts). Only the page's look: no request to the server.
 // So much of a window's title bar always stays on the screen, to grab it again.
 export const TITLE_KEEP_PX = 60;
 export const TITLE_BAR_PX = 32;

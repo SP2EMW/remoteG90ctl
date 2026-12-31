@@ -1356,7 +1356,11 @@ automatic change made so far is allowed):
 4. The RTTY, CW, SSTV and PSK windows set the mode usual on the band when they
    open and on a band change while they are open; closing one brings back the
    band's voice mode. For PSK that is U-D on every band (owner's decision
-   2026-12-23, D75).
+   2026-12-23, D75). A window open when the page was last used in the browser
+   opens again with the page, and so sets its mode (owner's decision
+   2026-12-31), after the settings of point 5 and not when the operator has
+   used the page's controls first. FT8/FT4 and JS8 only show their window;
+   reception waits for Start.
 5. After logging in, the server restores the radio settings kept on the
    account (VFO, frequency, mode, split, PRE/ATT, AGC, NB, RF gain, ATU,
    power; the power capped at `safety.max_rf_power_w`).
