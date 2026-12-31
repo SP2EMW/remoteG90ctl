@@ -1537,7 +1537,10 @@ It is tried at every speed from 8 to 50 WPM at the same time, and the speed may
 change in any pause between words: two stations in a contact seldom send alike.
 A character appears as soon as it is decided, about a second after its end;
 there is no delay to set (owner, 2026-12-29). It also reads the 8 s before the
-click. Our own code; it takes a few per cent of one processor core.
+click. What leaks through its filter from a stronger station beside is measured
+50 to 170 Hz away and taken off, or it would be read in the chosen station's
+pauses (2026-12-31); one much stronger within about 100 Hz still hides the
+chosen one. Our own code; it takes a few per cent of one processor core.
 
 ## D61. RTTY: reception in the browser, transmission from the server
 
