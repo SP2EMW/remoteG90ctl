@@ -72,6 +72,9 @@ section 11:
   where the weaker one's ended. Now the picture scrolls up until the
   transmission ends ("256 lines +110"), and a station up to about 90 Hz off is
   drawn with its own timing and colours (decisions.md D60).
+- RTTY, PSK and CW windows: after the waterfall is zoomed by hand (the wheel, two
+  fingers) the **zoom** button goes out and the view stays as it is; the next
+  press zooms to the 3.2 kHz again. It stayed lit, and two presses were needed.
 - The audio filters (receive, and the microphone's low cut and high cut) raised
   the sound at their edges by about 2 dB and cut late; now they are 3 dB down
   there and fall by 24 dB/octave, as described. A transmitted voice may sound
