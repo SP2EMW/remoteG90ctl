@@ -495,6 +495,10 @@ Two noise reductions written for this project, without extra libraries: an
 **LMS** adaptive predictor (no latency, works on CW too) and a **spectral**
 one (minimum-statistics noise estimate, Wiener-type gain, one frame ≈ 21 ms of
 latency). The receive band-pass follows the passband sliders on the waterfall.
+In LSB, USB, L-D and U-D it has steep edges (maintainer's order, 2026-12-31; at
+this station voice goes through L-D and U-D): 6 dB down at an edge, some 50 dB
+down 100 Hz beyond it, for 11 ms of latency; in the other modes, and in the
+microphone's low cut and high cut, 24 dB/octave.
 Manual notches are set by clicking the audio spectrum; the automatic notch is
 switched off in CW and CW-R. Both notches work in U-D/L-D: at this station
 those modes carry voice through the DE-19 (owner's decision); the automatic

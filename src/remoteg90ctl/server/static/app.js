@@ -3507,6 +3507,7 @@ function installRxDsp(audio, radio) {
     stored.eq = rxEq(stored.eq);
     let band = null;
     let cw = false;
+    let sideband = false; // a voice there gets the sharp filter (owner's order 2026-12-31)
     // Set below: one drawing of the spectrum (band, notch) while not listening.
     let redrawRx = () => { };
     const apply = () => {
@@ -3522,12 +3523,13 @@ function installRxDsp(audio, radio) {
         audio.setDsp({ anf: stored.anf && !cw, nr: stored.nr, level: stored.level });
         audio.setNotch(stored.notch);
         audio.setEq(stored.eq);
-        audio.setBand(band);
+        audio.setBand(band, sideband);
         saveSetting(RX_DSP_KEY, JSON.stringify(stored));
     };
     radio.onPassband = (passband, mode) => {
         band = audioBand(passband);
         cw = mode === "CW" || mode === "CW-R";
+        sideband = ["LSB", "USB", "L-D", "U-D"].includes(mode ?? "");
         // U-D/L-D keeps both notches: at this station they carry voice through
         // the DE-19 (owner's decision, decisions.md D49). The automatic one is held off
         // while FT8/FT4, RTTY, PSK, SSTV or the CW window decodes instead (RxAudio.holdAnfOff).

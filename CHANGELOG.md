@@ -41,6 +41,9 @@ section 11:
 
 - The spots and the decoded calls over the waterfall are written a quarter
   larger.
+- Receive audio in LSB, USB, L-D and U-D: the filter ("from", "to") has steep
+  edges, so a station beside is heard much less: 100 Hz beyond an edge it is
+  some 50 dB down. It adds 11 ms, shown in "processing" (decisions.md D49).
 
 ### Fixed
 
@@ -69,6 +72,10 @@ section 11:
   where the weaker one's ended. Now the picture scrolls up until the
   transmission ends ("256 lines +110"), and a station up to about 90 Hz off is
   drawn with its own timing and colours (decisions.md D60).
+- The audio filters (receive, and the microphone's low cut and high cut) raised
+  the sound at their edges by about 2 dB and cut late; now they are 3 dB down
+  there and fall by 24 dB/octave, as described. A transmitted voice may sound
+  slightly different.
 
 ## [0.15.0rc2] — 2026-12-29
 
