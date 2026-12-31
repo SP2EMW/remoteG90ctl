@@ -301,6 +301,9 @@ class Waterfall {
         // first line whose centre is near it, cancelled by the operator's own gesture.
         this.fit = null;
         this.zoomBefore = null;
+        // The operator zoomed by hand (wheel, two fingers): the "zoom" buttons of the
+        // RTTY, PSK and CW windows go out and the view stays (owner's choice 2026-12-31).
+        this.ownZoomListeners = [];
         // IARU band plan of the account's ITU region and the region's amateur bands
         // (D54), drawn as a strip at the top of the scale. Display only: the server
         // refuses transmissions outside the bands.
@@ -669,6 +672,25 @@ class Waterfall {
             this.setView(this.zoomBefore, 0);
         this.zoomBefore = null;
     }
+    // The view is the operator's own now: nothing to go back to.
+    keepRange() {
+        this.fit = null;
+        this.zoomBefore = null;
+    }
+    cancelFit() {
+        if (this.fit === null)
+            return;
+        this.fit = null;
+        for (const listener of this.ownZoomListeners)
+            listener();
+    }
+    setOwnView(zoom, pan) {
+        const before = this.zoom;
+        this.setView(zoom, pan);
+        if (this.zoom !== before)
+            for (const listener of this.ownZoomListeners)
+                listener();
+    }
     applyFit(line) {
         const fit = this.fit;
         if (fit === null || line.centerHz === null)
@@ -912,13 +934,13 @@ class Waterfall {
         const area = el("display");
         area.addEventListener("wheel", (e) => {
             e.preventDefault();
-            this.fit = null; // the operator's own zoom wins
+            this.cancelFit(); // the operator's own zoom wins
             const rect = area.getBoundingClientRect();
             const at = (e.clientX - rect.left) / rect.width - 0.5;
             const factor = e.deltaY < 0 ? 1.25 : 0.8;
             const zoom = Math.min(MAX_ZOOM, Math.max(this.minZoom, this.zoom * factor));
             // Keep the frequency under the cursor in place.
-            this.setView(zoom, this.pan + at / this.zoom - at / zoom);
+            this.setOwnView(zoom, this.pan + at / this.zoom - at / zoom);
         }, { passive: false });
         const pointers = new Map();
         let startZoom = 1;
@@ -933,7 +955,7 @@ class Waterfall {
                 e.preventDefault();
         });
         area.addEventListener("pointerdown", (e) => {
-            this.fit = null;
+            this.cancelFit();
             area.setPointerCapture(e.pointerId);
             pointers.set(e.pointerId, e.clientX);
             click = pointers.size === 1 && e.button === 0 ? { x: e.clientX } : null;
@@ -958,7 +980,7 @@ class Waterfall {
             let zoom = startZoom;
             if (xs.length === 2 && startSpread > 10)
                 zoom = startZoom * (Math.abs(xs[0] - xs[1]) / startSpread);
-            this.setView(zoom, startPan - (x - startX) / width / zoom);
+            this.setOwnView(zoom, startPan - (x - startX) / width / zoom);
         });
         const end = (e) => {
             pointers.delete(e.pointerId);
@@ -7667,6 +7689,10 @@ class RttyReceiver {
         this.openButton.addEventListener("click", () => void this.start());
         el("rtty-close").addEventListener("click", () => this.stop());
         this.zoomButton.addEventListener("click", () => this.setZoom(!this.zoomed));
+        this.view.ownZoomListeners.push(() => {
+            if (this.zoomed)
+                this.setZoom(false, true);
+        });
         el("rtty-clear").addEventListener("click", () => {
             this.text.replaceChildren();
             this.rxTail = null;
@@ -7887,7 +7913,7 @@ class RttyReceiver {
             this.view.setMarks([]);
         this.state.textContent = "";
     }
-    setZoom(on) {
+    setZoom(on, keepView = false) {
         if (on) {
             const dial = this.radio.frequencyHz;
             if (dial === null)
@@ -7897,7 +7923,10 @@ class RttyReceiver {
             this.view.showRange(low, high, dial);
         }
         else if (this.zoomed) {
-            this.view.releaseRange();
+            if (keepView)
+                this.view.keepRange();
+            else
+                this.view.releaseRange();
         }
         this.zoomed = on;
         this.zoomButton.classList.toggle("active", on);
@@ -8425,6 +8454,10 @@ class PskWindow {
         this.openButton.addEventListener("click", () => void this.start());
         el("psk-close").addEventListener("click", () => this.stop());
         this.zoomButton.addEventListener("click", () => this.setZoom(!this.zoomed));
+        this.view.ownZoomListeners.push(() => {
+            if (this.zoomed)
+                this.setZoom(false, true);
+        });
         el("psk-clear").addEventListener("click", () => {
             this.text.replaceChildren();
             this.rxTail = null;
@@ -8644,7 +8677,7 @@ class PskWindow {
             this.view.setMarks([]);
         this.state.textContent = "";
     }
-    setZoom(on) {
+    setZoom(on, keepView = false) {
         if (on) {
             const dial = this.radio.frequencyHz;
             if (dial === null)
@@ -8654,7 +8687,10 @@ class PskWindow {
             this.view.showRange(low, high, dial);
         }
         else if (this.zoomed) {
-            this.view.releaseRange();
+            if (keepView)
+                this.view.keepRange();
+            else
+                this.view.releaseRange();
         }
         this.zoomed = on;
         this.zoomButton.classList.toggle("active", on);
@@ -9048,6 +9084,10 @@ class CwWindow {
         this.openButton.addEventListener("click", () => void this.start());
         el("cw-close").addEventListener("click", () => this.stop());
         this.zoomButton.addEventListener("click", () => this.setZoom(!this.zoomed));
+        this.view.ownZoomListeners.push(() => {
+            if (this.zoomed)
+                this.setZoom(false, true);
+        });
         el("cw-wide").addEventListener("click", () => this.wide());
         el("cw-clear").addEventListener("click", () => {
             this.skimmer.reset();
@@ -9116,7 +9156,7 @@ class CwWindow {
             this.view.setMarks([]);
         this.state.textContent = "";
     }
-    setZoom(on) {
+    setZoom(on, keepView = false) {
         if (on) {
             const dial = this.radio.frequencyHz;
             if (dial === null)
@@ -9126,7 +9166,10 @@ class CwWindow {
             this.view.showRange(low, high, dial);
         }
         else if (this.zoomed) {
-            this.view.releaseRange();
+            if (keepView)
+                this.view.keepRange();
+            else
+                this.view.releaseRange();
         }
         this.zoomed = on;
         this.zoomButton.classList.toggle("active", on);
