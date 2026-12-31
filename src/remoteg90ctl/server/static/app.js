@@ -30,7 +30,7 @@ import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDe
 import { makeFloating } from "./floating.js";
 import { BandHeard, placeText } from "./free-tone.js";
 import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
-import { addFrame, closeStale, dropOldest, findFreeTone, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
+import { addFrame, closeStale, dropOldest, findFreeTone, JS8_DECODE_BAND_HZ, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
 import { buildFrames, checksum16, isOwnGroup, JscEncoder, KNOWN_GROUPS, normalizeText } from "./js8-pack.js";
 import { formatJs8Snr, parseQuery, replyText } from "./js8-reply.js";
 import { baseCall, deliveryText, isMailGroup, messageIds, parseMail, relayedMail, waitingFor } from "./js8-mailbox.js";
@@ -47,7 +47,7 @@ import { describeImport, HEARD_BY_CONSENT_KEY, makeSettingsFile, parseSettingsFi
 import { LineAcks } from "./line-ack.js";
 import { changesOnly, diffLines } from "./line-diff.js";
 import { numberField } from "./number-field.js";
-import { passbandWithEdge } from "./passband.js";
+import { configuredBand, keptOverrides, passbandWithEdge } from "./passband.js";
 import { dialFor, findSignals, maxHold, nextSignal, nextView } from "./seek.js";
 import { SHORTCUTS, actionFor, adjacentBand, givesFocusBack, gridStep, nextAgc, rfGainStep, typingTarget, } from "./keys.js";
 import { emergencyAt, emergencyMarks, tuneTarget } from "./emcomm.js";
@@ -170,24 +170,36 @@ class Waterfall {
         return this.dialHz;
     }
     set radioHz(hz) {
+        const first = this.dialHz === null;
         this.dialHz = hz;
+        // A retune waits for the line of the new frequency, which moves the scale too.
         if (this.scaleOnlySpan !== null)
             this.drawScaleOnly();
+        else if (first && hz !== null)
+            this.bandChanged();
     }
     get passband() {
         return this.band_;
     }
     set passband(band) {
+        const same = band === this.band_ || (band !== null && this.band_ !== null && band[0] === this.band_[0] && band[1] === this.band_[1]);
         this.band_ = band;
+        if (!same)
+            this.bandChanged();
+    }
+    // Drawn at once: the next line may be a second away, or not come at all
+    // (owner's report 2026-12-31). A hidden page draws it when it is shown again.
+    bandChanged() {
         if (this.scaleOnlySpan !== null)
             this.drawScaleOnly();
+        else if (document.hidden)
+            this.stale = true;
+        else if (this.history.length)
+            this.drawSpectrum(this.history[0]);
     }
     setDigitalBand(band) {
         this.digitalBand = band;
-        if (this.scaleOnlySpan !== null)
-            this.drawScaleOnly();
-        else if (this.history.length)
-            this.drawSpectrum(this.history[0]);
+        this.bandChanged();
     }
     shownBand() {
         return this.digitalBand ?? this.band_;
@@ -261,7 +273,7 @@ class Waterfall {
         // Receive passband of the current mode around the dial, from the server's
         // [iq.passband_hz] (the G90 does not report its filter over CAT).
         this.band_ = null;
-        // While FT8/FT4 runs: the range the decoder searches, shown instead of the
+        // While FT8/FT4 or JS8 runs: the range the decoder searches, shown instead of the
         // receive filter (the radio's filter is not changed); null: the filter again.
         this.digitalBand = null;
         this.band = el("passband");
@@ -1374,7 +1386,6 @@ class Radio {
         this.mode = el("mode");
         this.passbands = {};
         this.currentMode = null;
-        this.serverPassband = null;
         // Passbands set with the sliders, per mode, kept in this browser only. The
         // G90 neither reports nor accepts its filter over CAT (decisions.md D37).
         this.overrides = loadOverrides();
@@ -1446,7 +1457,8 @@ class Radio {
         // The CW skimmer (D62): a narrow receive filter around an audio tone; the
         // filter from before is kept for restoreWide. Only in the sideband modes.
         // Per mode: a mode change with the window open keeps the other mode's
-        // filter from before too (review 2026-11-30, A3).
+        // filter from before too (review 2026-11-30, A3). The narrow one is never
+        // saved: a page reloaded with it came back with it for good (2026-12-31).
         this.beforeNarrow = {};
         // A click or tap on the waterfall or scale: FT8/FT4 may take it (the TX
         // tone) while it runs; otherwise the radio is tuned there.
@@ -1598,9 +1610,11 @@ class Radio {
             numberField(field, () => this.setFromSliders(field));
         }
         el("filter-reset").addEventListener("click", () => {
-            if (this.currentMode !== null)
+            if (this.currentMode !== null) {
                 delete this.overrides[this.currentMode];
-            saveOverrides(this.overrides);
+                delete this.beforeNarrow[this.currentMode]; // also after the CW window narrowed it
+            }
+            saveOverrides(keptOverrides(this.overrides, this.beforeNarrow));
             this.updatePassband();
         });
     }
@@ -1615,7 +1629,7 @@ class Radio {
         const low = Math.max(50, Math.round(audioHz - widthHz / 2));
         const high = low + Math.round(widthHz);
         this.overrides[mode] = below ? [-high, -low] : [low, high];
-        saveOverrides(this.overrides);
+        saveOverrides(keptOverrides(this.overrides, this.beforeNarrow));
         this.updatePassband();
         return true;
     }
@@ -1640,7 +1654,7 @@ class Radio {
                 this.overrides[mode] = band;
         }
         this.beforeNarrow = {};
-        saveOverrides(this.overrides);
+        saveOverrides(keptOverrides(this.overrides, this.beforeNarrow));
         this.updatePassband();
     }
     // A click on the receive audio spectrum: passband.ts.
@@ -1653,7 +1667,7 @@ class Radio {
         if (next === null)
             return;
         this.overrides[mode] = next;
-        saveOverrides(this.overrides);
+        saveOverrides(keptOverrides(this.overrides, this.beforeNarrow));
         this.updatePassband();
     }
     setFromSliders(moved) {
@@ -1668,7 +1682,7 @@ class Radio {
                 low = high - 50;
         }
         this.overrides[this.currentMode] = [low, high];
-        saveOverrides(this.overrides);
+        saveOverrides(keptOverrides(this.overrides, this.beforeNarrow));
         this.updatePassband();
     }
     // Tuning grid: chosen, or 10 Hz in CW and 100 Hz in the other modes.
@@ -1795,7 +1809,7 @@ class Radio {
     }
     get passbandHz() {
         const mode = this.currentMode;
-        return mode === null ? null : (this.overrides[mode] ?? this.serverPassband ?? this.passbands[mode] ?? null);
+        return mode === null ? null : (this.overrides[mode] ?? configuredBand(mode, this.passbands));
     }
     bandBy(direction) {
         const hz = this.view.radioHz;
@@ -2109,9 +2123,6 @@ class Radio {
             this.reportedHz = message.hz;
             this.showFrequency(message.hz);
         }
-        if (Array.isArray(message.passband_hz)) {
-            this.serverPassband = message.passband_hz;
-        }
         if (typeof message.mode === "string")
             this.showMode(message.mode);
         if (typeof message.on === "boolean")
@@ -2236,7 +2247,7 @@ class Radio {
         const mode = this.currentMode;
         const band = mode === null
             ? null
-            : (this.overrides[mode] ?? this.serverPassband ?? this.passbands[mode] ?? null);
+            : (this.overrides[mode] ?? configuredBand(mode, this.passbands));
         this.view.passband = band;
         this.onPassband(band, mode);
         this.filterControls.hidden = mode === null;
@@ -5104,7 +5115,7 @@ class Js8Window {
             this.setTone(tone);
             return true;
         };
-        radio.retuneListeners.push(() => this.showTxMark());
+        radio.retuneListeners.push(() => window.setTimeout(() => this.showTxMark(), 0)); // once the new one is read
     }
     get running() {
         return this.collectors.length > 0;
@@ -5229,6 +5240,7 @@ class Js8Window {
         this.tune();
         this.collect();
         this.view.setJs8Bands(true);
+        this.view.setDigitalBand(JS8_DECODE_BAND_HZ);
         this.showTxMark();
         this.onListening(true);
     }
@@ -6497,6 +6509,7 @@ class Js8Window {
         }
         this.connection.slowWaterfall("js8", false);
         this.view.setJs8Bands(false);
+        this.view.setDigitalBand(null);
         this.view.setMarks([]);
         this.listening?.setBitrateOverride(null);
         this.radio.onRetune = () => this.listening?.audio.flush();
@@ -6796,7 +6809,8 @@ class DigitalReceiver {
         };
         this.collector = collector;
         this.state.textContent = `waiting for the first whole ${this.stored.mode} cycle`;
-        this.view.setMarks([]);
+        this.lastMarks = [];
+        this.showMarks(); // the TX tone at once, not after the first decode
     }
     stopCollecting() {
         const audio = this.listening?.audio;
@@ -6940,6 +6954,10 @@ class DigitalReceiver {
         };
         for (const input of [this.toneInput, this.levelInput, this.parityInput, this.repeatsInput])
             input.addEventListener("change", keep);
+        this.radio.retuneListeners.push(() => window.setTimeout(() => {
+            if (this.collector !== null)
+                this.showMarks(); // once the new one is read
+        }, 0));
         // The tone only: nothing is sent, and a transmission under way keeps its own.
         el("ft8-free").addEventListener("click", () => {
             if (this.txStart !== null) {

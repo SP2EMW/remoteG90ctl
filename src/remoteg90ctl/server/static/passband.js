@@ -47,3 +47,21 @@ export function passbandWithEdge(mode, band, edge, audioHz) {
     high = Math.max(low + STEP_HZ, Math.min(LIMIT_HZ, high));
     return [low, high];
 }
+// The configured passband ([iq.passband_hz]) of a mode; the table has U-D and
+// L-D under USB and LSB, as the server reads it (base_mode in core.py).
+export function configuredBand(mode, table) {
+    const base = mode === "U-D" ? "USB" : mode === "L-D" ? "LSB" : mode;
+    return table[base] ?? null;
+}
+// The operator's own passbands to save: where the CW window narrowed the
+// filter, the one from before it (null: none was set, the configured one).
+export function keptOverrides(overrides, beforeNarrow) {
+    const kept = { ...overrides };
+    for (const [mode, band] of Object.entries(beforeNarrow)) {
+        if (band === null)
+            delete kept[mode];
+        else
+            kept[mode] = band;
+    }
+    return kept;
+}

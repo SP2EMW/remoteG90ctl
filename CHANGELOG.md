@@ -75,6 +75,16 @@ section 11:
 - RTTY, PSK and CW windows: after the waterfall is zoomed by hand (the wheel, two
   fingers) the **zoom** button goes out and the view stays as it is; the next
   press zooms to the 3.2 kHz again. It stayed lit, and two presses were needed.
+- The receive filter on the waterfall (the light band):
+  - in U-D and L-D it was missing after the page was loaded, until the mode or
+    the frequency changed, and the audio filter was off with it;
+  - a filter narrowed in the CW window stayed for good when the page was
+    reloaded with it (press **default** once if yours is still narrow);
+  - a change is drawn at once, not with the next line of the waterfall;
+  - while JS8 decodes, the band shows the range the decoder searches
+    (200-2900 Hz), as with FT8/FT4, not the receive filter it does not use.
+- The TX tone over the waterfall: JS8's no longer vanishes at Start or on a
+  change of band, and FT8/FT4's is there from Start, not from the first decode.
 - The audio filters (receive, and the microphone's low cut and high cut) raised
   the sound at their edges by about 2 dB and cut late; now they are 3 dB down
   there and fall by 24 dB/octave, as described. A transmitted voice may sound
