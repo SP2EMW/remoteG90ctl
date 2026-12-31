@@ -5,6 +5,7 @@
 // browser's WebCodecs (owner's choice: no WebAssembly decoder), played by the
 // "rx-player" AudioWorklet with a 150 ms buffer.
 
+import { BUTTERWORTH_Q_DB, SHARP_DELAY, SHARP_TAPS, sharpBand } from "./band-filter.js";
 import { GapLog, type GapReport } from "./audio-gaps.js";
 import { type ClockFrame, FRAME_CLOCK, parseClock } from "./ft8.js";
 import { type RxDspSettings, rxDspLatency } from "./rxdsp.js";
@@ -38,11 +39,16 @@ const HEADER_BYTES = 8;
 const CODEC_RAW = 0;
 const SAMPLE_RATE = 48000;
 
-// Receive chain (stage 8, D49): player -> band-pass (two 2nd-order high-pass and
-// two low-pass sections, 24 dB/octave, Butterworth) -> manual notch -> "rx-dsp"
+// Receive chain (stage 8, D49): player -> band-pass (in the sideband modes the
+// sharp one, else two 2nd-order high-pass and two low-pass sections,
+// 24 dB/octave, Butterworth: band-filter.ts) -> manual notch -> "rx-dsp"
 // (automatic notch, noise reduction) -> analyser (the page's audio spectrum) ->
 // volume. The band follows the passband sliders under the waterfall.
-const BUTTERWORTH_Q = [0.5412, 1.3066];
+// A new sharp filter takes over once it is filled, and fades in; the next change
+// waits for that (a slider being dragged).
+const FILTER_FILL_S = SHARP_TAPS / SAMPLE_RATE;
+const FILTER_FADE_S = 0.01;
+const FILTER_EVERY_MS = 100;
 const CHUNK_SAMPLES = 960; // 20 ms, as posted by the "tx-capture" worklet
 // A recorded call is at most this long (owner's decision 2026-11-09).
 export const MAX_RECORDING_S = 15;
@@ -111,6 +117,12 @@ export class RxAudio {
   private volume = 0.8;
   private highPass: BiquadFilterNode[] = [];
   private lowPass: BiquadFilterNode[] = [];
+  // Both band-passes run into `filtered`, each through its gate: one is open.
+  private softGate: GainNode | null = null;
+  private filtered: GainNode | null = null;
+  private filter: { key: string; gate: GainNode; sharp: ConvolverNode | null } | null = null; // the open one
+  private filterTimer: number | null = null; // runs while a change is under way
+  private sharp = false;
   private notchFilter: BiquadFilterNode | null = null;
   private dspNode: AudioWorkletNode | null = null;
   // Graphic equaliser of what is heard, dB per band of EQ_BANDS (no delay).
@@ -178,16 +190,20 @@ export class RxAudio {
     };
     const gain = context.createGain();
     gain.gain.value = this.volume;
-    this.highPass = BUTTERWORTH_Q.map((q) => new BiquadFilterNode(context, { type: "highpass", Q: q }));
-    this.lowPass = BUTTERWORTH_Q.map((q) => new BiquadFilterNode(context, { type: "lowpass", Q: q }));
+    this.highPass = BUTTERWORTH_Q_DB.map((q) => new BiquadFilterNode(context, { type: "highpass", Q: q }));
+    this.lowPass = BUTTERWORTH_Q_DB.map((q) => new BiquadFilterNode(context, { type: "lowpass", Q: q }));
     this.notchFilter = new BiquadFilterNode(context, { type: "allpass" });
     this.dspNode = new AudioWorkletNode(context, "rx-dsp", { outputChannelCount: [1] });
     this.eqNodes = EQ_BANDS.map((hz) => new BiquadFilterNode(context, { type: "peaking", frequency: hz, Q: EQ_Q }));
     this.analyser = new AnalyserNode(context, { fftSize: 4096, smoothingTimeConstant: SPECTRUM_SMOOTHING });
+    this.softGate = new GainNode(context, { gain: 0 });
+    this.filtered = new GainNode(context);
     let last: AudioNode = node;
     for (const stage of [
       ...this.highPass,
       ...this.lowPass,
+      this.softGate,
+      this.filtered,
       this.notchFilter,
       this.dspNode,
       ...this.eqNodes,
@@ -218,9 +234,11 @@ export class RxAudio {
     this.apply();
   }
 
-  // Audio band in Hz (null: no filter), from the passband sliders.
-  setBand(band: [number, number] | null): void {
+  // Audio band in Hz (null: no filter), from the passband sliders; `sharp`: with
+  // steep edges (the sideband modes).
+  setBand(band: [number, number] | null, sharp: boolean): void {
     this.band = band;
+    this.sharp = sharp && band !== null;
     this.apply();
   }
 
@@ -262,10 +280,47 @@ export class RxAudio {
 
   // Added by the processing (not the playback buffer), in ms.
   get dspLatencyMs(): number {
-    return (rxDspLatency(this.dsp) / SAMPLE_RATE) * 1000;
+    return ((rxDspLatency(this.dsp) + (this.sharp ? SHARP_DELAY : 0)) / SAMPLE_RATE) * 1000;
+  }
+
+  // Opens the band-pass wanted now and closes the one before.
+  private changeFilter(): void {
+    const { context, node, softGate, filtered, filter: before } = this;
+    if (context === null || node === null || softGate === null || filtered === null) return;
+    const band = this.sharp ? this.band : null;
+    const key = band === null ? "" : band.join(" ");
+    if (key === before?.key || this.filterTimer !== null) return;
+    let gate = softGate;
+    let sharp: ConvolverNode | null = null;
+    if (band !== null) {
+      const buffer = new AudioBuffer({ length: SHARP_TAPS, sampleRate: SAMPLE_RATE });
+      buffer.copyToChannel(sharpBand(band[0], band[1], SAMPLE_RATE), 0);
+      sharp = new ConvolverNode(context, { buffer, disableNormalization: true });
+      gate = new GainNode(context, { gain: 0 });
+      node.connect(sharp).connect(gate).connect(filtered);
+    }
+    this.filter = { key, gate, sharp };
+    if (before === null) {
+      gate.gain.value = 1;
+      return;
+    }
+    const from = context.currentTime + FILTER_FILL_S;
+    for (const [param, start, end] of [[gate.gain, 0, 1], [before.gate.gain, 1, 0]] as const) {
+      param.setValueAtTime(start, from);
+      param.linearRampToValueAtTime(end, from + FILTER_FADE_S);
+    }
+    this.filterTimer = window.setTimeout(() => {
+      this.filterTimer = null;
+      if (before.sharp !== null) {
+        node.disconnect(before.sharp);
+        before.gate.disconnect();
+      }
+      this.changeFilter(); // the band may have moved on meanwhile
+    }, FILTER_EVERY_MS);
   }
 
   private apply(): void {
+    this.changeFilter();
     const time = this.context?.currentTime ?? 0;
     const [low, high] = this.band ?? [0, SAMPLE_RATE / 2];
     for (const f of this.highPass) f.frequency.setValueAtTime(Math.max(10, low), time);
@@ -299,6 +354,9 @@ export class RxAudio {
 
   stop(): void {
     this.stopRecording();
+    if (this.filterTimer !== null) window.clearTimeout(this.filterTimer);
+    this.filterTimer = null;
+    this.softGate = this.filtered = this.filter = null;
     if (this.decoder !== null && this.decoder.state !== "closed") this.decoder.close();
     void this.context?.close();
     this.context = this.node = this.gain = this.decoder = null;
@@ -524,8 +582,8 @@ export class TxAudio {
     await context.audioWorklet.addModule(WORKLET_URL());
     const node = new AudioWorkletNode(context, "tx-capture", { numberOfInputs: 1, numberOfOutputs: 0 });
     this.inGain = new GainNode(context, { gain: this.micGain });
-    this.lowCuts = BUTTERWORTH_Q.map((q) => new BiquadFilterNode(context, { type: "highpass", Q: q }));
-    this.highCuts = BUTTERWORTH_Q.map((q) => new BiquadFilterNode(context, { type: "lowpass", Q: q }));
+    this.lowCuts = BUTTERWORTH_Q_DB.map((q) => new BiquadFilterNode(context, { type: "highpass", Q: q }));
+    this.highCuts = BUTTERWORTH_Q_DB.map((q) => new BiquadFilterNode(context, { type: "lowpass", Q: q }));
     this.eq = EQ_BANDS.map((hz) => new BiquadFilterNode(context, { type: "peaking", frequency: hz, Q: EQ_Q }));
     this.gateNode = new AudioWorkletNode(context, "tx-gate", { outputChannelCount: [1] });
     this.compressor = new DynamicsCompressorNode(context, { knee: 6, attack: 0.005, release: 0.15 });
