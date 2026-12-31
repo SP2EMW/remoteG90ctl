@@ -691,9 +691,11 @@ export function to12k(samples, sampleRate) {
     }
     return out;
 }
+// Where the decoder looks for a frame's lowest tone, Hz; shown on the waterfall.
+export const JS8_DECODE_BAND_HZ = [200, 2900];
 // The frames in one period of audio at 12 kHz (its first sample at the
 // period's start), with their lowest tone within fmin..fmax Hz.
-export function decodePeriod(x, mode, fmin = 200, fmax = 2900) {
+export function decodePeriod(x, mode, fmin = JS8_DECODE_BAND_HZ[0], fmax = JS8_DECODE_BAND_HZ[1]) {
     const found = candidates(x, mode, fmin, fmax);
     if (found.length === 0)
         return [];
