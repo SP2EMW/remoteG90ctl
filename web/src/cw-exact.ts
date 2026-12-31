@@ -28,10 +28,20 @@ const WORD_COST = 1.8;
 const RARE_COST = 2.5; // signs other than letters, digits, ? / = and +
 const LONE_COST = 1; // E and T: a single mark is what noise makes most often
 const LLR_MAX = 3.5; // a step
-const FILTER_MS = 18; // short enough for the gaps of fast sending; the same for every speed, or they could not be compared
+// The filter: FILTER_TIMES means over FILTER_MS, one after another. Short enough
+// for the gaps of fast sending, steep enough against a stronger station beside;
+// the same for every speed, or they could not be compared.
+const FILTER_MS = 12;
+const FILTER_TIMES = 3;
+const FILTER_LENGTH = Math.round((FILTER_MS * WORK_RATE) / 1000);
 const BEAM = 30; // paths this much worse than the best are not followed
 const HISTORY = 2048; // steps kept (10 s), a power of two
 const SIDE_HZ = [-170, -120, 120, 170]; // the noise is measured there
+// What passes the filter from a station beside is measured there too, and taken
+// off: when the chosen station pauses, it would be read instead of it.
+const LEAK_HZ = [...SIDE_HZ, -50, 50];
+const LEAK_MARGIN = 10; // in power: the clicks of its keying, a tone between those places
+const LEAK_STEPS = 3; // the clicks last this much longer on both sides
 const NONE = -1e9;
 const GAPS_KEPT = 24;
 const TEXT_KEPT = 3000; // characters
@@ -113,84 +123,113 @@ function logI0(z: number): number {
   return Math.log(1 + t * (3.5156229 + t * (3.0899424 + t * (1.2067492 + t * (0.2659732 + t * (0.0360768 + t * 0.0045813))))));
 }
 
-// A tone mixed to zero and averaged over `length` samples, once a STEP.
+// A tone mixed to zero and filtered, once a STEP.
 class Mixer {
   private phase = 0;
-  private re: Float64Array;
-  private im: Float64Array;
+  private readonly means: { re: Float64Array; im: Float64Array; sumRe: number; sumIm: number }[];
   private at = 0;
-  private sumRe = 0;
-  private sumIm = 0;
 
-  constructor(
-    public toneHz: number,
-    private readonly length: number,
-  ) {
-    this.re = new Float64Array(length);
-    this.im = new Float64Array(length);
+  constructor(public toneHz: number) {
+    this.means = Array.from({ length: FILTER_TIMES }, () => ({
+      re: new Float64Array(FILTER_LENGTH),
+      im: new Float64Array(FILTER_LENGTH),
+      sumRe: 0,
+      sumIm: 0,
+    }));
   }
 
-  // The mean level after these samples.
+  // The power after these samples.
   step(samples: Float32Array): number {
     const turn = (2 * Math.PI * this.toneHz) / WORK_RATE;
+    let re = 0;
+    let im = 0;
     for (let i = 0; i < samples.length; i++) {
       this.phase += turn;
-      const re = samples[i] * Math.cos(this.phase);
-      const im = -samples[i] * Math.sin(this.phase);
-      this.sumRe += re - this.re[this.at];
-      this.sumIm += im - this.im[this.at];
-      this.re[this.at] = re;
-      this.im[this.at] = im;
-      this.at = (this.at + 1) % this.length;
+      re = samples[i] * Math.cos(this.phase);
+      im = -samples[i] * Math.sin(this.phase);
+      for (const mean of this.means) {
+        mean.sumRe += re - mean.re[this.at];
+        mean.sumIm += im - mean.im[this.at];
+        mean.re[this.at] = re;
+        mean.im[this.at] = im;
+        re = mean.sumRe / FILTER_LENGTH;
+        im = mean.sumIm / FILTER_LENGTH;
+      }
+      this.at = (this.at + 1) % FILTER_LENGTH;
     }
     this.phase %= 2 * Math.PI;
-    return Math.hypot(this.sumRe, this.sumIm) / this.length;
+    return re * re + im * im;
   }
 }
+
+// Samples that share the noise of one reading: 1 / the sum of the squares of
+// the filter's impulse response.
+const FILTER_SPAN = ((): number => {
+  let response = [1];
+  for (let n = 0; n < FILTER_TIMES; n++) {
+    const next = new Array<number>(response.length + FILTER_LENGTH - 1).fill(0);
+    response.forEach((v, i) => {
+      for (let k = 0; k < FILTER_LENGTH; k++) next[i + k] += v / FILTER_LENGTH;
+    });
+    response = next;
+  }
+  return 1 / response.reduce((sum, v) => sum + v * v, 0);
+})();
+// How much power of a tone `hz` beside passes, at most (the ripples' envelope).
+const passes = (hz: number): number => (1 / ((Math.PI * Math.abs(hz) * FILTER_LENGTH) / WORK_RATE)) ** (2 * FILTER_TIMES);
 
 // From samples to the running sum of the logarithm of "key down against key up"
 // (its difference between two steps says how much the time between looks like a
 // mark). Everything is kept for the last HISTORY steps.
 class Evidence {
   readonly sum = new Float64Array(HISTORY); // after each step
-  private readonly level = new Float64Array(HISTORY);
+  private readonly power = new Float64Array(HISTORY); // at the tone
+  private readonly leak = new Float64Array(HISTORY); // of it, from stations beside
+  private readonly level = new Float64Array(HISTORY); // without that, LEAK_STEPS later
   private readonly noiseAt = new Float64Array(HISTORY); // the noise at each step
   private seen = 0; // steps
   private readonly mixer: Mixer;
-  private readonly sides: Mixer[];
+  private readonly beside: { hz: number; mixer: Mixer; passes: number }[];
   private readonly noise: number[];
-  private readonly weight: number; // neighbouring steps share the filter
+  private readonly weight = Math.min(1, STEP / (FILTER_SPAN * 0.8)); // neighbouring steps share the filter
   private signal = 0;
 
   constructor(toneHz: number) {
-    const length = Math.round((FILTER_MS * WORK_RATE) / 1000);
-    this.mixer = new Mixer(toneHz, length);
-    this.sides = SIDE_HZ.map((hz) => new Mixer(toneHz + hz, length));
+    this.mixer = new Mixer(toneHz);
+    this.beside = LEAK_HZ.map((hz) => ({ hz, mixer: new Mixer(toneHz + hz), passes: LEAK_MARGIN * passes(hz) }));
     this.noise = SIDE_HZ.map(() => 0);
-    this.weight = Math.min(1, STEP / (length * 0.8));
   }
 
   set toneHz(hz: number) {
     this.mixer.toneHz = hz;
-    this.sides.forEach((side, i) => (side.toneHz = hz + SIDE_HZ[i]));
+    for (const side of this.beside) side.mixer.toneHz = hz + side.hz;
   }
 
   // One step of samples; the evidence follows LOOKAHEAD steps later.
   step(samples: Float32Array): void {
     const last = this.seen++;
-    this.level[last % HISTORY] = this.mixer.step(samples);
+    this.power[last % HISTORY] = this.mixer.step(samples);
     const follow = Math.max(1 / this.seen, 1 / (1.5 * STEPS_PER_S));
-    this.sides.forEach((side, i) => {
-      this.noise[i] += (side.step(samples) ** 2 - this.noise[i]) * follow;
+    let leak = 0;
+    this.beside.forEach((side, i) => {
+      const power = side.mixer.step(samples);
+      leak = Math.max(leak, power * side.passes);
+      if (i < this.noise.length) this.noise[i] += (power - this.noise[i]) * follow;
     });
+    this.leak[last % HISTORY] = leak;
     this.noiseAt[last % HISTORY] = Math.min(...this.noise);
+    const known = last - LEAK_STEPS;
+    if (known >= 0) {
+      for (let t = Math.max(0, known - LEAK_STEPS); t < last; t++) leak = Math.max(leak, this.leak[t % HISTORY]);
+      this.level[known % HISTORY] = Math.sqrt(Math.max(0, this.power[known % HISTORY] - leak));
+    }
     const at = last - LOOKAHEAD;
     if (at < 0) return;
     // Of each of the two parts; noise that has just stopped was there at this step.
     const noise = Math.max(1e-12, this.noiseAt[at % HISTORY], this.noiseAt[last % HISTORY]) / 2;
     if (at % 10 === 0) {
       const from = Math.max(0, at - LEVEL_STEPS);
-      const near = Float64Array.from({ length: this.seen - from }, (_, i) => this.level[(from + i) % HISTORY]).sort();
+      const near = Float64Array.from({ length: known + 1 - from }, (_, i) => this.level[(from + i) % HISTORY]).sort();
       const high = near[Math.floor(near.length * 0.88)];
       this.signal = Math.sqrt(Math.max(9 * noise, high * high - noise));
     }

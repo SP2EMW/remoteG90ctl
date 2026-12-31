@@ -33,7 +33,8 @@ section 11:
 - CW window: the station clicked in the list, or with a right click on the
   waterfall, is also read by a second, closer decoder, in a field below the
   list. It copes better with weak signals, slow fading, a hand key and two
-  stations in turn at different speeds (decisions.md D62). The field closes with
+  stations in turn at different speeds (decisions.md D62), and does not take a
+  stronger station beside for the chosen one in its pauses. The field closes with
   **wide**, **clear** and a retune.
 
 ### Changed

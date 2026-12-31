@@ -23,7 +23,7 @@ function random(seed) {
 // A keyed tone in noise. `db`: the signal against the noise in 2.5 kHz; `wpm(i)`
 // the speed at each character; `spaced`: the gaps between characters and words
 // this much longer; `jitter`: of the lengths (a hand key); `level(t)`: fading.
-function keyed(text, { db = 10, wpm = () => 20, spaced = 1, jitter = 0, dash = 3, level = () => 1, seed = 5 } = {}) {
+function keyed(text, { db = 10, wpm = () => 20, spaced = 1, jitter = 0, dash = 3, level = () => 1, seed = 5, tone = TONE } = {}) {
   const rnd = random(seed);
   const normal = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
   const hand = () => Math.max(0.4, 1 + jitter * normal());
@@ -51,7 +51,7 @@ function keyed(text, { db = 10, wpm = () => 20, spaced = 1, jitter = 0, dash = 3
     while (at < marks.length && now >= marks[at][1]) at++;
     const down = at < marks.length && now >= marks[at][0] ? 1 : 0;
     key += (down - key) * 0.04;
-    samples[i] = NOISE * normal() + amplitude * level(now) * key * Math.sin(2 * Math.PI * TONE * now);
+    samples[i] = NOISE * normal() + amplitude * level(now) * key * Math.sin(2 * Math.PI * tone * now);
   }
   return samples;
 }
@@ -148,6 +148,21 @@ test("the chosen station is read from before the choice, until it is left", () =
   assert.equal(listener.reader, null);
   listener.choose(TONE);
   assert.equal(listener.reader.text, ""); // nothing heard before a retune comes back
+});
+
+// The owner's report 2026-12-31: when the chosen station paused, the reader took
+// the leak of a stronger one 150 Hz beside for it.
+test("a stronger station beside is not read in the pauses of the chosen one", () => {
+  const chosen = "TEST R4RD R4RD";
+  const wanted = keyed(chosen, { wpm: () => 32, db: 15 });
+  for (const [offHz, db] of [[150, 40], [-150, 40], [100, 25]]) {
+    const other = keyed("R2TIRA 5NN 133 154 TU TEST R2TIRA R2TIRA", { wpm: () => 28, db, seed: 9, tone: TONE + offHz });
+    const samples = new Float32Array(Math.max(other.length, wanted.length));
+    samples.set(wanted);
+    for (let i = 0; i < other.length; i++) samples[i] += other[i];
+    const text = read(samples, TONE).text.trim();
+    assert.equal(text, chosen, `${offHz} Hz, ${db} dB`);
+  }
 });
 
 test("the text kept does not grow without end", () => {
