@@ -28,6 +28,7 @@ import { CwListener } from "./cw-exact.js";
 import { calibrationResult, correctionInUse } from "./calibration.js";
 import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder, pskSendable } from "./psk.js";
 import { makeFloating } from "./floating.js";
+import { loadKept, parseOpen, saveKept, withWindow } from "./open-windows.js";
 import { BandHeard, placeText } from "./free-tone.js";
 import { bandSummary, BEACON_BANDS, BEACON_TONE_HZ, beaconGrade, BEACONS, beaconAt, callHeard, dashLevels, keptBeacons, measureSlot, SlotCollector, weakestWatts, } from "./beacons.js";
 import { addFrame, closeStale, dropOldest, findFreeTone, JS8_DECODE_BAND_HZ, JS8_DIAL_HZ, RATE, SUBMODES } from "./js8.js";
@@ -3349,6 +3350,23 @@ function installAudioControls(connection, radio) {
     };
     const listen = async () => {
         await audio.start();
+        if (audio.waiting) {
+            // Started with the page, not by a click: decoding runs, but the browser
+            // lets the sound out only after one.
+            state.textContent = "click the page for sound";
+            const gestures = ["pointerup", "click", "keydown"];
+            const wake = () => {
+                void audio.wake().then(() => {
+                    if (audio.waiting)
+                        return; // not a gesture the browser counts
+                    for (const kind of gestures)
+                        document.removeEventListener(kind, wake, true);
+                    keepAlive();
+                });
+            };
+            for (const kind of gestures)
+                document.addEventListener(kind, wake, true);
+        }
         button.textContent = "Stop";
         subscribe();
         showRecord();
@@ -7496,34 +7514,107 @@ async function main() {
     // take it to a station from before the pause).
     installShortcuts(radio, digital, new Seeker(radio, view, () => digital.receiving || paused()));
     // Movable, resizable windows; place and size kept in this browser.
-    for (const id of ["logbook", "ft8", "js8", "rtty", "psk", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "errors", "about", "colors"]) {
+    for (const id of [...KEPT_OPEN, "errors"]) {
         const key = `${SETTINGS_PREFIX}window.${id}`;
         makeFloating(el(id), el(`${id}-title`), () => loadLayout(key), (text) => saveLayout(key, text), id === "errors" ? undefined : tabFlag(`${key}.maximized`));
     }
+    installOpenWindows(connection, radio);
     connection.start();
 }
-// A yes or no kept in this browser tab, also over a reload.
+const TAB_THEN_BROWSER = [() => sessionStorage, () => localStorage];
+// A yes or no kept in this browser tab, also over a reload; a new tab starts
+// from the one set last in this browser.
 function tabFlag(key) {
     return {
-        load: () => {
-            try {
-                return sessionStorage.getItem(key) === "1";
+        load: () => loadKept(key, TAB_THEN_BROWSER) === "1",
+        save: (on) => saveKept(key, on ? "1" : "0", TAB_THEN_BROWSER),
+    };
+}
+// The windows open when the page was last used open again with it (owner's
+// request 2026-12-31), as if their buttons were clicked: RTTY, PSK, CW and SSTV
+// set the radio's mode and start receiving (D64 point 4), FT8/FT4 and JS8 only
+// show; their reception and any scan wait for Start. Nothing transmits.
+const KEPT_OPEN = ["logbook", "ft8", "js8", "rtty", "psk", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "about", "colors"];
+const OPEN_WINDOWS_KEY = "remoteg90ctl.openWindows";
+const SETS_MODE = ["rtty", "psk", "cw", "sstv"];
+// The server sets the radio as the account's settings say when the account's
+// first page opens, and says so; with another page open it says nothing.
+const RESTORE_WAIT_MS = 3000;
+function installOpenWindows(connection, radio) {
+    let list = parseOpen(loadKept(OPEN_WINDOWS_KEY, TAB_THEN_BROWSER), KEPT_OPEN);
+    const wanted = list;
+    const save = () => saveKept(OPEN_WINDOWS_KEY, JSON.stringify(list), TAB_THEN_BROWSER);
+    for (const id of KEPT_OPEN) {
+        const box = el(id);
+        let open = !box.hidden;
+        new MutationObserver(() => {
+            if (open === !box.hidden)
+                return;
+            open = !box.hidden;
+            list = withWindow(list, id, open);
+            save();
+        }).observe(box, { attributes: true, attributeFilter: ["hidden"] });
+    }
+    if (wanted.length === 0)
+        return;
+    const reopen = (id) => {
+        const button = el(id === "logbook" ? "log-open" : `${id}-open`);
+        // The system log's button is there for the administrator only.
+        if (!el(id).hidden || button.hidden)
+            return;
+        const focused = document.activeElement;
+        button.click();
+        // The log puts the cursor in its call field; here nobody asked for it, and
+        // the keyboard shortcuts must work.
+        if (document.activeElement !== focused && document.activeElement instanceof HTMLElement)
+            document.activeElement.blur();
+    };
+    let settled = false; // the account's settings are in the radio
+    connection.eventHandlers.push((message) => {
+        if (message.event === "radio_settings_restored")
+            settled = true;
+    });
+    let done = false;
+    const opened = connection.onOpen;
+    connection.onOpen = () => {
+        opened();
+        if (done)
+            return; // a reconnection: the windows are as the operator has them
+        done = true;
+        for (const id of wanted)
+            if (!SETS_MODE.includes(id))
+                reopen(id);
+        const last = wanted.filter((id) => SETS_MODE.includes(id)).pop();
+        if (last === undefined)
+            return;
+        // Anything the operator does meanwhile comes first: no window of this kind
+        // opens by itself over another one, or over a scan.
+        let touched = false;
+        const touch = (e) => {
+            const control = e.target instanceof Element && e.target.closest("button, select, input, canvas") !== null;
+            if (e.isTrusted && (e.type === "keydown" || control))
+                touched = true;
+        };
+        document.addEventListener("pointerdown", touch, true);
+        document.addEventListener("keydown", touch, true);
+        const since = performance.now();
+        const timer = window.setInterval(() => {
+            if (!touched) {
+                if (radio.frequencyHz === null || radio.modeName === null)
+                    return;
+                if (!settled && performance.now() - since < RESTORE_WAIT_MS)
+                    return;
             }
-            catch {
-                return false;
+            window.clearInterval(timer);
+            document.removeEventListener("pointerdown", touch, true);
+            document.removeEventListener("keydown", touch, true);
+            if (!touched)
+                reopen(last);
+            else if (el(last).hidden) {
+                list = withWindow(list, last, false);
+                save();
             }
-        },
-        save: (on) => {
-            try {
-                if (on)
-                    sessionStorage.setItem(key, "1");
-                else
-                    sessionStorage.removeItem(key);
-            }
-            catch {
-                // storage blocked: only until the reload
-            }
-        },
+        }, 100);
     };
 }
 // RTTY (decisions.md D61; AGENTS.md section 10). Reception: the decoder

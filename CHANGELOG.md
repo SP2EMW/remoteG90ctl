@@ -37,6 +37,14 @@ section 11:
   stronger station beside for the chosen one in its pauses. The field closes with
   **wide**, **clear** and a retune.
 
+- The windows open when the page was last used open again with it, each in its
+  place and size, also a window that filled the page. Every browser keeps its
+  own; a tab keeps its own over a reload, and a new tab starts from the last
+  one used. RTTY, PSK, CW and SSTV set the radio's mode and start receiving, as
+  when opened by hand (decisions.md D64); FT8/FT4 and JS8 reception waits for
+  Start. The browser lets the sound out after the first click on the page
+  ("click the page for sound"); decoding runs before it. Nothing transmits.
+
 ### Changed
 
 - The spots and the decoded calls over the waterfall are written a quarter
