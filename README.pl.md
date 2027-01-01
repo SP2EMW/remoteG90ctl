@@ -131,7 +131,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   przyciskiem w wodospad ustawia tony (lewym stroi radio), lista
   zwyczajowych częstotliwości; nadawanie tego, co piszesz
   (Enter wysyła, także w trakcie nadawania), i makra do zwykłych łączności oraz
-  zawodów (jedna lista dla RTTY, PSK i Olivii), z polem raportu; makro może wysłać tekst napisany wcześniej (`{TEXT}`), kluczowane przez serwer w dzierżawie strony.
+  zawodów (jedna lista dla RTTY, PSK i Olivii; na życzenie pasujące do odebranego tekstu jest wyróżnione), z polem raportu; makro może wysłać tekst napisany wcześniej (`{TEXT}`), kluczowane przez serwer w dzierżawie strony.
 - **PSK31 i PSK63:** odbiór w przeglądarce, jeden sygnał naraz, wybierany
   kliknięciem prawym przyciskiem w wodospad i śledzony przez AFC, z listą
   zwyczajowych częstotliwości; okno

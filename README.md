@@ -127,7 +127,7 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   the waterfall setting the tones (a left click tunes) and a list of the usual
   frequencies; transmitting what you type (Enter sends, also during a
   transmission) and macros for
-  ordinary contacts and contests (one list for RTTY, PSK and Olivia), with a report field; a macro can send the text you typed before (`{TEXT}`), keyed by the server within the page's lease.
+  ordinary contacts and contests (one list for RTTY, PSK and Olivia; on request the one that fits the received text is marked), with a report field; a macro can send the text you typed before (`{TEXT}`), keyed by the server within the page's lease.
 - **PSK31 and PSK63:** reception in the browser, one signal at a time, chosen
   with a right click on the waterfall and followed by the AFC, with a list of the usual
   frequencies; the window sets the radio to U-D. Transmitting what you type (Enter, as in RTTY) and macros, keyed by the

@@ -233,6 +233,7 @@ import {
 import { stampCallsign } from "./sstv-stamp.js";
 import { isOperatorActivity, PttKeys } from "./ptt-keys.js";
 import { drawUnlessPressed } from "./pressed.js";
+import { MacroHints } from "./macro-hints.js";
 import { READ_BACK, RefusedChanges } from "./refused-changes.js";
 import { defaultMacros, TYPED_MACROS_KEY, type TypedMacros, typedMacros, written } from "./typed-macros.js";
 
@@ -7996,11 +7997,17 @@ class SharedMacros {
     const name = el<HTMLInputElement>(`${prefix}-myname`);
     const qth = el<HTMLInputElement>(`${prefix}-myqth`);
     const nr = el<HTMLInputElement>(`${prefix}-nr`);
+    const hints = el<HTMLInputElement>(`${prefix}-hints`);
+    hints.addEventListener("change", () => {
+      this.values.hints = hints.checked;
+      this.changed(prefix);
+    });
     const buttons = (): void => this.drawButtons(prefix, send, compose);
     const fields = (): void => {
       name.value = this.values.name;
       qth.value = this.values.qth;
       nr.value = String(this.values.nr);
+      hints.checked = this.values.hints;
       this.drawFields(prefix);
     };
     this.windows.set(prefix, { buttons, fields });
@@ -8024,6 +8031,22 @@ class SharedMacros {
       this.values.macros = defaultMacros();
       this.changed(null);
     });
+  }
+
+  // The macros that fit what was received, by name: their buttons are marked,
+  // nothing else (owner's request 2027-01-01).
+  private readonly fitting = new Map<string, readonly string[]>();
+  mark(prefix: string, names: readonly string[]): void {
+    if ((this.fitting.get(prefix) ?? []).join() === names.join()) return;
+    this.fitting.set(prefix, names);
+    this.showMarks(prefix);
+  }
+
+  private showMarks(prefix: string): void {
+    const names = this.values.hints ? (this.fitting.get(prefix) ?? []) : [];
+    for (const button of Array.from(el<HTMLElement>(`${prefix}-macros`).querySelectorAll("button"))) {
+      button.classList.toggle("fits", names.includes(button.textContent ?? ""));
+    }
   }
 
   // A contact logged: the next contest number.
@@ -8055,6 +8078,7 @@ class SharedMacros {
         return line;
       }),
     );
+    this.showMarks(prefix);
   }
 
   private button(macro: Macro, send: (macro: Macro) => void, compose: (macro: Macro) => void): HTMLButtonElement {
@@ -8366,6 +8390,10 @@ class RttyReceiver {
     };
     document.addEventListener("visibilitychange", () => this.tx.pageHidden());
     sharedMacros().show("rtty", (macro) => this.macro(macro), (macro) => this.compose(macro));
+    this.callInput.addEventListener("input", () => this.showFitting());
+    this.text.addEventListener("click", () => this.showFitting()); // a callsign picked there
+    this.text.addEventListener("dblclick", () => this.showFitting());
+    this.radio.retuneListeners.push(() => window.setTimeout(() => this.showFitting(), 0)); // once the new one is read
   }
 
   private load(): void {
@@ -8508,8 +8536,20 @@ class RttyReceiver {
   }
 
   // Received text plain, our own (as it is keyed out) in orange.
+  // The macro that fits the text received so far is marked (macro-hints.ts).
+  private readonly hints = new MacroHints();
+  private showFitting(): void {
+    const dial = this.radio.frequencyHz;
+    if (dial !== null) this.hints.at(dial + (this.sideband() ?? 1) * Number(this.markInput.value));
+    sharedMacros().mark("rtty", this.hints.fitting(this.mycall, this.callInput.value));
+  }
+
   private append(text: string, sent: boolean): void {
     if (text === "") return;
+    this.showFitting(); // on another signal: what was heard before is dropped first
+    if (sent) this.hints.sending(text, this.callInput.value);
+    else this.hints.received(text);
+    this.showFitting();
     const last = this.text.lastChild;
     if (sent) {
       this.finishRx();
@@ -9017,6 +9057,10 @@ class PskWindow {
     };
     document.addEventListener("visibilitychange", () => this.tx.pageHidden());
     sharedMacros().show("psk", (macro) => this.macro(macro), (macro) => this.compose(macro));
+    this.callInput.addEventListener("input", () => this.showFitting());
+    this.text.addEventListener("click", () => this.showFitting()); // a callsign picked there
+    this.text.addEventListener("dblclick", () => this.showFitting());
+    this.radio.retuneListeners.push(() => window.setTimeout(() => this.showFitting(), 0)); // once the new one is read
   }
 
   private load(): void {
@@ -9163,8 +9207,20 @@ class PskWindow {
   }
 
   // Received text plain, our own (as it is keyed out) in orange.
+  // The macro that fits the text received so far is marked (macro-hints.ts).
+  private readonly hints = new MacroHints();
+  private showFitting(): void {
+    const dial = this.radio.frequencyHz;
+    if (dial !== null) this.hints.at(dial + (this.sideband() ?? 1) * Number(this.toneInput.value));
+    sharedMacros().mark("psk", this.hints.fitting(this.mycall, this.callInput.value));
+  }
+
   private append(text: string, sent: boolean): void {
     if (text === "") return;
+    this.showFitting(); // on another signal: what was heard before is dropped first
+    if (sent) this.hints.sending(text, this.callInput.value);
+    else this.hints.received(text);
+    this.showFitting();
     const last = this.text.lastChild;
     if (sent) {
       const tail = this.rxTail;
@@ -9561,6 +9617,10 @@ class OliviaWindow {
     };
     document.addEventListener("visibilitychange", () => this.tx.pageHidden());
     sharedMacros().show("olivia", (macro) => this.macro(macro), (macro) => this.compose(macro));
+    this.callInput.addEventListener("input", () => this.showFitting());
+    this.text.addEventListener("click", () => this.showFitting()); // a callsign picked there
+    this.text.addEventListener("dblclick", () => this.showFitting());
+    this.radio.retuneListeners.push(() => window.setTimeout(() => this.showFitting(), 0)); // once the new one is read
   }
 
   private load(): void {
@@ -9704,8 +9764,20 @@ class OliviaWindow {
   }
 
   // Received text plain, our own (as it is keyed out) in orange.
+  // The macro that fits the text received so far is marked (macro-hints.ts).
+  private readonly hints = new MacroHints();
+  private showFitting(): void {
+    const dial = this.radio.frequencyHz;
+    if (dial !== null) this.hints.at(dial + (this.sideband() ?? 1) * Number(this.toneInput.value));
+    sharedMacros().mark("olivia", this.hints.fitting(this.mycall, this.callInput.value));
+  }
+
   private append(text: string, sent: boolean): void {
     if (text === "") return;
+    this.showFitting(); // on another signal: what was heard before is dropped first
+    if (sent) this.hints.sending(text, this.callInput.value);
+    else this.hints.received(text);
+    this.showFitting();
     const last = this.text.lastChild;
     if (sent) {
       const tail = this.rxTail;

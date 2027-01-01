@@ -19,7 +19,7 @@ const old = (change = () => {}, more = {}) => {
 test("nothing saved: the standard macros, and nothing is written", () => {
   for (const settings of [{}, { rtty: { mark: 2125 } }]) {
     const { shared, changes } = from(settings);
-    assert.deepEqual(shared, { name: "", qth: "", nr: 1, macros: DEFAULT_MACROS.map((m) => ({ ...m })) });
+    assert.deepEqual(shared, { name: "", qth: "", nr: 1, macros: defaultMacros(), hints: false });
     assert.deepEqual(changes, {});
   }
 });
@@ -30,7 +30,7 @@ test("lists never changed give one standard list; the windows keep the rest of t
     psk: old(undefined, { tone: 1000, name: "DAN", nr: 17 }),
     olivia: old(undefined, { tone: 1500, name: "Daniel", qth: "TORUN" }),
   });
-  assert.deepEqual(shared, { name: "DAN", qth: "TORUN", nr: 17, macros: defaultMacros() });
+  assert.deepEqual(shared, { name: "DAN", qth: "TORUN", nr: 17, macros: defaultMacros(), hints: false });
   assert.deepEqual(JSON.parse(changes.rtty), { mark: 2125 });
   assert.deepEqual(JSON.parse(changes.psk), { tone: 1000 });
   assert.deepEqual(JSON.parse(changes.olivia), { tone: 1500 });
@@ -87,5 +87,5 @@ test("what does not fit in a setting stays in the window's own", () => {
 
 test("broken settings give the standard macros", () => {
   assert.deepEqual(typedMacros((key) => (key === TYPED_MACROS_KEY ? "{" : null)).shared.macros, defaultMacros());
-  assert.deepEqual(from({ [TYPED_MACROS_KEY]: { nr: "x", name: 5, macros: [1] } }).shared, { name: "", qth: "", nr: 1, macros: defaultMacros() });
+  assert.deepEqual(from({ [TYPED_MACROS_KEY]: { nr: "x", name: 5, macros: [1] } }).shared, { name: "", qth: "", nr: 1, macros: defaultMacros(), hints: false });
 });

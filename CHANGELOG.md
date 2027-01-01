@@ -76,6 +76,10 @@ section 11:
   stay: a changed one in its place or in the row "own"; the row can be changed
   under "edit macros". Check the power and the antenna in "station" and "LOTW" in
   "73 QSL" before using them.
+- With **hints** ticked (off at first) the RTTY, PSK and Olivia windows mark the
+  button of the macro that fits the received text: "answer" after a CQ, "info"
+  after "NAME?", "73" after 73, or the next step of the contact. You choose and
+  send; nothing is sent by itself. Errors in the text can give a wrong mark or none.
 - RTTY, PSK and CW windows: pointing at a green callsign in the received text
   shows its country in a tooltip. The CW window's list has no "Country" column
   any more; the text has its place.

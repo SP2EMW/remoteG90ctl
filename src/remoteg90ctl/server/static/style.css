@@ -421,6 +421,7 @@ dialog input { font-size: 1em; padding: 0.3em; }
 .macro-row { display: flex; flex-wrap: wrap; gap: 0.3em 0.4em; align-items: center; margin-top: 0.3em; }
 .macro-row > span { flex: none; width: 5.2em; color: #8fa3bb; font-size: 12px; }
 .macro-row button { padding: 0.15em 0.55em; }
+.macro-row button.fits { background: #2a6a3a; color: #fff; outline: 2px solid #7dff9a; }
 label > select.macro-row-choice { flex: none; width: 6.5em; }
 .rtty-help { color: #8fa3bb; font-size: 12px; margin: 0.2em 0; }
 #psk { position: fixed; right: 12px; top: 12px; z-index: 14; width: min(38em, calc(100vw - 24px)); height: 60vh; display: flex; flex-direction: column; background: #0b1018; border: 1px solid #2c3a50; border-radius: 4px; padding: 0.5em 0.8em; box-shadow: 0 2px 16px #000c; }

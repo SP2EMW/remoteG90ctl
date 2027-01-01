@@ -1661,6 +1661,16 @@ Nothing goes to the next step by itself. A list saved before becomes the new one
 once; what the operator changed stays, in its place where the macro says the same,
 else in the row "own". The row of a macro is chosen under "edit macros".
 
+**Hints** (owner, 2027-01-01): with the checkbox "hints" ticked (off by default,
+kept with the macros) the page marks the button of the macro that fits what was
+received since the last transmission: a CQ → "answer"; a question about the
+report, name/QTH/locator or rig/antenna → "report", "info", "station"; 73 → "73";
+a turn to our call without a question → the next of report, info, station, 73 not
+yet sent to this station. It only marks and waits for the operator's choice: it
+types nothing, sends nothing and asks for no transmission. Only the macros with
+these names are marked. It looks for words, so a text with errors or in plain
+language can give a wrong mark or none.
+
 ## D60. SSTV reception in the browser
 
 The page decodes SSTV pictures from the receive audio, in the browser, before
