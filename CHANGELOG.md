@@ -47,6 +47,9 @@ section 11:
 
 ### Changed
 
+- RTTY, PSK and CW windows: pointing at a green callsign in the received text
+  shows its country in a tooltip. The CW window's list has no "Country" column
+  any more; the text has its place.
 - The spots and the decoded calls over the waterfall are written a quarter
   larger.
 - Receive audio in LSB, USB, L-D and U-D: the filter ("from", "to") has steep
