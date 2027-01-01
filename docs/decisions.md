@@ -971,12 +971,15 @@ list of them under the map. The scans and the spots come back when it is off.
 - **A tab of its own, and every digital mode** (owner, 2026-12-29): the
   Propagation window has the tabs "Scans" and "Heard by"; which one is open is
   the operator's choice, and the connection going on or off does not change it.
-  The feed is asked for reports of FT8, FT4, JS8, RTTY, PSK31, PSK63 and SSTV,
+  The feed is asked for reports of FT8, FT4, JS8, RTTY, PSK31, PSK63,
+  Olivia (added 2027-01-01; reported as "OLIVIA 8/250" or "OLIVIA") and SSTV,
   the digital modes this program transmits; a checkbox for each chooses what is
   shown. It follows Start and Stop of JS8 decoding as of FT8/FT4, under the
   same consent (the service sees the same: the IP address and the callsign);
-  with RTTY, PSK and SSTV it is switched on only with its button,
+  with RTTY, PSK, Olivia and SSTV it is switched on only with its button,
   now "Connect" / "Disconnect" in the tab.
+- **The tooltip on the map names the mode** of each station (owner, 2027-01-01),
+  in both tabs; for a cluster spot when it is known (D63).
 
 **Why:** it is the quickest answer to "does my signal get out, and where". The
 MQTT client is our own, only able to listen: no new dependency.

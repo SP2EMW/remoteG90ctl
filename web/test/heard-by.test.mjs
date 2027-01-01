@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { clientId, CREDIT, FEED_URL, HEARD_KEPT_MS, HeardBy, HeardByConsent, HeardStations, parseReport, topics, waitBefore } from "../../src/remoteg90ctl/server/static/heard-by.js";
+import { clientId, CREDIT, FEED_URL, HEARD_KEPT_MS, HeardBy, HeardByConsent, HeardStations, hiddenModes, parseReport, stationMode, topics, waitBefore } from "../../src/remoteg90ctl/server/static/heard-by.js";
 import { connectPacket, DISCONNECT, MqttReader, PINGREQ, subscribePacket } from "../../src/remoteg90ctl/server/static/mqtt.js";
 
 const NOW = 1_797_200_000_000;
@@ -42,7 +42,7 @@ test("what comes is read however it is cut", () => {
 });
 
 test("only the operator's own callsign is asked for, and the program says who it is", () => {
-  assert.deepEqual(topics("sp1abc/p"), ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "SSTV"].map((mode) => `pskr/filter/v2/+/${mode}/SP1ABC.P/#`));
+  assert.deepEqual(topics("sp1abc/p"), ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "OLIVIA", "SSTV", "OLIVIA 8.250", "OLIVIA 8/250"].map((mode) => `pskr/filter/v2/+/${mode}/SP1ABC.P/#`));
   assert.equal(clientId("SP1ABC", () => 0.5), "remoteG90ctl-SP1ABC-80000000");
   assert.doesNotMatch(clientId("F/SP1ABC/P"), /[+#/]/);
   assert.notEqual(clientId("SP1ABC"), clientId("SP1ABC"));
@@ -73,17 +73,38 @@ test("what is not a report about us is left out", () => {
 
 test("every digital mode sent here is shown, and by the modes chosen", () => {
   const heard = new HeardStations();
-  for (const [i, md] of ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "SSTV"].entries()) {
+  for (const [i, md] of ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "OLIVIA", "SSTV"].entries()) {
     assert.equal(report({ md }).mode, md);
     heard.add(report({ md, rp: i }), NOW + i);
   }
   // One receiver on one band: its newest report, of the modes chosen.
   assert.deepEqual(heard.list(NOW + 10).map((r) => r.mode), ["SSTV"]);
-  assert.deepEqual(heard.list(NOW + 10, (mode) => mode !== "SSTV").map((r) => r.mode), ["PSK63"]);
+  assert.deepEqual(heard.list(NOW + 10, (mode) => mode !== "SSTV").map((r) => r.mode), ["OLIVIA"]);
   assert.deepEqual(heard.list(NOW + 10, (mode) => mode === "FT8").map((r) => [r.mode, r.snr]), [["FT8", 0]]);
   assert.deepEqual(heard.list(NOW + 10, () => false), []);
   heard.add(report({ md: "FT8", rp: 9 }), NOW + 11); // the newest again, though first kept
   assert.deepEqual(heard.list(NOW + 12).map((r) => [r.mode, r.snr]), [["FT8", 9]]);
+});
+
+test("Olivia 8/250 is shown as Olivia, its other variants are not ours", () => {
+  assert.equal(report({ md: "OLIVIA 8/250" }).mode, "OLIVIA");
+  assert.equal(report({ md: "OLIVIA" }).mode, "OLIVIA");
+  for (const md of ["OLIVIA 16/500", "constructor", "", 5, null]) assert.equal(report({ md }), null, String(md));
+});
+
+test("the mode of a station on the map", () => {
+  assert.equal(stationMode(report({ md: "PSK31" })), "PSK31");
+  const scanned = { call: "DL1ABC", band: "20m", snr: -3, grid: "JO50", at: NOW };
+  assert.equal(stationMode(scanned), "FT8");
+  assert.equal(stationMode({ ...scanned, dbm: 0 }), "WSPR");
+});
+
+test("the modes unticked stay so, and a mode added later starts ticked", () => {
+  assert.deepEqual([...hiddenModes(null)], []);
+  assert.deepEqual([...hiddenModes("{")], []);
+  assert.deepEqual([...hiddenModes('["FT8","JS8","RTTY","PSK31","PSK63"]')], ["FT4", "SSTV"]); // kept before Olivia
+  assert.deepEqual([...hiddenModes('{"hidden":["OLIVIA","X"]}')], ["OLIVIA"]);
+  assert.deepEqual([...hiddenModes('{"hidden":5}')], []);
 });
 
 test("the newest report of each receiver on a band, for 12 minutes", () => {

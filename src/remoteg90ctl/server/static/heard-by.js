@@ -20,16 +20,22 @@ export const CREDIT = "Data from PSK Reporter by Philip Gladstone. Live spots fr
 export const HEARD_KEPT_MS = 12 * 60000; // receivers report about every 5 minutes
 // The digital modes this program transmits, by PSK Reporter's names (owner's
 // request 2026-12-29); in the feed's topics and in the checkboxes.
-export const HEARD_MODES = ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "SSTV"];
+export const HEARD_MODES = ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "OLIVIA", "SSTV"];
+// Olivia is reported under two names (PSK Reporter's list, 2027-01-01): with the
+// variant, which is the one sent here, or without it.
+const NAMES = { "OLIVIA 8/250": "OLIVIA" };
+// The variant's "/" splits a topic, and how the feed writes it there was not
+// seen (Olivia reports are rare): both ways are asked for.
+const TOPIC_MODES = [...HEARD_MODES, "OLIVIA 8.250", "OLIVIA 8/250"];
 const MAX_STATIONS = 3000;
 const MAX_REPORT = 2000; // characters
 const KEEPALIVE_S = 60;
 const FIRST_WAIT_S = 5;
 const LONGEST_WAIT_S = 120;
 const STEADY_MS = 120000; // a connection that lasted this long: the waits begin anew
-// One subscription for each mode; "/" in a call is "." in the feed's topics.
+// A subscription for each mode; "/" in a call is "." in the feed's topics.
 export function topics(call) {
-    return HEARD_MODES.map((mode) => `pskr/filter/v2/+/${mode}/${call.toUpperCase().replace(/\//g, ".")}/#`);
+    return TOPIC_MODES.map((mode) => `pskr/filter/v2/+/${mode}/${call.toUpperCase().replace(/\//g, ".")}/#`);
 }
 // "remoteG90ctl-SP1ABC-3f9a2c1b": the program, a contact, and something of its own.
 export function clientId(call, random = Math.random) {
@@ -40,6 +46,13 @@ export function clientId(call, random = Math.random) {
 // not everybody comes back at once.
 export function waitBefore(attempt, random = Math.random) {
     return Math.min(LONGEST_WAIT_S, FIRST_WAIT_S * 2 ** attempt) * (1 + random() / 4) * 1000;
+}
+// The mode a station on the map was heard in: a report of "Heard by" names it;
+// of the scans, WSPR's stations say their power and FT8's do not.
+export function stationMode(station) {
+    if ("mode" in station)
+        return station.mode;
+    return station.dbm === undefined ? "FT8" : "WSPR";
 }
 // A report of the feed about `call`, or null when it is not one to show.
 export function parseReport(payload, call, now) {
@@ -54,7 +67,8 @@ export function parseReport(payload, call, now) {
     }
     if (typeof spot !== "object" || spot === null)
         return null;
-    const { sc, rc, rl, b, md, rp, t, t_tx } = spot;
+    const { sc, rc, rl, b, rp, t, t_tx } = spot;
+    const md = typeof spot.md === "string" ? (NAMES[spot.md] ?? spot.md) : null;
     if (typeof sc !== "string" || sc.toUpperCase() !== call.toUpperCase())
         return null;
     if (typeof rc !== "string" || !/^[A-Za-z0-9/-]{3,20}$/.test(rc))
@@ -63,7 +77,7 @@ export function parseReport(payload, call, now) {
         return null;
     if (typeof b !== "string" || !SPOT_BANDS.some(([name]) => name === b))
         return null;
-    if (typeof md !== "string" || !HEARD_MODES.includes(md))
+    if (md === null || !HEARD_MODES.includes(md))
         return null;
     if (typeof rp !== "number" || !Number.isFinite(rp) || Math.abs(rp) > 99)
         return null;
@@ -76,6 +90,21 @@ export function parseReport(payload, call, now) {
         grid: rl.slice(0, 4).toUpperCase(),
         at: typeof at === "number" && Number.isFinite(at) && at > 0 && at < 1e11 ? at * 1000 : now,
     };
+}
+// The modes whose checkbox is cleared, from what the account keeps. Until
+// 2027-01-01 the ticked ones were kept: a mode added since is ticked.
+export function hiddenModes(saved) {
+    let kept = null;
+    try {
+        kept = JSON.parse(saved ?? "null");
+    }
+    catch {
+        // all are shown
+    }
+    if (Array.isArray(kept))
+        return new Set(HEARD_MODES.filter((mode) => mode !== "OLIVIA" && !kept.includes(mode)));
+    const hidden = kept?.hidden;
+    return new Set(Array.isArray(hidden) ? HEARD_MODES.filter((mode) => hidden.includes(mode)) : []);
 }
 // The newest report of each receiver on each band in each mode, for
 // HEARD_KEPT_MS after it came.

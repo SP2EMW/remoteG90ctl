@@ -188,7 +188,7 @@ import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import type { Js8Answer, Js8Request } from "./js8-worker.js";
 import { FREQ_UNITS, type FreqUnit, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
-import { CREDIT, type Decoding, HEARD_MODES, HeardBy, HeardByConsent, type HeardReport } from "./heard-by.js";
+import { CREDIT, type Decoding, HEARD_MODES, HeardBy, HeardByConsent, type HeardReport, hiddenModes, stationMode } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing, tooLong, TxLease } from "./lease.js";
 import { onNewLine, TypedQueue } from "./typed-queue.js";
@@ -11225,7 +11225,7 @@ class ClusterWindow {
     if (this.shown(spot, modeOf(spot)) && newOnList(spot, same, modeOf)) this.alert.ring();
   }
 
-  private modeOf(spot: Spot, hints: ModeHints = modeHints(this.spots)): SpotModeGuess {
+  modeOf(spot: Spot, hints: ModeHints = modeHints(this.spots)): SpotModeGuess {
     return spotMode(spot, this.view.planSegments, this.dials, hints);
   }
 
@@ -12563,19 +12563,14 @@ class PropagationWindow {
   private installHeardBy(mycall: string): void {
     el<HTMLButtonElement>("prop-tab-scans").addEventListener("click", () => this.openTab(false));
     el<HTMLButtonElement>("prop-tab-heard").addEventListener("click", () => this.openTab(true));
-    let chosen: unknown = null;
-    try {
-      chosen = JSON.parse(loadSetting(HEARD_MODES_KEY) ?? "null");
-    } catch {
-      // all of them
-    }
+    const hidden = hiddenModes(loadSetting(HEARD_MODES_KEY));
     for (const mode of HEARD_MODES) {
       const label = document.createElement("label");
       const input = document.createElement("input");
       input.type = "checkbox";
-      input.checked = !Array.isArray(chosen) || chosen.includes(mode);
+      input.checked = !hidden.has(mode);
       input.addEventListener("change", () => {
-        saveSetting(HEARD_MODES_KEY, JSON.stringify(HEARD_MODES.filter((name) => this.heardModes.get(name)?.checked)));
+        saveSetting(HEARD_MODES_KEY, JSON.stringify({ hidden: HEARD_MODES.filter((name) => this.heardModes.get(name)?.checked === false) }));
         this.hideMapTip();
         this.showHeardBy();
       });
@@ -13196,7 +13191,8 @@ class PropagationWindow {
       const sx = ((r.lon + 180) / 360) * MAP_WIDTH;
       const sy = ((90 - r.lat) / 180) * MAP_HEIGHT;
       if (Math.abs(sx - point.x) > reach || Math.abs(sy - point.y) > reach) continue;
-      spotLines.push(`spot ${r.band} ${r.spot.dx} — approx. ${r.area}, ${r.spot.freq_khz.toFixed(1)} kHz, by ${r.spot.spotter}, ${r.spot.utc.slice(0, 2)}:${r.spot.utc.slice(2)} UTC`);
+      const mode = this.cluster.modeOf(r.spot);
+      spotLines.push(`spot ${r.band} ${mode === "?" ? "" : `${mode} `}${r.spot.dx} — approx. ${r.area}, ${r.spot.freq_khz.toFixed(1)} kHz, by ${r.spot.spotter}, ${r.spot.utc.slice(0, 2)}:${r.spot.utc.slice(2)} UTC`);
     }
     // The NCDXF beacons there (their row of circles is wider than a station).
     const beaconLines: string[] = [];
@@ -13212,7 +13208,7 @@ class PropagationWindow {
       const half = (results.length * BEACON_MARK_STEP) / 2 / this.view.z; // marks keep their size when zoomed
       if (Math.abs(sx - point.x) > half + reach || Math.abs(sy - point.y) > BEACON_MARK_STEP / 2 + reach) return;
       const km = this.home === null ? "" : `, ${Math.round(distanceKm(this.home, at))} km`;
-      beaconLines.push(`${beacon.call} — ${beacon.place}${km}`);
+      beaconLines.push(`${beacon.call} — CW beacon, ${beacon.place}${km}`);
       for (const h of results) {
         const time = new Date(h.at).toISOString().slice(11, 16);
         beaconLines.push(
@@ -13232,7 +13228,7 @@ class PropagationWindow {
       const km = at === null || this.home === null ? "" : `, ${at.approx === null ? "" : "~"}${Math.round(distanceKm(this.home, at))} km`;
       const time = new Date(st.at).toISOString().slice(11, 16);
       const where = at?.approx != null ? `approx. ${at.approx} (no locator sent)` : (st.grid ?? "");
-      return `${st.band} ${st.call} — ${countryOf(st.call.split("-")[0]) ?? "country unknown"}, ${where}, ${st.dbm === undefined ? "" : `WSPR ${dbmText(st.dbm)}, `}${signedDb(st.snr)} dB, ${time} UTC${km}`;
+      return `${st.band} ${stationMode(st)} ${st.call} — ${countryOf(st.call.split("-")[0]) ?? "country unknown"}, ${where}, ${st.dbm === undefined ? "" : `${dbmText(st.dbm)}, `}${signedDb(st.snr)} dB, ${time} UTC${km}`;
     });
     if (near.length > MAP_TIP_MAX) lines.push(`+${near.length - MAP_TIP_MAX} more`);
     lines.unshift(...beaconLines);
