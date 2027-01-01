@@ -366,14 +366,16 @@ class Logbook:
                 f"the log would hold more than {MAX_QSOS_PER_ACCOUNT} QSOs",
             )
         added = skipped = failed = 0
-        self._db.execute("BEGIN")
+        # IMMEDIATE: a transaction that begins with a read cannot write once
+        # another connection has written since ("database is locked", at once).
+        self._db.execute("BEGIN IMMEDIATE")
         began = time.monotonic()
         try:
             for record in records:
                 if time.monotonic() - began > IMPORT_BATCH_S:
                     self._db.execute("COMMIT")
                     time.sleep(IMPORT_PAUSE_S)
-                    self._db.execute("BEGIN")
+                    self._db.execute("BEGIN IMMEDIATE")
                     began = time.monotonic()
                 try:
                     fields = _from_adif(record)
@@ -399,7 +401,8 @@ class Logbook:
                 self.add(account, fields)
                 added += 1
         except BaseException:
-            self._db.execute("ROLLBACK")
+            if self._db.in_transaction:
+                self._db.execute("ROLLBACK")
             raise
         self._db.execute("COMMIT")
         return {"added": added, "skipped": skipped, "failed": failed}
