@@ -1485,8 +1485,10 @@ decision: PSK is a mode of its own too, told by the word in a comment: PSK
 without a speed, PSK31 and PSK63, which the PSK window reads (D75); the faster
 ones and QPSK stay in DIGI. A click opens the PSK window with reception, at
 the speed the comment names, and tunes U-D with the spot on the tone set
-there; not during a transmission. 25.12.2026, maintainer's decision: "alert"
-in the window plays a short sound in the browser for a new spot that passes
+there; not during a transmission. 1.01.2027, maintainer's decision: FT2 is a
+mode of its own in the filter, told only by the word in a comment; the page
+does not decode it, and a click tunes as for DIGI. 25.12.2026, maintainer's
+decision: "alert" in the window plays a short sound in the browser for a new spot that passes
 the filters, once per station, band and mode on the list; never while the
 station transmits or a call is being recorded, as the microphone would pick
 it up. 27.12.2026, maintainer's decision: on a paused page a click only tunes
