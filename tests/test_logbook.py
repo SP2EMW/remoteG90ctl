@@ -2,6 +2,7 @@
 """The station log (stage 9, decisions.md D30, D50): one log per account, ADIF,
 and no path to the radio."""
 
+import sqlite3
 import threading
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
@@ -348,6 +349,61 @@ def test_a_qso_saved_during_an_import_does_not_wait_for_its_end(
     thread.join(60)
     assert results == [{"added": count, "skipped": 0, "failed": 0}]
     assert log.qsos("SP1ABC")[1] == count + 1
+    log.close()
+
+
+def test_a_save_between_an_imports_read_and_write_does_not_break_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transaction that began with a read could not write any more once
+    another connection had written: "database is locked", and the import broke
+    off. Now the import holds the database from the start of each part."""
+    log = Logbook(tmp_path, clock=lambda: NOON)
+    record = "<CALL:6>DL1ABC<QSO_DATE:8>20240101<TIME_ON:4>{}<BAND:3>20m<MODE:3>SSB<EOR>"
+    log.import_adif("SP1ABC", record.format("1200"))
+    other = sqlite3.connect(tmp_path / "logbook.sqlite", isolation_level=None, timeout=0)
+    real = Logbook.add
+    refused: list[str] = []
+
+    def add(self: Logbook, account: str, fields: dict[str, Any]) -> dict[str, Any]:
+        # After the import's read, before its write.
+        try:
+            other.execute("UPDATE qso SET comment='x'")
+        except sqlite3.OperationalError as e:
+            refused.append(str(e))
+        return real(self, account, fields)
+
+    monkeypatch.setattr(Logbook, "add", add)
+    text = record.format("1200") + record.format("1201")
+    assert log.import_adif("SP1ABC", text) == {"added": 1, "skipped": 1, "failed": 0}
+    assert refused == ["database is locked"]  # a real save waits here for the pause
+    other.close()
+    log.close()
+
+
+def test_an_import_that_cannot_begin_again_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another program holds the log in the import's pause: the error is that
+    one, not "no transaction is active"; what was added stays."""
+    log = Logbook(tmp_path, clock=lambda: NOON)
+    log._db.execute("PRAGMA busy_timeout=0")
+    other = sqlite3.connect(tmp_path / "logbook.sqlite", isolation_level=None, timeout=0)
+    monkeypatch.setattr("remoteg90ctl.server.logbook.IMPORT_BATCH_S", -1.0)
+    pauses: list[float] = []
+
+    def pause(seconds: float) -> None:
+        pauses.append(seconds)
+        if len(pauses) == 2:
+            other.execute("BEGIN IMMEDIATE")
+
+    monkeypatch.setattr("remoteg90ctl.server.logbook.time.sleep", pause)
+    record = "<CALL:6>DL1ABC<QSO_DATE:8>20240101<TIME_ON:4>{}<BAND:3>20m<MODE:3>SSB<EOR>"
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        log.import_adif("SP1ABC", record.format("1200") + record.format("1201"))
+    other.execute("ROLLBACK")
+    assert log.qsos("SP1ABC")[1] == 1
+    other.close()
     log.close()
 
 

@@ -104,6 +104,8 @@ section 11:
 
 ### Fixed
 
+- Station log: an ADIF import no longer breaks off with "database is locked" when
+  a QSO is saved at the same moment; the save waits a fraction of a second.
 - Propagation: when the connection to the server broke during a scan (FT8, WSPR
   or beacons), the radio stayed on the scan's frequency, in U-D and with RF
   gain 50 %. Now it goes back as it was before the scan once the connection
