@@ -623,6 +623,9 @@ sudo apt install libportaudio2
    switch to U-D/L-D. Set the radio back to SSB before restarting or updating
    the station: in CW, CW-R, AM and FM starting the guard sends a short carrier
    (section 5, step 6). A band change does not bring these four modes back.
+   **Ctrl + Z** goes back to the frequency the radio stood on before, with its
+   mode; pressed again, one further back (not in a text field, not during
+   FT8/FT4 and JS8 reception or a scan, not while transmitting).
    **Seek:** "◀ seek" and "seek ▶" next to the frequency (keys `<` and
    `>`, also `,` and `.` without Shift, or Alt + PgDn / PgUp) tune to the next
    station down or up, found in the waterfall's spectrum (the highest level of
