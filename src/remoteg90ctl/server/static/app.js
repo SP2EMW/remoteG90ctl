@@ -15,7 +15,7 @@ import { FRAME_AUDIO, FRAME_BUNDLE, HeardRecorder, heardFileName, quietLoopUrl, 
 import { CYCLE_MS, DECODE_AT_MS, CycleCollector, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, cycleIndex, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, FT8_TONE_MAX_HZ, FT8_TONE_MIN_HZ, txLevel, txRepeats, txTone, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, DEFAULT_COLUMNS_NO_IQ, MIN_COLUMN_PX, columnTemplate, dragColumns, parseColumns, } from "./columns.js";
-import { composeMacro, usesText, expandMacro, macroFromField, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, sendable, } from "./rtty.js";
+import { composeMacro, usesText, expandMacro, macroFromField, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, rttySnrBands, sendable, } from "./rtty.js";
 import { atMostEvery, SPOT_BANDS, SPOT_MODES, filterModes, recentSpots, SPOTS_KEPT, spotBand, spotMode, spotPskSpeed, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
 import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, scanSeconds, BEACON_DBM, beaconSnr, dbmText, FT8_DBM, fieldPoint, heardWspr, nextSlot, wsprSeconds, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
@@ -26,8 +26,8 @@ import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js"
 import { CwSkimmer, lastCall, splitCalls } from "./cw.js";
 import { CwListener } from "./cw-exact.js";
 import { calibrationResult, correctionInUse } from "./calibration.js";
-import { OLIVIA_HALF_WIDTH_HZ, OLIVIA_TONE_HZ, OLIVIA_TONE_MAX_HZ, OLIVIA_TONE_MIN_HZ, OLIVIA_TX_MAX_HZ, OLIVIA_TX_MIN_HZ, OliviaDecoder, oliviaSeconds, oliviaSendable, } from "./olivia.js";
-import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder, pskSendable } from "./psk.js";
+import { OLIVIA_HALF_WIDTH_HZ, OLIVIA_TONE_HZ, OLIVIA_TONE_MAX_HZ, OLIVIA_TONE_MIN_HZ, OLIVIA_TX_MAX_HZ, OLIVIA_TX_MIN_HZ, OliviaDecoder, oliviaSeconds, oliviaSendable, oliviaSnrBands, } from "./olivia.js";
+import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder, pskSendable, pskSnrBands } from "./psk.js";
 import { makeFloating } from "./floating.js";
 import { loadKept, parseOpen, saveKept, withWindow } from "./open-windows.js";
 import { BandHeard, placeText } from "./free-tone.js";
@@ -65,6 +65,7 @@ import { stampCallsign } from "./sstv-stamp.js";
 import { isOperatorActivity, PttKeys } from "./ptt-keys.js";
 import { drawUnlessPressed } from "./pressed.js";
 import { READ_BACK, RefusedChanges } from "./refused-changes.js";
+import { SnrMeter, snrText } from "./snr.js";
 import { defaultMacros, TYPED_MACROS_KEY, typedMacros, written } from "./typed-macros.js";
 import { TuneHistory } from "./tune-history.js";
 const PROTOCOL_VERSION = 2;
@@ -7890,6 +7891,7 @@ class RttyReceiver {
         this.txState = el("rtty-txstate");
         this.typeArea = el("rtty-type");
         this.decoder = new RttyDecoder(48000);
+        this.snr = new SnrMeter(48000);
         this.stored = {
             mark: RTTY_MARK_HZ,
             reverse: false,
@@ -8130,7 +8132,11 @@ class RttyReceiver {
         if (this.running || this.box.hidden)
             return;
         this.decoder.reset();
-        this.listening.audio.onRttyPcm = (_seq, samples) => this.decoder.push(samples);
+        this.snr.reset();
+        this.listening.audio.onRttyPcm = (_seq, samples) => {
+            this.decoder.push(samples);
+            this.snr.push(samples);
+        };
         this.listening.audio.holdAnfOff("rtty", true);
         this.running = true;
         this.openButton.classList.add("active");
@@ -8179,8 +8185,12 @@ class RttyReceiver {
     // Once a second: the mode hint and the marks (the dial may have moved).
     check() {
         const sideband = this.sideband();
-        this.state.textContent =
-            sideband === null ? "set the radio to L-D (or LSB) for RTTY" : sideband === 1 ? "U-D: tones reversed? try REV" : "";
+        if (sideband === null)
+            this.state.textContent = "set the radio to L-D (or LSB) for RTTY";
+        else if (sideband === 1)
+            this.state.textContent = "U-D: tones reversed? try REV";
+        else
+            this.state.textContent = this.decoder.locked ? snrText(this.snr.snr(rttySnrBands(this.decoder.tones))) : "no signal";
         this.showMarks();
     }
     showMarks() {
@@ -8404,6 +8414,7 @@ class RttyReceiver {
         this.txButton.classList.remove("transmitting");
         this.txState.textContent = "";
         this.decoder.reset(); // our own signal is not to be decoded
+        this.snr.reset();
         this.queue.giveUp();
         if (why !== "")
             errorBox.show(why);
@@ -8559,6 +8570,7 @@ class PskWindow {
         this.txState = el("psk-txstate");
         this.typeArea = el("psk-type");
         this.decoder = new PskDecoder(48000);
+        this.snr = new SnrMeter(48000);
         this.stored = {
             tone: PSK_TONE_HZ,
             speed: 31,
@@ -8806,7 +8818,11 @@ class PskWindow {
         if (this.running || this.box.hidden)
             return;
         this.decoder.reset();
-        this.listening.audio.onPskPcm = (_seq, samples) => this.decoder.push(samples);
+        this.snr.reset();
+        this.listening.audio.onPskPcm = (_seq, samples) => {
+            this.decoder.push(samples);
+            this.snr.push(samples);
+        };
         this.listening.audio.holdAnfOff("psk", true); // the automatic notch would take the carrier
         this.running = true;
         this.openButton.classList.add("active");
@@ -8859,7 +8875,7 @@ class PskWindow {
         else if (this.decoder.carrier)
             this.state.textContent = "carrier, no PSK";
         else
-            this.state.textContent = this.decoder.locked ? `signal ${Math.round(this.decoder.quality * 100)} %` : "no signal";
+            this.state.textContent = this.decoder.locked ? `signal ${Math.round(this.decoder.quality * 100)} % ${snrText(this.snr.snr(pskSnrBands(this.decoder.toneNow, this.decoder.speed)))}` : "no signal";
         this.showMark();
     }
     showMark() {
@@ -9076,6 +9092,7 @@ class PskWindow {
         this.txButton.classList.remove("transmitting");
         this.txState.textContent = "";
         this.decoder.reset(); // our own signal is not to be decoded
+        this.snr.reset();
         this.queue.giveUp();
         if (why !== "")
             errorBox.show(why);
@@ -9160,6 +9177,7 @@ class OliviaWindow {
         this.txState = el("olivia-txstate");
         this.typeArea = el("olivia-type");
         this.decoder = new OliviaDecoder(48000);
+        this.snr = new SnrMeter(48000);
         this.stored = {
             tone: OLIVIA_TONE_HZ,
             afc: true,
@@ -9369,7 +9387,11 @@ class OliviaWindow {
         if (this.running || this.box.hidden)
             return;
         this.decoder.reset();
-        this.listening.audio.onOliviaPcm = (_seq, samples) => this.decoder.push(samples);
+        this.snr.reset();
+        this.listening.audio.onOliviaPcm = (_seq, samples) => {
+            this.decoder.push(samples);
+            this.snr.push(samples);
+        };
         this.listening.audio.holdAnfOff("olivia", true); // the automatic notch would take its tones
         this.running = true;
         this.openButton.classList.add("active");
@@ -9422,7 +9444,7 @@ class OliviaWindow {
         if (sideband === null)
             this.state.textContent = "set the radio to U-D (or USB) for Olivia";
         else
-            this.state.textContent = this.decoder.locked ? `signal ${Math.round(this.decoder.quality * 100)} %` : "no signal";
+            this.state.textContent = this.decoder.locked ? `signal ${Math.round(this.decoder.quality * 100)} % ${snrText(this.snr.snr(oliviaSnrBands(this.decoder.toneNow)))}` : "no signal";
         this.showMark();
     }
     showMark() {
@@ -9630,6 +9652,7 @@ class OliviaWindow {
         this.txButton.classList.remove("transmitting");
         this.txState.textContent = "";
         this.decoder.reset(); // our own signal is not to be decoded
+        this.snr.reset();
         this.queue.giveUp();
         if (why !== "")
             errorBox.show(why);

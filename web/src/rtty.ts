@@ -19,6 +19,11 @@ export const RTTY_MARK_HZ = 2125;
 export const RTTY_MARK_MIN_HZ = 300;
 export const RTTY_MARK_MAX_HZ = 2500;
 
+// Where its power lies, for the signal to noise ratio (snr.ts): around each tone.
+export function rttySnrBands(tones: { mark: number; space: number }): [number, number][] {
+  return [Math.min(tones.mark, tones.space), Math.max(tones.mark, tones.space)].map((hz) => [hz - RTTY_BAUD, hz + RTTY_BAUD]);
+}
+
 // Baudot code, letters and figures; index = the 5 bits, the first bit sent
 // lowest. "" for codes that print nothing here (NUL, CR, the shifts, the bell).
 const LTRS = "\0E\nA SIU\rDRJNFCKTZLWHYPQOBG\x1bMXV\x1f";
@@ -167,6 +172,11 @@ export class RttyDecoder {
     const low = this.markHz + this.offsetHz;
     const high = low + this.shiftHz;
     return this.reverse ? { mark: high, space: low } : { mark: low, space: high };
+  }
+
+  // A signal is there: text shows.
+  get locked(): boolean {
+    return this.clarity >= SQUELCH;
   }
 
   reset(): void {
