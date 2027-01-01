@@ -201,9 +201,10 @@ RADIO_SAVE_S = 30.0
 # The S-meter reads 242 ("below the scale") while the radio transmits, also
 # without output (measured 2026-11-08: microphone PTT in U-D or without speech,
 # which the power meter cannot see). A drop from at least S1 to 242 that lasts
-# MUTED_S_METER_S, while this server does not transmit, is reported as a
-# possible transmission (owner's decision 2026-11-08). Informational, like D33:
-# the same 242 also comes from a removed antenna or the RF gain turned down.
+# MUTED_S_METER_S, while this server does not transmit, is reported (owner's
+# decision 2026-11-08). Informational, like D33: the same 242 also comes from a
+# quiet band, a removed or untuned antenna or the RF gain turned down, so the
+# page says "very low signal" with the possible causes (owner, 2027-01-01).
 MUTED_S_METER_FROM = 22  # S1 (measured scale, server/smeter.py)
 MUTED_S_METER_S = 1.0
 # SWR meter (15 12) level at the end of its scale. Measured on the owner's G90
@@ -468,7 +469,7 @@ class ServerCore:
         self._tx_ended_at: float | None = None  # monotonic, for LEASE_TAIL_S
         self._s_meter_heard = False  # the last S-meter reading was S1 or more
         self._s_meter_muted_at: float | None = None  # 242 after such a reading
-        self.tx_suspected = False  # the S-meter suggests a transmission (yellow bar)
+        self.tx_suspected = False  # the S-meter fell to S0 (yellow bar)
         self.speaker = SpeakerMute(config.server.state_dir, config.radio.mute_speaker)
         self.warnings_without_lease = 0  # observable by tests: tx_without_lease logged
         self._sessions: set[Session] = set()

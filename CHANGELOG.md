@@ -47,6 +47,11 @@ section 11:
 
 ### Changed
 
+- The yellow bar over the waterfall says "Very low signal (S0)" and lists the
+  possible causes: no propagation or a quiet band, the antenna disconnected or
+  not tuned, RF gain turned down, or the radio transmitting. It used to say that
+  the radio may be transmitting, which S0 alone does not show. The red warning,
+  from the radio's power meter, is unchanged.
 - The spots and the decoded calls over the waterfall are written a quarter
   larger.
 - Receive audio in LSB, USB, L-D and U-D: the filter ("from", "to") has steep
