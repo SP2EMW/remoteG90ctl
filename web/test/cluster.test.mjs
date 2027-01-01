@@ -53,6 +53,15 @@ test("WSPR is a mode of its own, tuned as the other digital modes", () => {
   assert.deepEqual(tuneFor(named, "WSPR", DIALS, 458), { hz: 14_095_600, mode: "U-D" });
 });
 
+test("FT2 is a mode of its own, tuned as the other digital modes", () => {
+  const named = spot(14084.5, "ft2 -10 dB");
+  assert.equal(spotMode(named, PLAN, DIALS), "FT2");
+  assert.equal(spotMode(spot(14074.5, "FT2"), PLAN, DIALS), "FT2"); // the word wins over FT8's frequency
+  assert.equal(spotMode(spot(14200, "FT2000 rig"), PLAN, DIALS), "?"); // a word, not a part of one
+  assert.equal(spotMode(spot(14084.9), PLAN, DIALS, modeHints([named])), "FT2"); // the same station close by
+  assert.deepEqual(tuneFor(named, "FT2", DIALS, 458), { hz: 14_083_000, mode: "U-D" });
+});
+
 test("PSK is a mode of its own: what the PSK window reads", () => {
   for (const comment of ["PSK", "psk31 cq", "PSK63", "BPSK31", "BPSK63", "PSK-31", "PSK 63", "PSK 599"]) {
     assert.equal(spotMode(spot(14070.15, comment), PLAN, DIALS), "PSK", comment);
@@ -69,14 +78,15 @@ test("PSK is a mode of its own: what the PSK window reads", () => {
   assert.deepEqual(tuneFor(spot(3581.2), "PSK", DIALS, 458, 1200), { hz: 3_580_000, mode: "U-D" });
 });
 
-test("the stored filter: a mode new to it is shown, WSPR and PSK only where DIGI was", () => {
+test("the stored filter: a mode new to it is shown, WSPR, PSK and FT2 only where DIGI was", () => {
   const before = ["CW", "SSB", "FT8", "FT4", "RTTY", "SSTV", "DIGI"]; // known before WSPR
-  assert.deepEqual(filterModes(["CW", "DIGI"], before), ["CW", "DIGI", "PSK", "WSPR"]);
+  assert.deepEqual(filterModes(["CW", "DIGI"], before), ["CW", "DIGI", "FT2", "PSK", "WSPR"]);
   assert.deepEqual(filterModes(["CW", "SSB"], before), ["CW", "SSB"]);
   // Once known, the operator's own choice stays.
-  assert.deepEqual(filterModes(["CW", "DIGI"], [...before, "WSPR"]), ["CW", "DIGI", "PSK"]);
+  assert.deepEqual(filterModes(["CW", "DIGI"], [...before, "WSPR"]), ["CW", "DIGI", "FT2", "PSK"]);
   assert.deepEqual(filterModes(["WSPR"], [...before, "WSPR"]), ["WSPR"]);
-  assert.deepEqual(filterModes(["CW", "DIGI"], [...before, "WSPR", "PSK"]), ["CW", "DIGI"]);
+  assert.deepEqual(filterModes(["CW", "DIGI"], [...before, "WSPR", "PSK"]), ["CW", "DIGI", "FT2"]);
+  assert.deepEqual(filterModes(["CW", "DIGI"], [...before, "WSPR", "PSK", "FT2"]), ["CW", "DIGI"]);
   // Stored before SSTV had its filter; a value that is no text is dropped.
   assert.deepEqual(filterModes(["CW", 5], ["CW", "SSB", "FT8", "FT4", "RTTY", "DIGI"]), ["CW", "SSTV"]);
 });

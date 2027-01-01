@@ -44,6 +44,10 @@ section 11:
   when opened by hand (decisions.md D64); FT8/FT4 and JS8 reception waits for
   Start. The browser lets the sound out after the first click on the page
   ("click the page for sound"); decoding runs before it. Nothing transmits.
+- DX cluster window: **FT2 is a mode of its own** in the filter, no longer part
+  of DIGI: spots with FT2 in the comment, and spots without a mode of the same
+  station within 1 kHz. Where DIGI was hidden, FT2 starts hidden too. A click
+  only tunes the radio, as for DIGI: the page does not decode FT2.
 
 ### Changed
 
