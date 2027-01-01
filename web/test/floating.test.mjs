@@ -11,7 +11,9 @@ import {
   MIN_WIDTH_PX,
   TITLE_BAR_PX,
   TITLE_KEEP_PX,
+  clampDialog,
   clampPlace,
+  parseDialogPlace,
   parsePlace,
 } from "../../src/remoteg90ctl/server/static/floating.js";
 
@@ -46,4 +48,17 @@ test("a saved place is read back, a damaged one ignored", () => {
   for (const text of [null, "", "{", "[]", '{"left": 1}', JSON.stringify({ ...place, width: -3 }), JSON.stringify({ ...place, top: "x" })]) {
     assert.equal(parsePlace(text), null, String(text));
   }
+});
+
+test("a dialog stays on the screen whole, with its buttons", () => {
+  const at = (left, top, width = 400, height = 300) => clampDialog({ left, top }, width, height, 1280, 800);
+  assert.deepEqual(at(100, 50), { left: 100, top: 50 });
+  assert.deepEqual(at(5000, 5000), { left: 880, top: 500 });
+  assert.deepEqual(at(-5, -5), { left: 0, top: 0 });
+  assert.deepEqual(at(100, 50, 2000, 900), { left: 0, top: 0 }); // larger than the screen: its heading
+});
+
+test("a dialog's damaged place is ignored", () => {
+  assert.deepEqual(parseDialogPlace('{"left":5,"top":6,"x":1}'), { left: 5, top: 6 });
+  for (const text of [null, "", "{", "null", "5", "{}", '{"left":"5","top":6}', '{"left":5}']) assert.equal(parseDialogPlace(text), null, String(text));
 });

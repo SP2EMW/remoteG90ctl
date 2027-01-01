@@ -196,6 +196,7 @@ legend { color: #8fa3bb; padding: 0 0.3em; }
 dialog { background: #0b1018; color: #c8d3e0; border: 1px solid #2c3a50; border-radius: 4px; padding: 0.8em 1.2em; width: min(26em, calc(100vw - 48px)); box-shadow: 0 2px 16px #000c; }
 dialog::backdrop { background: #000c; }
 dialog h2 { font-size: 1.2em; margin: 0 0 0.6em; color: #fff; }
+dialog .dialog-handle { cursor: move; touch-action: none; user-select: none; }
 dialog h3 { font-size: 1em; margin: 0.8em 0 0.4em; color: #8fa3bb; }
 dialog p { margin: 0 0 0.6em; }
 dialog label { display: flex; flex-direction: column; gap: 0.2em; margin-bottom: 0.6em; }

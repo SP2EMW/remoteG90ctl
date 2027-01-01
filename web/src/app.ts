@@ -160,7 +160,7 @@ import {
   oliviaSnrBands,
 } from "./olivia.js";
 import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder, pskSendable, pskSnrBands, type PskSpeed } from "./psk.js";
-import { makeFloating } from "./floating.js";
+import { makeDialogMovable, makeFloating } from "./floating.js";
 import { loadKept, parseOpen, saveKept, withWindow } from "./open-windows.js";
 import { BandHeard, placeText } from "./free-tone.js";
 import {
@@ -7791,8 +7791,19 @@ function formatDate(adif: string): string {
   return `${adif.slice(0, 4)}-${adif.slice(4, 6)}-${adif.slice(6, 8)}`;
 }
 
+// Every dialog moves by its heading; its place is kept in this browser. Before
+// the login: that is a dialog too.
+function installDialogs(): void {
+  for (const dialog of Array.from(document.querySelectorAll("dialog"))) {
+    const heading = dialog.querySelector("h2");
+    const key = `${SETTINGS_PREFIX}dialog.${dialog.id}`;
+    if (heading !== null) makeDialogMovable(dialog, heading, () => loadLayout(key), (text) => saveLayout(key, text));
+  }
+}
+
 // The page starts after login: the account's settings first, then the controls.
 async function main(): Promise<void> {
+  installDialogs();
   const accounts = new AccountUi();
   const account = await accounts.check();
   if (account === null || account === undefined) return; // a login or first-account dialog shows
