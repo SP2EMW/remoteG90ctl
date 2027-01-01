@@ -72,6 +72,7 @@ import {
   expandMacro,
   macroFromField,
   type Macro,
+  MACRO_ROWS,
   type MacroValues,
   RTTY_MARK_HZ,
   RTTY_MARK_MAX_HZ,
@@ -7981,7 +7982,7 @@ function macroTitle(macro: Macro): string {
 // window, and a change in one shown in the others at once.
 class SharedMacros {
   readonly values: TypedMacros;
-  private readonly windows = new Map<string, () => void>();
+  private readonly windows = new Map<string, { buttons: () => void; fields: () => void }>();
 
   constructor() {
     const { shared, changes } = typedMacros(loadSetting);
@@ -7995,14 +7996,16 @@ class SharedMacros {
     const name = el<HTMLInputElement>(`${prefix}-myname`);
     const qth = el<HTMLInputElement>(`${prefix}-myqth`);
     const nr = el<HTMLInputElement>(`${prefix}-nr`);
-    const draw = (): void => {
+    const buttons = (): void => this.drawButtons(prefix, send, compose);
+    const fields = (): void => {
       name.value = this.values.name;
       qth.value = this.values.qth;
       nr.value = String(this.values.nr);
-      this.draw(prefix, send, compose);
+      this.drawFields(prefix);
     };
-    this.windows.set(prefix, draw);
-    draw();
+    this.windows.set(prefix, { buttons, fields });
+    buttons();
+    fields();
     for (const input of [name, qth, nr]) {
       input.addEventListener("change", () => {
         this.values.name = name.value.trim();
@@ -8029,33 +8032,55 @@ class SharedMacros {
     this.changed(null);
   }
 
-  // Saved, and drawn again in the windows but the one being typed in, which
+  // Saved, and drawn again; not the fields of the window being typed in, which
   // would lose the focus.
   private changed(from: string | null): void {
     saveSetting(TYPED_MACROS_KEY, written(this.values));
-    for (const [prefix, draw] of this.windows) if (prefix !== from) draw();
+    for (const [prefix, { buttons, fields }] of this.windows) {
+      buttons();
+      if (prefix !== from) fields();
+    }
   }
 
-  private draw(prefix: string, send: (macro: Macro) => void, compose: (macro: Macro) => void): void {
-    const buttons = el<HTMLElement>(`${prefix}-macros`);
-    const fields = el<HTMLElement>(`${prefix}-macro-fields`);
-    buttons.replaceChildren();
-    fields.replaceChildren();
-    this.values.macros.forEach((macro, index) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = macro.name;
-      button.title = macroTitle(macro);
-      // Without this Shift and a click would select the page's text.
-      button.addEventListener("mousedown", (e) => {
-        if (e.shiftKey) e.preventDefault();
-      });
-      button.addEventListener("click", (e) => {
-        if (e.shiftKey) compose(macro);
-        else send(macro);
-      });
-      buttons.append(button);
+  // One row of buttons for each row that has macros, in the order of a contact.
+  private drawButtons(prefix: string, send: (macro: Macro) => void, compose: (macro: Macro) => void): void {
+    const rows = MACRO_ROWS.map((row) => ({ row, macros: this.values.macros.filter((m) => m.row === row) })).filter((r) => r.macros.length > 0);
+    el<HTMLElement>(`${prefix}-macros`).replaceChildren(
+      ...rows.map(({ row, macros }) => {
+        const line = document.createElement("div");
+        line.className = "macro-row";
+        const label = document.createElement("span");
+        label.textContent = row;
+        line.append(label, ...macros.map((macro) => this.button(macro, send, compose)));
+        return line;
+      }),
+    );
+  }
+
+  private button(macro: Macro, send: (macro: Macro) => void, compose: (macro: Macro) => void): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = macro.name;
+    button.title = macroTitle(macro);
+    // Without this Shift and a click would select the page's text.
+    button.addEventListener("mousedown", (e) => {
+      if (e.shiftKey) e.preventDefault();
+    });
+    button.addEventListener("click", (e) => {
+      if (e.shiftKey) compose(macro);
+      else send(macro);
+    });
+    return button;
+  }
+
+  private drawFields(prefix: string): void {
+    const fields = this.values.macros.map((macro, index) => {
       const label = document.createElement("label");
+      const row = document.createElement("select");
+      row.className = "macro-row-choice";
+      row.replaceChildren(...MACRO_ROWS.map((name) => new Option(name, name)));
+      row.value = macro.row;
+      row.setAttribute("aria-label", `macro ${index + 1}: row`);
       const name = document.createElement("input");
       name.className = `${prefix}-macro-name`;
       name.value = macro.name;
@@ -8066,17 +8091,16 @@ class SharedMacros {
       text.setAttribute("aria-label", `macro ${index + 1}: text`);
       text.value = macro.text.replace(/\n/g, "\\n");
       const save = (): void => {
+        macro.row = MACRO_ROWS.find((r) => r === row.value) ?? "own";
         macro.name = name.value.trim() || `M${index + 1}`;
         macro.text = macroFromField(text.value);
-        button.textContent = macro.name;
-        button.title = macroTitle(macro);
         this.changed(prefix);
       };
-      name.addEventListener("change", save);
-      text.addEventListener("change", save);
-      label.append(name, " ", text);
-      fields.append(label);
+      for (const field of [row, name, text]) field.addEventListener("change", save);
+      label.append(row, " ", name, " ", text);
+      return label;
     });
+    el<HTMLElement>(`${prefix}-macro-fields`).replaceChildren(...fields);
   }
 }
 

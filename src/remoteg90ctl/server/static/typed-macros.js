@@ -3,7 +3,7 @@
 // The macros of the typed modes: one list, name, QTH and contest number for the
 // RTTY, PSK and Olivia windows (owner's request 2027-01-01). Before, each
 // window kept its own; those are put together once. Pure code.
-import { DEFAULT_MACROS, MACRO_SET, savedMacros } from "./rtty.js";
+import { DEFAULT_MACROS, freeName, MACRO_SET, savedMacros } from "./rtty.js";
 export const TYPED_MACROS_KEY = "typed-macros"; // the account's setting
 // The windows' own settings, which held all this before; RTTY's list comes first.
 const WINDOWS = [
@@ -79,13 +79,7 @@ function join(shared, macros, mode) {
         }
         if (text === "" || standard !== undefined)
             continue;
-        const taken = (name) => shared.macros.some((m) => m.name === name);
-        let name = macro.name;
-        if (taken(name))
-            name = `${macro.name} (${mode})`;
-        for (let n = 2; taken(name); n++)
-            name = `${macro.name} (${mode} ${n})`;
-        shared.macros.push({ name, text: macro.text });
+        shared.macros.push({ row: "own", name: freeName(shared.macros, macro.name, mode), text: macro.text });
         if (written(shared).length > MAX_LENGTH) {
             shared.macros.pop();
             all = false;

@@ -346,74 +346,119 @@ export function sendable(text: string): string {
   return out;
 }
 
+// The rows the macros stand in (owner's request 2027-01-01), in the order of a contact.
+export const MACRO_ROWS = ["start", "answers", "questions", "end", "parts", "contest", "own"] as const;
+export type MacroRow = (typeof MACRO_ROWS)[number];
+
 export interface Macro {
   name: string;
   text: string;
+  row: MacroRow;
 }
 
-// Default macros (owner's choice 2026-11-23: the usual ones for ordinary
-// contacts and for contests). Each starts on a new line at the other end.
+// Default macros (owner's choice 2027-01-01): a contact goes CQ or answer,
+// report, info, station, 73. Each says one thing: it answers or it asks,
+// never both. Each starts on a new line at the other end; {TEXT} is what is typed.
 export const DEFAULT_MACROS: readonly Macro[] = [
-  { name: "CQ", text: "\nCQ CQ CQ DE {MYCALL} {MYCALL} {MYCALL} PSE K\n" },
-  { name: "answer", text: "\n{CALL} {CALL} DE {MYCALL} {MYCALL} K\n" },
+  { row: "start", name: "QRL?", text: "\nQRL? DE {MYCALL}\n" },
+  { row: "start", name: "CQ", text: "\nCQ CQ CQ DE {MYCALL} {MYCALL} {MYCALL} PSE K\n" },
+  { row: "start", name: "answer", text: "\n{CALL} {CALL} DE {MYCALL} {MYCALL} K\n" },
+  { row: "answers", name: "report", text: "\n{CALL} DE {MYCALL} R R UR RST {RST} {RST}. {CALL} DE {MYCALL} K\n" },
   {
-    name: "QSO",
-    text: "\n{CALL} DE {MYCALL} TNX FER CALL. UR RST {RST} {RST}. NAME {MYNAME} {MYNAME}. QTH {MYQTH}. LOC {MYLOC}. HW? {CALL} DE {MYCALL} K\n",
+    row: "answers",
+    name: "info",
+    text: "\n{CALL} DE {MYCALL} NAME {MYNAME} {MYNAME}. QTH {MYQTH} {MYQTH}. LOC {MYLOC} {MYLOC}. {CALL} DE {MYCALL} K\n",
   },
-  { name: "BTU", text: "\nBTU {CALL} DE {MYCALL} K\n" },
-  { name: "73", text: "\n{CALL} TNX FER QSO 73 GL. {CALL} DE {MYCALL} SK\n" },
-  { name: "CQ TEST", text: "\nCQ TEST {MYCALL} {MYCALL} TEST\n" },
-  { name: "exchange", text: "\n{CALL} 599 {NR} {NR}\n" },
-  { name: "TU", text: "\nTU {MYCALL} TEST\n" },
-  { name: "AGN", text: "\nAGN AGN\n" },
-  { name: "my call", text: "\n{MYCALL}\n" },
-  // Owner's choice 2026-12-26 (ADDED_MACROS: added once to lists saved before).
-  { name: "call de", text: "\n{CALL} DE {MYCALL}\n" },
-  { name: "PSE K", text: "\nPSE K\n" },
-  { name: "call", text: "\n{CALL}\n" },
-  { name: "QRZ?", text: "\nQRZ? DE {MYCALL} K\n" },
-  { name: "RPT", text: "\n{CALL} DE {MYCALL} PSE RPT UR CALL ES RST K\n" },
-  { name: "info", text: "\nRIG XIEGU G90. PWR 10 W. ANT DIPOLE.\n" },
-  { name: "QRL?", text: "\nQRL? DE {MYCALL}\n" },
-  // Owner's choice 2026-12-26, after how contacts usually go; {TEXT} is what is typed.
-  { name: "reply", text: "\n{CALL} DE {MYCALL} {TEXT} BTU {CALL} DE {MYCALL} K\n" },
-  {
-    name: "report",
-    text: "\n{CALL} DE {MYCALL} R R TNX FER RPRT. UR RST {RST} {RST}. NAME {MYNAME} {MYNAME}. QTH {MYQTH} {MYQTH}. BTU {CALL} DE {MYCALL} K\n",
-  },
-  { name: "station", text: "\n{CALL} DE {MYCALL} RIG XIEGU G90. PWR 10 W. ANT DIPOLE. HW ABT UR STN? BTU {CALL} DE {MYCALL} K\n" },
-  { name: "73 QSL", text: "\n{CALL} DE {MYCALL} TNX FER NICE QSO. QSL VIA LOTW. 73 ES GL. {CALL} DE {MYCALL} SK\n" },
-  { name: "73 short", text: "\n73 {CALL} TNX DE {MYCALL} SK\n" },
-  { name: "name?", text: "\n{CALL} DE {MYCALL} PSE RPT UR NAME ES QTH K\n" },
+  { row: "answers", name: "station", text: "\n{CALL} DE {MYCALL} RIG XIEGU G90. PWR 10 W. ANT DIPOLE. {CALL} DE {MYCALL} K\n" },
+  { row: "answers", name: "reply", text: "\n{CALL} DE {MYCALL} {TEXT} {CALL} DE {MYCALL} K\n" },
+  { row: "questions", name: "RST?", text: "\n{CALL} DE {MYCALL} PSE UR RST? {CALL} DE {MYCALL} K\n" },
+  { row: "questions", name: "info?", text: "\n{CALL} DE {MYCALL} PSE UR NAME ES QTH? {CALL} DE {MYCALL} K\n" },
+  { row: "questions", name: "station?", text: "\n{CALL} DE {MYCALL} PSE UR RIG ES ANT? {CALL} DE {MYCALL} K\n" },
+  { row: "questions", name: "AGN?", text: "\n{CALL} DE {MYCALL} PSE AGN? {CALL} DE {MYCALL} K\n" },
+  { row: "questions", name: "QRZ?", text: "\nQRZ? DE {MYCALL} K\n" },
+  { row: "end", name: "73", text: "\n{CALL} DE {MYCALL} TNX FER QSO. 73 GL. {CALL} DE {MYCALL} SK\n" },
+  { row: "end", name: "73 QSL", text: "\n{CALL} DE {MYCALL} TNX FER QSO. QSL VIA LOTW. 73 GL. {CALL} DE {MYCALL} SK\n" },
+  { row: "parts", name: "call", text: "\n{CALL}\n" },
+  { row: "parts", name: "my call", text: "\n{MYCALL}\n" },
+  { row: "parts", name: "call de", text: "\n{CALL} DE {MYCALL}\n" },
+  { row: "parts", name: "BTU", text: "\nBTU {CALL} DE {MYCALL} K\n" },
+  { row: "parts", name: "PSE K", text: "\nPSE K\n" },
+  { row: "contest", name: "CQ TEST", text: "\nCQ TEST {MYCALL} {MYCALL} TEST\n" },
+  { row: "contest", name: "exchange", text: "\n{CALL} 599 {NR} {NR}\n" },
+  { row: "contest", name: "TU", text: "\nTU {MYCALL} TEST\n" },
 ];
-// DEFAULT_MACROS had this many at first (set 1), and in set 2; the rest is of
-// set 3. MACRO_SET is saved with the list.
-const SET_1_MACROS = 10;
-const SET_2_MACROS = 17;
-export const MACRO_SET = 3;
+export const MACRO_SET = 4; // saved with the list
 export const MAX_MACROS = 90; // three lists of 30, put together (typed-macros.ts)
-// The QSO macro as it was before {RST} (set 1).
-const OLD_QSO_REPORT = "UR RST 599 599.";
+
+// The default texts of sets 1 to 3: a saved macro with one of them was not
+// changed by the operator.
+const OLD_TEXTS = new Set(
+  [
+    "{CALL} DE {MYCALL} TNX FER CALL. UR RST 599 599. NAME {MYNAME} {MYNAME}. QTH {MYQTH}. LOC {MYLOC}. HW? {CALL} DE {MYCALL} K",
+    "CQ CQ CQ DE {MYCALL} {MYCALL} {MYCALL} PSE K",
+    "{CALL} {CALL} DE {MYCALL} {MYCALL} K",
+    "{CALL} DE {MYCALL} TNX FER CALL. UR RST {RST} {RST}. NAME {MYNAME} {MYNAME}. QTH {MYQTH}. LOC {MYLOC}. HW? {CALL} DE {MYCALL} K",
+    "BTU {CALL} DE {MYCALL} K",
+    "{CALL} TNX FER QSO 73 GL. {CALL} DE {MYCALL} SK",
+    "CQ TEST {MYCALL} {MYCALL} TEST",
+    "{CALL} 599 {NR} {NR}",
+    "TU {MYCALL} TEST",
+    "AGN AGN",
+    "{MYCALL}",
+    "{CALL} DE {MYCALL}",
+    "PSE K",
+    "{CALL}",
+    "QRZ? DE {MYCALL} K",
+    "{CALL} DE {MYCALL} PSE RPT UR CALL ES RST K",
+    "RIG XIEGU G90. PWR 10 W. ANT DIPOLE.",
+    "QRL? DE {MYCALL}",
+    "{CALL} DE {MYCALL} {TEXT} BTU {CALL} DE {MYCALL} K",
+    "{CALL} DE {MYCALL} R R TNX FER RPRT. UR RST {RST} {RST}. NAME {MYNAME} {MYNAME}. QTH {MYQTH} {MYQTH}. BTU {CALL} DE {MYCALL} K",
+    "{CALL} DE {MYCALL} RIG XIEGU G90. PWR 10 W. ANT DIPOLE. HW ABT UR STN? BTU {CALL} DE {MYCALL} K",
+    "{CALL} DE {MYCALL} TNX FER NICE QSO. QSL VIA LOTW. 73 ES GL. {CALL} DE {MYCALL} SK",
+    "73 {CALL} TNX DE {MYCALL} SK",
+    "{CALL} DE {MYCALL} PSE RPT UR NAME ES QTH K",
+  ],
+);
+// Those that say the same in set 4: the operator's own version takes the place.
+const SAME_IN_SET_4 = new Set([
+  "CQ", "answer", "BTU", "73", "CQ TEST", "exchange", "TU", "my call", "call de", "PSE K", "call", "QRZ?", "QRL?", "reply", "station", "73 QSL",
+]);
 
 // The macros from the saved settings, or null when there are none. A list
-// saved with an earlier set gets the macros added since at its end, once, so
-// later changes stay. The QSO macro gets {RST} only if the operator has not
-// changed it; the operator's own texts stay.
+// saved with an earlier set becomes the default one, once, with what the
+// operator changed: in its place, or in the row "own".
 export function savedMacros(saved: unknown, set: unknown): Macro[] | null {
   if (!Array.isArray(saved) || !saved.every((m) => typeof m?.name === "string" && typeof m?.text === "string")) return null;
-  const macros = saved.map((m: Macro) => ({ name: m.name, text: m.text }));
-  const savedSet = typeof set === "number" ? set : 1;
-  if (savedSet < 2) {
-    const qso = DEFAULT_MACROS.find((m) => m.name === "QSO");
-    const oldQso = qso?.text.replace("UR RST {RST} {RST}.", OLD_QSO_REPORT);
-    for (const macro of macros) if (qso !== undefined && macro.text === oldQso) macro.text = qso.text;
-  }
-  if (savedSet < MACRO_SET) {
-    for (const added of DEFAULT_MACROS.slice(savedSet < 2 ? SET_1_MACROS : SET_2_MACROS)) {
-      if (!macros.some((m) => m.text.trim() === added.text.trim())) macros.push({ ...added });
+  const rowOf = (row: unknown): MacroRow => MACRO_ROWS.find((r) => r === row) ?? "own";
+  const macros: Macro[] = saved.map((m: Macro) => ({ row: rowOf(m.row), name: m.name, text: m.text }));
+  if (typeof set === "number" && set >= MACRO_SET) return macros.slice(0, MAX_MACROS);
+  const list: Macro[] = DEFAULT_MACROS.map((m) => ({ ...m }));
+  const replaced = new Set<string>();
+  for (const { name, text } of macros) {
+    const plain = text.trim();
+    const same = list.find((m) => m.text.trim() === plain);
+    if (same !== undefined) {
+      if (same.row !== "own") same.name = name; // at most its name was changed
+      continue;
     }
+    if (plain === "" || OLD_TEXTS.has(plain)) continue;
+    const place = SAME_IN_SET_4.has(name) && !replaced.has(name) ? list.find((m) => m.name === name && m.row !== "own") : undefined;
+    if (place !== undefined) {
+      place.text = text;
+      replaced.add(name);
+    } else list.push({ row: "own", name: freeName(list, name, "own"), text });
   }
-  return macros.slice(0, MAX_MACROS);
+  return list.slice(0, MAX_MACROS);
+}
+
+// `name`, or with `what` after it when another macro has it already.
+export function freeName(macros: readonly Macro[], name: string, what: string): string {
+  const taken = (n: string): boolean => macros.some((m) => m.name === n);
+  if (!taken(name)) return name;
+  let free = `${name} (${what})`;
+  for (let n = 2; taken(free); n++) free = `${name} (${what} ${n})`;
+  return free;
 }
 
 export interface MacroValues {

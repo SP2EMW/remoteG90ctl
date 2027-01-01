@@ -405,19 +405,23 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #rtty > #rtty-text { flex: 1 1 0; min-height: 5em; box-sizing: border-box; margin: 0; overflow-y: auto; white-space: pre-wrap; word-break: break-word; font: 14px monospace; color: #e8eef6; background: #05080c; border: 1px solid #1f2a3a; padding: 0.3em 0.5em; }
 #rtty-open.active { background: #2a6a3a; color: #fff; }
 #rtty-text .rtty-sent { color: #ffb070; }
-#rtty-tx, #rtty-macros { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-top: 0.4em; }
+#rtty-tx { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-top: 0.4em; }
 #rtty-call { width: 7em; text-transform: uppercase; }
 #rtty-rst { width: 3.5em; text-transform: uppercase; }
 #rtty-tx input.num { width: 4em; }
 #rtty-txbutton.transmitting { background: #a02828; color: #fff; }
 #rtty-txstate { color: #ffb070; }
-#rtty-macros button { padding: 0.2em 0.6em; }
 #rtty-type { margin-top: 0.4em; width: 100%; box-sizing: border-box; font: 14px monospace; text-transform: uppercase; background: #05080c; color: #e8eef6; border: 1px solid #2c3a50; resize: vertical; }
 #rtty-macro-edit { margin-top: 0.4em; scroll-margin-top: 2.2em; }
 #rtty-macro-edit label { display: block; margin: 0.2em 0; }
 #rtty-macro-fields label { display: flex; gap: 0.4em; }
 #rtty-macro-fields input.rtty-macro-name { flex: none; width: 7em; }
 #rtty-macro-fields input.rtty-macro-text { flex: 1; min-width: 0; font: 12px monospace; }
+/* The macros of the RTTY, PSK and Olivia windows, in rows. */
+.macro-row { display: flex; flex-wrap: wrap; gap: 0.3em 0.4em; align-items: center; margin-top: 0.3em; }
+.macro-row > span { flex: none; width: 5.2em; color: #8fa3bb; font-size: 12px; }
+.macro-row button { padding: 0.15em 0.55em; }
+label > select.macro-row-choice { flex: none; width: 6.5em; }
 .rtty-help { color: #8fa3bb; font-size: 12px; margin: 0.2em 0; }
 #psk { position: fixed; right: 12px; top: 12px; z-index: 14; width: min(38em, calc(100vw - 24px)); height: 60vh; display: flex; flex-direction: column; background: #0b1018; border: 1px solid #2c3a50; border-radius: 4px; padding: 0.5em 0.8em; box-shadow: 0 2px 16px #000c; }
 /* What does not fit scrolls (the macros being edited), under the title. */
@@ -432,13 +436,12 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #psk-text .psk-callsign { color: #7dff9a; cursor: pointer; }
 #psk-open.active, #psk-zoom.active { background: #2a6a3a; color: #fff; }
 #psk-text .psk-sent { color: #ffb070; }
-#psk-tx, #psk-macros { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-top: 0.4em; }
+#psk-tx { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-top: 0.4em; }
 #psk-call { width: 7em; text-transform: uppercase; }
 #psk-rst { width: 3.5em; text-transform: uppercase; }
 #psk-tx input.num { width: 4em; }
 #psk-txbutton.transmitting { background: #a02828; color: #fff; }
 #psk-txstate { color: #ffb070; }
-#psk-macros button { padding: 0.2em 0.6em; }
 #psk-type { margin-top: 0.4em; width: 100%; box-sizing: border-box; font: 14px monospace; background: #05080c; color: #e8eef6; border: 1px solid #2c3a50; resize: vertical; }
 #psk-macro-edit { margin-top: 0.4em; scroll-margin-top: 2.2em; }
 #psk-macro-edit label { display: block; margin: 0.2em 0; }
@@ -457,13 +460,12 @@ dialog input { font-size: 1em; padding: 0.3em; }
 #olivia-text .olivia-callsign { color: #7dff9a; cursor: pointer; }
 #olivia-open.active, #olivia-zoom.active { background: #2a6a3a; color: #fff; }
 #olivia-text .olivia-sent { color: #ffb070; }
-#olivia-tx, #olivia-macros { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-top: 0.4em; }
+#olivia-tx { display: flex; flex-wrap: wrap; gap: 0.4em 0.7em; align-items: center; margin-top: 0.4em; }
 #olivia-call { width: 7em; text-transform: uppercase; }
 #olivia-rst { width: 3.5em; text-transform: uppercase; }
 #olivia-tx input.num { width: 4em; }
 #olivia-txbutton.transmitting { background: #a02828; color: #fff; }
 #olivia-txstate { color: #ffb070; }
-#olivia-macros button { padding: 0.2em 0.6em; }
 #olivia-type { margin-top: 0.4em; width: 100%; box-sizing: border-box; font: 14px monospace; background: #05080c; color: #e8eef6; border: 1px solid #2c3a50; resize: vertical; }
 #olivia-macro-edit { margin-top: 0.4em; scroll-margin-top: 2.2em; }
 #olivia-macro-edit label { display: block; margin: 0.2em 0; }

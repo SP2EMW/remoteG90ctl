@@ -39,30 +39,34 @@ test("lists never changed give one standard list; the windows keep the rest of t
 });
 
 test("RTTY's list first, then what was changed in the other windows", () => {
+  const named = (m, name) => m.find((macro) => macro.name === name);
   const { shared } = from({
-    rtty: old((m) => (m[2].text = "MY RTTY QSO")),
+    rtty: old((m) => (named(m, "report").text = "MY RTTY REPORT")),
     psk: old((m) => {
-      m[2].text = "my PSK QSO";
-      m[5] = { name: "antenna", text: "ANT DELTA LOOP" };
-      m[0].name = "CQ long"; // the name only
+      named(m, "report").text = "my PSK report";
+      Object.assign(named(m, "TU"), { name: "antenna", text: "ANT DELTA LOOP" });
+      named(m, "CQ").name = "CQ long"; // the name only
     }),
     olivia: old((m) => {
-      m[2].text = "my Olivia QSO";
-      m[3].text = "my PSK QSO"; // the same text as PSK's: once
-      m[6].text = " "; // emptied
+      named(m, "report").text = "my Olivia report";
+      named(m, "info").text = "my PSK report"; // the same text as PSK's: once
+      named(m, "AGN?").text = " "; // emptied
     }),
   });
   const expected = defaultMacros();
-  expected[0].name = "CQ long";
-  expected[2].text = "MY RTTY QSO";
-  expected.push({ name: "QSO (PSK)", text: "my PSK QSO" }, { name: "antenna", text: "ANT DELTA LOOP" }, { name: "QSO (Olivia)", text: "my Olivia QSO" });
+  named(expected, "CQ").name = "CQ long";
+  named(expected, "report").text = "MY RTTY REPORT";
+  expected.push(
+    { row: "own", name: "report (PSK)", text: "my PSK report" },
+    { row: "own", name: "antenna", text: "ANT DELTA LOOP" },
+    { row: "own", name: "report (Olivia)", text: "my Olivia report" },
+  );
   assert.deepEqual(shared.macros, expected);
 });
 
-test("a window never used has no say; lists of an older program get what came since", () => {
+test("a window never used has no say; lists of an older program become the new one", () => {
   const { shared, changes } = from({ psk: { tone: 1000, macros: [{ name: "a", text: "MINE" }], macroSet: 2 } });
-  assert.equal(shared.macros[0].text, "MINE");
-  assert.equal(shared.macros.at(-1).name, DEFAULT_MACROS.at(-1).name);
+  assert.deepEqual(shared.macros, [...defaultMacros(), { row: "own", name: "a", text: "MINE" }]);
   assert.deepEqual(Object.keys(changes).sort(), ["psk", TYPED_MACROS_KEY]);
 });
 

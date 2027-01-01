@@ -70,6 +70,12 @@ section 11:
   put together once: RTTY's first, then what you changed or wrote in the PSK and
   Olivia windows ("QSO (PSK)" when the name is taken). The RTTY window shows a
   macro's text as it was typed; it is still sent in capitals.
+- The macros of these windows stand **in rows, in the order of a contact**: start,
+  answers, questions, end, parts, contest, own. Each says one thing, an answer or a
+  question: CQ or answer, report, info (name, QTH, locator), station, 73. Yours
+  stay: a changed one in its place or in the row "own"; the row can be changed
+  under "edit macros". Check the power and the antenna in "station" and "LOTW" in
+  "73 QSL" before using them.
 - RTTY, PSK and CW windows: pointing at a green callsign in the received text
   shows its country in a tooltip. The CW window's list has no "Country" column
   any more; the text has its place.
