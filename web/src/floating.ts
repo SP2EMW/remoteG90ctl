@@ -194,3 +194,71 @@ export function makeFloating(
     if (chosen !== null && !box.hidden) place(chosen);
   });
 }
+
+// A question's place: only where it is, its size follows its content.
+export type DialogPlace = Pick<WindowPlace, "left" | "top">;
+
+// The whole of a dialog stays on the screen: its buttons are at the bottom.
+export function clampDialog(place: DialogPlace, width: number, height: number, viewWidth: number, viewHeight: number): DialogPlace {
+  return { left: clamp(place.left, 0, viewWidth - width), top: clamp(place.top, 0, viewHeight - height) };
+}
+
+export function parseDialogPlace(text: string | null): DialogPlace | null {
+  try {
+    const v = JSON.parse(text === null || text === "" ? "null" : text) as Partial<DialogPlace> | null;
+    return Number.isFinite(v?.left) && Number.isFinite(v?.top) ? { left: v?.left as number, top: v?.top as number } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Makes a <dialog> movable by its heading (owner's request 2027-01-01); a double
+// click on the heading puts it back in the middle. ``load`` and ``save`` keep the place.
+export function makeDialogMovable(dialog: HTMLDialogElement, heading: HTMLElement, load: () => string | null, save: (text: string | null) => void): void {
+  heading.classList.add("dialog-handle");
+  let chosen: DialogPlace | null = null; // null: in the middle
+  const fit = (): void => {
+    if (!dialog.open || chosen === null) return;
+    const at = clampDialog(chosen, dialog.offsetWidth, dialog.offsetHeight, window.innerWidth, window.innerHeight);
+    Object.assign(dialog.style, { left: `${at.left}px`, top: `${at.top}px`, right: "auto", bottom: "auto", margin: "0" });
+  };
+  new MutationObserver(() => {
+    drag = null;
+    if (!dialog.open) return;
+    chosen = parseDialogPlace(load()); // after the login the account may have one
+    fit();
+  }).observe(dialog, { attributes: true, attributeFilter: ["open"] });
+  new ResizeObserver(fit).observe(dialog); // more text in it: still whole on the screen
+  window.addEventListener("resize", fit);
+
+  let drag: { x: number; y: number; from: DialogPlace; moved: boolean } | null = null;
+  heading.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const r = dialog.getBoundingClientRect();
+    drag = { x: e.clientX, y: e.clientY, from: { left: r.left, top: r.top }, moved: false };
+    heading.setPointerCapture(e.pointerId);
+  });
+  heading.addEventListener("pointermove", (e) => {
+    if (drag === null) return;
+    if (!drag.moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 3) return;
+    drag.moved = true;
+    chosen = { left: drag.from.left + e.clientX - drag.x, top: drag.from.top + e.clientY - drag.y };
+    fit();
+  });
+  const drop = (): void => {
+    const moved = drag?.moved === true;
+    drag = null;
+    if (!moved) return;
+    const r = dialog.getBoundingClientRect();
+    chosen = { left: r.left, top: r.top };
+    save(JSON.stringify(chosen));
+  };
+  heading.addEventListener("pointerup", drop);
+  heading.addEventListener("pointercancel", drop);
+  heading.addEventListener("dblclick", () => {
+    chosen = null;
+    for (const key of ["left", "top", "right", "bottom", "margin"] as const) dialog.style[key] = "";
+    save(null);
+  });
+}

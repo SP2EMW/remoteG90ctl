@@ -187,3 +187,72 @@ export function makeFloating(box, handle, load, save, maximized) {
             place(chosen);
     });
 }
+// The whole of a dialog stays on the screen: its buttons are at the bottom.
+export function clampDialog(place, width, height, viewWidth, viewHeight) {
+    return { left: clamp(place.left, 0, viewWidth - width), top: clamp(place.top, 0, viewHeight - height) };
+}
+export function parseDialogPlace(text) {
+    try {
+        const v = JSON.parse(text === null || text === "" ? "null" : text);
+        return Number.isFinite(v?.left) && Number.isFinite(v?.top) ? { left: v?.left, top: v?.top } : null;
+    }
+    catch {
+        return null;
+    }
+}
+// Makes a <dialog> movable by its heading (owner's request 2027-01-01); a double
+// click on the heading puts it back in the middle. ``load`` and ``save`` keep the place.
+export function makeDialogMovable(dialog, heading, load, save) {
+    heading.classList.add("dialog-handle");
+    let chosen = null; // null: in the middle
+    const fit = () => {
+        if (!dialog.open || chosen === null)
+            return;
+        const at = clampDialog(chosen, dialog.offsetWidth, dialog.offsetHeight, window.innerWidth, window.innerHeight);
+        Object.assign(dialog.style, { left: `${at.left}px`, top: `${at.top}px`, right: "auto", bottom: "auto", margin: "0" });
+    };
+    new MutationObserver(() => {
+        drag = null;
+        if (!dialog.open)
+            return;
+        chosen = parseDialogPlace(load()); // after the login the account may have one
+        fit();
+    }).observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    new ResizeObserver(fit).observe(dialog); // more text in it: still whole on the screen
+    window.addEventListener("resize", fit);
+    let drag = null;
+    heading.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0)
+            return;
+        e.preventDefault();
+        const r = dialog.getBoundingClientRect();
+        drag = { x: e.clientX, y: e.clientY, from: { left: r.left, top: r.top }, moved: false };
+        heading.setPointerCapture(e.pointerId);
+    });
+    heading.addEventListener("pointermove", (e) => {
+        if (drag === null)
+            return;
+        if (!drag.moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 3)
+            return;
+        drag.moved = true;
+        chosen = { left: drag.from.left + e.clientX - drag.x, top: drag.from.top + e.clientY - drag.y };
+        fit();
+    });
+    const drop = () => {
+        const moved = drag?.moved === true;
+        drag = null;
+        if (!moved)
+            return;
+        const r = dialog.getBoundingClientRect();
+        chosen = { left: r.left, top: r.top };
+        save(JSON.stringify(chosen));
+    };
+    heading.addEventListener("pointerup", drop);
+    heading.addEventListener("pointercancel", drop);
+    heading.addEventListener("dblclick", () => {
+        chosen = null;
+        for (const key of ["left", "top", "right", "bottom", "margin"])
+            dialog.style[key] = "";
+        save(null);
+    });
+}

@@ -29,6 +29,10 @@ section 11:
   report FT8, FT4 and JS8 often, the other modes seldom.
 - Propagation: the tooltip of a station on the map gives its mode, in both tabs;
   for a cluster spot when it is known.
+- **Dialogs can be moved** (login, account, log QSO, the scans and the others): drag
+  the heading. The browser remembers the place of each; a double click on the
+  heading puts it back in the middle. Questions shown by the browser itself (OK /
+  Cancel) cannot be moved by the page.
 - CW window: a **zoom** button, as in the RTTY and PSK windows: the waterfall
   shows the 3.2 kHz beside the dial, sharper; pressed again, the view from
   before.
