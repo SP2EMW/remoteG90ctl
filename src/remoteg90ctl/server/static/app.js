@@ -40,7 +40,7 @@ import { alongPath, forwardText, parseRelay } from "./js8-relay.js";
 import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
-import { CREDIT, HEARD_MODES, HeardBy, HeardByConsent } from "./heard-by.js";
+import { CREDIT, HEARD_MODES, HeardBy, HeardByConsent, hiddenModes } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing, tooLong, TxLease } from "./lease.js";
 import { onNewLine, TypedQueue } from "./typed-queue.js";
@@ -12252,20 +12252,14 @@ class PropagationWindow {
     installHeardBy(mycall) {
         el("prop-tab-scans").addEventListener("click", () => this.openTab(false));
         el("prop-tab-heard").addEventListener("click", () => this.openTab(true));
-        let chosen = null;
-        try {
-            chosen = JSON.parse(loadSetting(HEARD_MODES_KEY) ?? "null");
-        }
-        catch {
-            // all of them
-        }
+        const hidden = hiddenModes(loadSetting(HEARD_MODES_KEY));
         for (const mode of HEARD_MODES) {
             const label = document.createElement("label");
             const input = document.createElement("input");
             input.type = "checkbox";
-            input.checked = !Array.isArray(chosen) || chosen.includes(mode);
+            input.checked = !hidden.has(mode);
             input.addEventListener("change", () => {
-                saveSetting(HEARD_MODES_KEY, JSON.stringify(HEARD_MODES.filter((name) => this.heardModes.get(name)?.checked)));
+                saveSetting(HEARD_MODES_KEY, JSON.stringify({ hidden: HEARD_MODES.filter((name) => this.heardModes.get(name)?.checked === false) }));
                 this.hideMapTip();
                 this.showHeardBy();
             });

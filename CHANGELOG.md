@@ -22,9 +22,9 @@ section 11:
   by" no longer takes the map from the scans when it goes on: its reports are
   collected and wait in their tab.
 - "Heard by" shows the reports of every digital mode sent from here: FT8, FT4,
-  JS8, RTTY, PSK31, PSK63 and SSTV (decisions.md D70), with a checkbox for each.
+  JS8, RTTY, PSK31, PSK63, Olivia and SSTV (decisions.md D70), with a checkbox for each.
   It goes on and off with Start and Stop of JS8 decoding too, with the consent
-  given before; for RTTY, PSK and SSTV press **Connect** in the tab
+  given before; for RTTY, PSK, Olivia and SSTV press **Connect** in the tab
   (**Disconnect** ends it). Stations
   report FT8, FT4 and JS8 often, the other modes seldom.
 - CW window: a **zoom** button, as in the RTTY and PSK windows: the waterfall

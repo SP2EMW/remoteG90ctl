@@ -179,7 +179,7 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   gdzie stacje nie podają mocy, w przybliżeniu). Pole spots pokazuje albo ukrywa
   spoty z DX clustra.
   Zakładka **Heard by** pokazuje na mapie, które stacje zgłosiły Twój sygnał
-  cyfrowy (FT8, FT4, JS8, RTTY, PSK31, PSK63, SSTV; wybierają je pola) w
+  cyfrowy (FT8, FT4, JS8, RTTY, PSK31, PSK63, Olivia, SSTV; wybierają je pola) w
   ostatnich 12 minutach i jak silny. Twoja przeglądarka łączy się w tym
   celu ze strumieniem PSK Reportera (mqtt.pskreporter.info), tylko za Twoją zgodą
   i tylko do naciśnięcia Disconnect (także po zamknięciu okna); usługa widzi Twój
