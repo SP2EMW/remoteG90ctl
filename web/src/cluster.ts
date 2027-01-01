@@ -22,14 +22,14 @@ export interface Spot {
   received_ms: number;
 }
 
-export const SPOT_MODES = ["CW", "SSB", "FT8", "FT4", "RTTY", "PSK", "SSTV", "WSPR", "DIGI"] as const;
+export const SPOT_MODES = ["CW", "SSB", "FT8", "FT4", "FT2", "RTTY", "PSK", "SSTV", "WSPR", "DIGI"] as const;
 export type SpotMode = (typeof SPOT_MODES)[number];
 
 // The modes ticked in the filter, as stored, with those the program has learnt
-// since (`known`: the ones it had then). A new mode is shown; WSPR and PSK,
-// which were part of DIGI, only where DIGI was (owner's decisions 2026-12-20
-// and 2026-12-25).
-const ONCE_DIGI: readonly SpotMode[] = ["WSPR", "PSK"];
+// since (`known`: the ones it had then). A new mode is shown; WSPR, PSK
+// and FT2, which were part of DIGI, only where DIGI was (owner's decisions
+// 2026-12-20, 2026-12-25 and 2027-01-01).
+const ONCE_DIGI: readonly SpotMode[] = ["WSPR", "PSK", "FT2"];
 export function filterModes(ticked: readonly unknown[], known: readonly unknown[]): string[] {
   const kept = ticked.filter((m): m is string => typeof m === "string");
   const added = SPOT_MODES.filter((m) => !known.includes(m) && (!ONCE_DIGI.includes(m) || kept.includes("DIGI")));
@@ -61,13 +61,14 @@ export function spotBand(khz: number): string | null {
 const MODE_WORDS: readonly (readonly [RegExp, SpotMode])[] = [
   [/\bFT8\b/, "FT8"],
   [/\bFT4\b/, "FT4"],
+  [/\bFT2\b/, "FT2"], // no window reads it
   [/\bRTTY\b/, "RTTY"],
   [/\bSSTV\b/, "SSTV"],
   [/\bWSPR\b/, "WSPR"],
   // What the PSK window reads (D75): PSK31 and PSK63, or PSK without a speed.
   // The faster ones and QPSK are DIGI.
   [/\bB?PSK(31|63)?\b(?![ -]?(125|250|500|1000)\b)/, "PSK"],
-  [/\b([BQ]?PSK\d*|JT65|JT9|JS8|OLIVIA|MFSK\d*|FT2|Q65|MSK144|VARA|PACKET|DIGI)\b/, "DIGI"],
+  [/\b([BQ]?PSK\d*|JT65|JT9|JS8|OLIVIA|MFSK\d*|Q65|MSK144|VARA|PACKET|DIGI)\b/, "DIGI"],
   [/\b(CW|WPM)\b/, "CW"],
   [/\b(SSB|USB|LSB|PHONE)\b/, "SSB"],
 ];
@@ -148,7 +149,7 @@ export function spotMode(
 // them: CW and SSB in L-D below 10 MHz and U-D above, CW with its tone at
 // CW_TONE_HZ; FT8/FT4 on their calling frequency in U-D; RTTY in L-D with the
 // mark tone on the spot; PSK in U-D with the tone set in its window on the
-// spot (2026-12-25); SSTV on the spot in its window's mode; WSPR and other
+// spot (2026-12-25); SSTV on the spot in its window's mode; WSPR, FT2 and other
 // digital modes in U-D with the signal at 1.5 kHz.
 export const DIGI_AUDIO_HZ = 1500;
 export const CW_TONE_HZ = 700;
@@ -197,6 +198,7 @@ export function tuneFor(
       // tones (1.2-2.3 kHz) out of the passband.
       return { hz, mode: windowModeFor("SSTV", hz) };
     case "WSPR":
+    case "FT2":
     case "DIGI":
       return { hz: hz - DIGI_AUDIO_HZ, mode: "U-D" };
   }

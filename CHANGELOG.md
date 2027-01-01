@@ -44,12 +44,21 @@ section 11:
   when opened by hand (decisions.md D64); FT8/FT4 and JS8 reception waits for
   Start. The browser lets the sound out after the first click on the page
   ("click the page for sound"); decoding runs before it. Nothing transmits.
+- DX cluster window: **FT2 is a mode of its own** in the filter, no longer part
+  of DIGI: spots with FT2 in the comment, and spots without a mode of the same
+  station within 1 kHz. Where DIGI was hidden, FT2 starts hidden too. A click
+  only tunes the radio, as for DIGI: the page does not decode FT2.
 
 ### Changed
 
 - RTTY, PSK and CW windows: pointing at a green callsign in the received text
   shows its country in a tooltip. The CW window's list has no "Country" column
   any more; the text has its place.
+- The yellow bar over the waterfall says "Very low signal (S0)" and lists the
+  possible causes: no propagation or a quiet band, the antenna disconnected or
+  not tuned, RF gain turned down, or the radio transmitting. It used to say that
+  the radio may be transmitting, which S0 alone does not show. The red warning,
+  from the radio's power meter, is unchanged.
 - The spots and the decoded calls over the waterfall are written a quarter
   larger.
 - Receive audio in LSB, USB, L-D and U-D: the filter ("from", "to") has steep

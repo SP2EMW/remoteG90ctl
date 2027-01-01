@@ -10674,7 +10674,7 @@ class ClusterWindow {
     // An SSB spot: the decoding window open closes, with its decoding (owner's
     // request 2026-11-27); a running band scan asks first ("go on": no tuning).
     if ((mode === "SSB" || mode === "?") && !openingModeWindow("ssb")) return;
-    this.tuneRadio(spot, mode, mode === "WSPR" || mode === "DIGI");
+    this.tuneRadio(spot, mode, mode === "WSPR" || mode === "FT2" || mode === "DIGI");
   }
 
   // `unkept`: the mode is not remembered as the band's voice mode.
