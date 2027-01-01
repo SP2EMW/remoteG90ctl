@@ -272,9 +272,11 @@ The power meter cannot see a transmission without output (PTT from the
 microphone in U-D/L-D, or SSB without speech). While transmitting, the G90's
 S-meter reads a constant 242, its below-scale value. When the S-meter falls
 from at least S1 to 242 for 1 s while this server is not transmitting, the
-browser shows a yellow "radio may be transmitting" bar
-(`radio_tx_suspected`). This is information only, too: a disconnected
-antenna or RF gain turned right down gives the same reading.
+browser shows a yellow bar (`radio_tx_suspected`). This is information only,
+too: a quiet band, no propagation, a disconnected or untuned antenna or RF gain
+turned right down gives the same reading. So the bar says "very low signal" and
+lists the possible causes, a transmission among them (owner's decision
+2027-01-01; before, "the radio may be transmitting").
 
 ## D34. The web server accepts only its own origin
 
