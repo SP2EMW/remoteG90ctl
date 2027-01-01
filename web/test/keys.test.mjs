@@ -2,7 +2,7 @@
 //
 // Keyboard shortcuts (owner's request 2026-11-13): which key does what, and
 // that keys with Ctrl or Meta (PTT is left Ctrl + left Alt; zoom, tabs) stay
-// with the browser.
+// with the browser, except Ctrl + Z (2027-01-01).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -32,7 +32,7 @@ test("arrows tune by the chosen step, Alt by 10 Hz, Shift by 100 Hz", () => {
   assert.deepEqual(actionFor(key("ArrowRight", { shiftKey: true })), { kind: "tune", direction: 1, stepHz: 100 });
 });
 
-test("no shortcut uses Ctrl or Meta: the PTT keys and the browser's own stay free", () => {
+test("no other shortcut uses Ctrl or Meta: the PTT keys and the browser's own stay free", () => {
   for (const code of ["ArrowLeft", "ArrowRight", "ArrowUp", "KeyA", "KeyN", "KeyL", "F8", "F4"]) {
     assert.equal(actionFor(key(code, { ctrlKey: true })), null, code);
     assert.equal(actionFor(key(code, { ctrlKey: true, altKey: true })), null, code);
@@ -40,6 +40,17 @@ test("no shortcut uses Ctrl or Meta: the PTT keys and the browser's own stay fre
   }
   assert.equal(actionFor(key("Equal", { key: "=", ctrlKey: true })), null); // zoom
   assert.equal(actionFor(key("F4", { altKey: true })), null); // closes the window
+});
+
+test("Ctrl + Z goes back to the previous frequency, by the letter, with no other key", () => {
+  assert.deepEqual(actionFor(key("KeyZ", { key: "z", ctrlKey: true })), { kind: "back" });
+  assert.deepEqual(actionFor(key("KeyY", { key: "z", ctrlKey: true })), { kind: "back" }); // QWERTZ
+  assert.deepEqual(actionFor(key("KeyZ", { key: "Z", ctrlKey: true })), { kind: "back" }); // Caps Lock
+  assert.equal(actionFor(key("KeyZ", { key: "y", ctrlKey: true })), null);
+  assert.equal(actionFor(key("KeyZ", { key: "z" })), null);
+  for (const other of ["altKey", "shiftKey", "metaKey"]) {
+    assert.equal(actionFor(key("KeyZ", { key: "z", ctrlKey: true, [other]: true })), null, other);
+  }
 });
 
 test("Alt + up/down changes the band; plain up/down scrolls the page", () => {

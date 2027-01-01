@@ -1485,8 +1485,13 @@ automatic change made so far is allowed):
     before the first.
 
 Seek, tuning by a click on the waterfall, a choice from the frequency list of
-the SSTV, RTTY or PSK window (the mode as in point 4) and the SSB dialog's
-"This computer" are the operator's own actions.
+the SSTV, RTTY, PSK or Olivia window (the mode as in point 4) and the SSB dialog's
+"This computer" are the operator's own actions. So is Ctrl + Z (owner's request
+2027-01-01): it brings back the frequency the radio stood on before and its mode
+(an open decoding window keeps its own), each press one further back, up to 20
+for each VFO, since the page was opened. Changes less than 2 s apart count as
+one; the frequencies of FT8/FT4, JS8 and the scans do not count. It is off during
+those and while transmitting, and in a text field it undoes the typing.
 
 **Why:** the operator must know what the radio does. A program that changes
 settings by itself (scanning, band hopping, measuring, matching a mode) can
@@ -1643,6 +1648,12 @@ Shift and a click puts a macro in the text field and sends nothing. Enter
 sends as before. More macros: "reply", "report", "station", "73 QSL",
 "73 short", "name?". Keeping the transmitter on between lines ("hold TX") was
 considered and not made: the pauses in the text would remain.
+
+**SNR** (owner, 2027-01-01; RTTY, PSK and Olivia): each window shows the signal to
+noise ratio of the station read, against the noise of 2500 Hz as FT8 and WSPR do,
+so that the modes compare. It comes from the spectrum averaged over about 2 s: the
+noise is the quieter part of what lies 100 to 500 Hz beside the signal. Shown only
+while a signal is read; it is not put in a report.
 
 **One list of macros** (owner, 2027-01-01; RTTY, PSK and Olivia): the three
 windows share the macros, the name, the QTH and the contest number; a change in
