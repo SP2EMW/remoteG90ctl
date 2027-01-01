@@ -236,6 +236,7 @@ import { stampCallsign } from "./sstv-stamp.js";
 import { isOperatorActivity, PttKeys } from "./ptt-keys.js";
 import { drawUnlessPressed } from "./pressed.js";
 import { READ_BACK, RefusedChanges } from "./refused-changes.js";
+import { TuneHistory } from "./tune-history.js";
 
 const PROTOCOL_VERSION = 2;
 const FRAME_WATERFALL = 0x01;
@@ -2026,6 +2027,37 @@ class Radio {
     return hz === null ? null : (BANDS.find(([, low, high]) => hz >= low && hz <= high)?.[0] ?? null);
   }
 
+  // Ctrl + Z (owner's request 2027-01-01): the frequency the radio stood on
+  // before, and its mode; a decoding window keeps its own (tune-history.ts).
+  private readonly history = new TuneHistory();
+  // The run of Seek that tunes now (set by its class).
+  seekRun: () => object | null = () => null;
+
+  private noteTuning(): void {
+    const hz = this.view.radioHz;
+    if (hz === null) return;
+    this.history.note(hz, this.currentMode, performance.now(), this.digitalActive() ? "digital" : this.seekRun());
+  }
+
+  goBack(): void {
+    if (this.digitalActive()) {
+      this.showError("Ctrl + Z is off during FT8/FT4 and JS8 reception and band scans");
+      return;
+    }
+    if (this.transmitting) {
+      this.showError("Ctrl + Z: the frequency stays while transmitting");
+      return;
+    }
+    const place = this.history.back(performance.now());
+    if (place === null) {
+      this.showError("Ctrl + Z: no previous frequency since the page was opened");
+      return;
+    }
+    const mode = this.fixedMode === null ? place.mode : null;
+    this.setFrequency(place.hz, { ownMode: mode !== null });
+    if (mode !== null && mode !== this.intendedMode) this.requestMode(mode);
+  }
+
   setFrontEnd(state: "pre" | "att" | "off"): void {
     this.send("set_front_end", { state });
   }
@@ -2144,6 +2176,7 @@ class Radio {
     const vfo = String(message.vfo);
     const other = vfo === "A" ? "B" : "A";
     this.vfo = vfo;
+    this.history.select(vfo, performance.now());
     this.vfoSwitch.textContent = `${vfo}>${other}`;
     if (typeof message.other_hz === "number") this.otherHz = message.other_hz;
     if (typeof message.split === "boolean") {
@@ -2445,6 +2478,7 @@ class Radio {
 
   private showMode(mode: string): void {
     this.currentMode = mode;
+    this.noteTuning();
     this.rememberMode(mode);
     this.askSsb(mode);
     this.mode.textContent = mode;
@@ -2490,6 +2524,7 @@ class Radio {
       for (const listener of this.retuneListeners) listener();
     }
     this.view.radioHz = hz;
+    this.noteTuning();
     this.frequency.textContent = `${(hz / 1e6).toFixed(6)} MHz`;
     const band = BANDS.find(([, low, high]) => hz >= low && hz <= high);
     if (band !== undefined && this.bandMemory[band[0]] !== hz) {
@@ -13450,6 +13485,7 @@ class Seeker {
     private readonly view: Waterfall,
     private readonly blocked: () => boolean,
   ) {
+    this.radio.seekRun = () => this.running;
     this.up.addEventListener("click", () => this.toggle(1));
     this.down.addEventListener("click", () => this.toggle(-1));
     window.setInterval(() => {
@@ -13695,6 +13731,9 @@ function installShortcuts(radio: Radio, digital: DigitalReceiver, seeker: Seeker
         break;
       case "band":
         radio.bandBy(action.direction);
+        break;
+      case "back":
+        radio.goBack();
         break;
       case "digital":
         digital.startOn(action.mode, radio.bandName);

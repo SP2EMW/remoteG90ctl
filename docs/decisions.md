@@ -1485,8 +1485,13 @@ automatic change made so far is allowed):
     before the first.
 
 Seek, tuning by a click on the waterfall, a choice from the frequency list of
-the SSTV, RTTY or PSK window (the mode as in point 4) and the SSB dialog's
-"This computer" are the operator's own actions.
+the SSTV, RTTY, PSK or Olivia window (the mode as in point 4) and the SSB dialog's
+"This computer" are the operator's own actions. So is Ctrl + Z (owner's request
+2027-01-01): it brings back the frequency the radio stood on before and its mode
+(an open decoding window keeps its own), each press one further back, up to 20
+for each VFO, since the page was opened. Changes less than 2 s apart count as
+one; the frequencies of FT8/FT4, JS8 and the scans do not count. It is off during
+those and while transmitting, and in a text field it undoes the typing.
 
 **Why:** the operator must know what the radio does. A program that changes
 settings by itself (scanning, band hopping, measuring, matching a mode) can
