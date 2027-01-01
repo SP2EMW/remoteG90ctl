@@ -146,6 +146,8 @@ test("a decoding window sets the band's usual mode", () => {
   assert.equal(windowModeFor("CW", 14_025_000), "U-D");
   assert.equal(windowModeFor("SSTV", 3_735_000), "L-D");
   assert.equal(windowModeFor("SSTV", 28_680_000), "U-D");
+  assert.equal(windowModeFor("OLIVIA", 3_583_000), "U-D"); // as PSK: U-D on every band
+  assert.equal(windowModeFor("OLIVIA", 14_072_000), "U-D");
 });
 
 test("the waterfall gets the newest spot of each station and band, of the last minutes", () => {

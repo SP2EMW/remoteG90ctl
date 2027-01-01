@@ -307,6 +307,20 @@
       <button id="psk-macro-defaults" type="button">default macros</button>
     </details>
   </aside>
+  <aside id="olivia" hidden aria-label="Olivia">
+    <div id="olivia-title"><span translate="no">Olivia 8/250</span> <button id="olivia-close" type="button" title="Close (reception stops)" aria-label="Close">×</button></div>
+    <div id="olivia-controls">
+      <label title="Audio frequency of the middle of the signal, Hz. A right click in the middle of the signal on the waterfall or spectrum sets it (a left click tunes the radio). A station up to 35 Hz off is found; the orange lines show its edges">tone <input id="olivia-tone" class="num" type="number" min="200" max="2850" step="1"> Hz</label> <span id="olivia-offset"></span>
+      <button id="olivia-zoom" type="button" title="Zoom the waterfall to the radio's passband (3.2 kHz beside the dial), with a sharper waterfall (4096 points); again: back to the view from before">zoom</button>
+      <button id="olivia-clear" type="button" title="Clear the received text">clear</button>
+      <span id="olivia-state" role="status"></span>
+    </div>
+    <pre id="olivia-text" aria-live="off" title="Received text, 3 characters every 2 seconds; callsigns in green. A click on a green callsign puts it in the call field"></pre>
+    <div id="olivia-qso">
+      <label title="The other station's callsign, for the log">call <input id="olivia-call" autocapitalize="characters" spellcheck="false"></label>
+      <button id="olivia-log" type="button" title="Log this QSO (opens the station log with the call and OLIVIA 8/250)">log</button>
+    </div>
+  </aside>
   <aside id="cw" hidden aria-label="CW skimmer">
     <div id="cw-title"><span>CW</span> <button id="cw-close" type="button" title="Close (reading stops)" aria-label="Close">×</button></div>
     <div id="cw-controls">
@@ -583,6 +597,7 @@
       <button id="js8-open" type="button" translate="no" title="JS8: messages and the stations heard, decoded in this browser; messages sent on your click (D68)">JS8</button>
       <button id="rtty-open" type="button" translate="no" title="RTTY reception (45.45 baud, 170 Hz): the text as it is received">RTTY</button>
       <button id="psk-open" type="button" translate="no" title="PSK31/PSK63: one signal, chosen by a right click on the waterfall; transmitting what you type and macros (D75)">PSK</button>
+      <button id="olivia-open" type="button" translate="no" title="Olivia 8/250 reception: one signal, chosen by a right click on the waterfall (D78)">Olivia</button>
       <button id="cw-open" type="button" translate="no" title="CW skimmer: reads up to 8 CW signals in the passband at once (U-D/L-D); the one clicked in the list, or with a right click on the waterfall, is read more closely">CW</button>
       <button id="sstv-open" type="button" translate="no" title="SSTV reception: pictures as they are received (Martin, Scottie, Robot, PD, Wraase; the mode is found by itself)">SSTV</button>
       <button id="cluster-open" type="button" title="DX cluster: spots with filters by band and mode; a click tunes the radio to a spot">DX cluster</button>

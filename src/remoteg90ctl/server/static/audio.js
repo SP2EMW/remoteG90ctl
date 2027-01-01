@@ -151,15 +151,17 @@ export class RxAudio {
         this.onSstvPcm = null;
         // And for PSK (D75).
         this.onPskPcm = null;
+        // And for Olivia (D78).
+        this.onOliviaPcm = null;
         this.onClock = () => { };
-        // RTTY, PSK, SSTV and CW decoding hold the automatic notch off as FT8/FT4 does (AGENTS.md
+        // RTTY, PSK, Olivia, SSTV and CW decoding hold the automatic notch off as FT8/FT4 does (AGENTS.md
         // stage 8: it would take out the signals); each window by its own name.
         this.anfHeld = new Set();
     }
     // The FT8/FT4 receiver's tap on the audio: whatever it does, playback goes on
     // (a fault there once silenced the listening for good).
     tap(seq, samples) {
-        for (const listener of [this.onPcm, this.onRttyPcm, this.onCwPcm, this.onSstvPcm, this.onPskPcm]) {
+        for (const listener of [this.onPcm, this.onRttyPcm, this.onCwPcm, this.onSstvPcm, this.onPskPcm, this.onOliviaPcm]) {
             if (listener === null)
                 continue;
             try {

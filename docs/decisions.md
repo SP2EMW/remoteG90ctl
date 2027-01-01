@@ -631,6 +631,37 @@ outside. No locator or no frequency reading means refusal.
   band, and a lease could key for a moment before the check after the grant
   ended it.
 
+## D78. Olivia 8/250: reception only
+
+**Decision** (owner, 2027-01-01): Olivia is received in the variant 8/250 (8
+tones, 250 Hz, 31.25 symbols a second), heard around 14.071 MHz. AGENTS.md
+section 9 excluded it until now. Transmission and other variants need a
+decision of their own, after trials on the air.
+
+- **Decoder in the browser**, on the audio before the browser's processing (as
+  D52), at 48 kbit/s. It finds the start of a block by itself and a station up
+  to 35 Hz off the set tone, and follows it. Text comes 3 characters at a time,
+  every 2 seconds; the first ones of a station after about 4 seconds, when it is
+  sure where the blocks begin. Noise prints nothing.
+- **The window** is called "Olivia" and is made as the PSK window: a right click
+  on the waterfall chooses the signal, **zoom**, **clear**, **log**, the
+  signal's quality. Opening it sets the radio to U-D, closing it brings back the
+  band's voice mode (D64 point 4). One decoding window at a time, as the others.
+- It has no path to transmitting. DX cluster spots of Olivia stay under DIGI.
+
+**Code and rights:** our own code, written from the description of the mode by
+its author, Pawel Jalocha SP9VRC, which the ARRL publishes
+(<https://www.arrl.org/olivia>): the tones, the Gray code, the Walsh functions,
+the interleaving and the scrambling sequence are the mode's definition, needed
+to read any station. Not copied, and not used as a model: the author's
+program (GPL-2.0) and fldigi (GPL-3.0-or-later). No patent on the mode was
+found (a search of the web, not of the patent registers); it has been public
+since about 2005.
+
+**Measured** on signals made by the tests' own generator: read in full down to
+-14 dB (noise in 2.5 kHz). Real stations recorded on 14.070-14.072 MHz are read
+too. Not measured against other programs.
+
 ## D77. WSPR: reception only, for the propagation scans
 
 **Decision** (owner, 2026-12-27): WSPR is received, not transmitted. AGENTS.md
@@ -1355,10 +1386,10 @@ automatic change made so far is allowed):
    it runs moves to that band's calling frequency; Stop, or another decoding
    window opening, brings back the frequency and mode from before. Closing the
    window only hides it: reception goes on and nothing changes on the radio.
-4. The RTTY, CW, SSTV and PSK windows set the mode usual on the band when they
+4. The RTTY, CW, SSTV, PSK and Olivia windows set the mode usual on the band when they
    open and on a band change while they are open; closing one brings back the
-   band's voice mode. For PSK that is U-D on every band (owner's decision
-   2026-12-23, D75). A window open when the page was last used in the browser
+   band's voice mode. For PSK and Olivia that is U-D on every band (owner's
+   decisions 2026-12-23, D75, and 2027-01-01, D78). A window open when the page was last used in the browser
    opens again with the page, and so sets its mode (owner's decision
    2026-12-31), after the settings of point 5 and not when the operator has
    used the page's controls first. FT8/FT4 and JS8 only show their window;
