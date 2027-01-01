@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { clientId, CREDIT, FEED_URL, HEARD_KEPT_MS, HeardBy, HeardByConsent, HeardStations, hiddenModes, parseReport, topics, waitBefore } from "../../src/remoteg90ctl/server/static/heard-by.js";
+import { clientId, CREDIT, FEED_URL, HEARD_KEPT_MS, HeardBy, HeardByConsent, HeardStations, hiddenModes, parseReport, stationMode, topics, waitBefore } from "../../src/remoteg90ctl/server/static/heard-by.js";
 import { connectPacket, DISCONNECT, MqttReader, PINGREQ, subscribePacket } from "../../src/remoteg90ctl/server/static/mqtt.js";
 
 const NOW = 1_797_200_000_000;
@@ -90,6 +90,13 @@ test("Olivia 8/250 is shown as Olivia, its other variants are not ours", () => {
   assert.equal(report({ md: "OLIVIA 8/250" }).mode, "OLIVIA");
   assert.equal(report({ md: "OLIVIA" }).mode, "OLIVIA");
   for (const md of ["OLIVIA 16/500", "constructor", "", 5, null]) assert.equal(report({ md }), null, String(md));
+});
+
+test("the mode of a station on the map", () => {
+  assert.equal(stationMode(report({ md: "PSK31" })), "PSK31");
+  const scanned = { call: "DL1ABC", band: "20m", snr: -3, grid: "JO50", at: NOW };
+  assert.equal(stationMode(scanned), "FT8");
+  assert.equal(stationMode({ ...scanned, dbm: 0 }), "WSPR");
 });
 
 test("the modes unticked stay so, and a mode added later starts ticked", () => {

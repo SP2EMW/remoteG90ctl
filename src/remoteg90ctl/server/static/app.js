@@ -40,7 +40,7 @@ import { alongPath, forwardText, parseRelay } from "./js8-relay.js";
 import { isCallsign } from "./callsign.js";
 import { Jsc, messageParts, unpackFrame } from "./js8-message.js";
 import { FREQ_UNITS, formatFrequency, frequencyExample, freqUnit, parseFrequency } from "./freq-units.js";
-import { CREDIT, HEARD_MODES, HeardBy, HeardByConsent, hiddenModes } from "./heard-by.js";
+import { CREDIT, HEARD_MODES, HeardBy, HeardByConsent, hiddenModes, stationMode } from "./heard-by.js";
 import { approxPlace, locatorOf } from "./approx-place.js";
 import { startRenewing, tooLong, TxLease } from "./lease.js";
 import { onNewLine, TypedQueue } from "./typed-queue.js";
@@ -12857,7 +12857,8 @@ class PropagationWindow {
             const sy = ((90 - r.lat) / 180) * MAP_HEIGHT;
             if (Math.abs(sx - point.x) > reach || Math.abs(sy - point.y) > reach)
                 continue;
-            spotLines.push(`spot ${r.band} ${r.spot.dx} — approx. ${r.area}, ${r.spot.freq_khz.toFixed(1)} kHz, by ${r.spot.spotter}, ${r.spot.utc.slice(0, 2)}:${r.spot.utc.slice(2)} UTC`);
+            const mode = this.cluster.modeOf(r.spot);
+            spotLines.push(`spot ${r.band} ${mode === "?" ? "" : `${mode} `}${r.spot.dx} — approx. ${r.area}, ${r.spot.freq_khz.toFixed(1)} kHz, by ${r.spot.spotter}, ${r.spot.utc.slice(0, 2)}:${r.spot.utc.slice(2)} UTC`);
         }
         // The NCDXF beacons there (their row of circles is wider than a station).
         const beaconLines = [];
@@ -12875,7 +12876,7 @@ class PropagationWindow {
             if (Math.abs(sx - point.x) > half + reach || Math.abs(sy - point.y) > BEACON_MARK_STEP / 2 + reach)
                 return;
             const km = this.home === null ? "" : `, ${Math.round(distanceKm(this.home, at))} km`;
-            beaconLines.push(`${beacon.call} — ${beacon.place}${km}`);
+            beaconLines.push(`${beacon.call} — CW beacon, ${beacon.place}${km}`);
             for (const h of results) {
                 const time = new Date(h.at).toISOString().slice(11, 16);
                 beaconLines.push(h.dashes === 0
@@ -12893,7 +12894,7 @@ class PropagationWindow {
             const km = at === null || this.home === null ? "" : `, ${at.approx === null ? "" : "~"}${Math.round(distanceKm(this.home, at))} km`;
             const time = new Date(st.at).toISOString().slice(11, 16);
             const where = at?.approx != null ? `approx. ${at.approx} (no locator sent)` : (st.grid ?? "");
-            return `${st.band} ${st.call} — ${countryOf(st.call.split("-")[0]) ?? "country unknown"}, ${where}, ${st.dbm === undefined ? "" : `WSPR ${dbmText(st.dbm)}, `}${signedDb(st.snr)} dB, ${time} UTC${km}`;
+            return `${st.band} ${stationMode(st)} ${st.call} — ${countryOf(st.call.split("-")[0]) ?? "country unknown"}, ${where}, ${st.dbm === undefined ? "" : `${dbmText(st.dbm)}, `}${signedDb(st.snr)} dB, ${time} UTC${km}`;
         });
         if (near.length > MAP_TIP_MAX)
             lines.push(`+${near.length - MAP_TIP_MAX} more`);

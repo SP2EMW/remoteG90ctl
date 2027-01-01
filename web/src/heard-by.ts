@@ -59,6 +59,13 @@ export interface HeardReport extends ScanStation {
   mode: string;
 }
 
+// The mode a station on the map was heard in: a report of "Heard by" names it;
+// of the scans, WSPR's stations say their power and FT8's do not.
+export function stationMode(station: ScanStation | HeardReport): string {
+  if ("mode" in station) return station.mode;
+  return station.dbm === undefined ? "FT8" : "WSPR";
+}
+
 // A report of the feed about `call`, or null when it is not one to show.
 export function parseReport(payload: string, call: string, now: number): HeardReport | null {
   if (payload.length > MAX_REPORT) return null;

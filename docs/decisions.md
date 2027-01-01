@@ -978,6 +978,8 @@ list of them under the map. The scans and the spots come back when it is off.
   same consent (the service sees the same: the IP address and the callsign);
   with RTTY, PSK, Olivia and SSTV it is switched on only with its button,
   now "Connect" / "Disconnect" in the tab.
+- **The tooltip on the map names the mode** of each station (owner, 2027-01-01),
+  in both tabs; for a cluster spot when it is known (D63).
 
 **Why:** it is the quickest answer to "does my signal get out, and where". The
 MQTT client is our own, only able to listen: no new dependency.

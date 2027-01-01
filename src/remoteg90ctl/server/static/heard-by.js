@@ -47,6 +47,13 @@ export function clientId(call, random = Math.random) {
 export function waitBefore(attempt, random = Math.random) {
     return Math.min(LONGEST_WAIT_S, FIRST_WAIT_S * 2 ** attempt) * (1 + random() / 4) * 1000;
 }
+// The mode a station on the map was heard in: a report of "Heard by" names it;
+// of the scans, WSPR's stations say their power and FT8's do not.
+export function stationMode(station) {
+    if ("mode" in station)
+        return station.mode;
+    return station.dbm === undefined ? "FT8" : "WSPR";
+}
 // A report of the feed about `call`, or null when it is not one to show.
 export function parseReport(payload, call, now) {
     if (payload.length > MAX_REPORT)

@@ -27,6 +27,8 @@ section 11:
   given before; for RTTY, PSK, Olivia and SSTV press **Connect** in the tab
   (**Disconnect** ends it). Stations
   report FT8, FT4 and JS8 often, the other modes seldom.
+- Propagation: the tooltip of a station on the map gives its mode, in both tabs;
+  for a cluster spot when it is known.
 - CW window: a **zoom** button, as in the RTTY and PSK windows: the waterfall
   shows the 3.2 kHz beside the dial, sharper; pressed again, the view from
   before.
