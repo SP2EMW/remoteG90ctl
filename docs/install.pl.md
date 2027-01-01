@@ -596,7 +596,10 @@ sudo apt install libportaudio2
    przy mikrofonie i głośniku radia, czy przełączyć na U-D/L-D. Przed restartem
    lub aktualizacją stacji wróć na SSB: w CW, CW-R, AM i FM start strażnika
    wysyła krótką nośną (sekcja 5, krok 6). Zmiana pasma nie przywraca tych
-   czterech trybów. **Szukanie stacji:** „◀ seek” i „seek ▶” obok częstotliwości
+   czterech trybów. **Ctrl + Z** wraca na częstotliwość, na której radio stało
+   poprzednio, razem z trybem; kolejne naciśnięcie cofa o jedną dalej (nie w polu
+   tekstowym, nie w czasie odbioru FT8/FT4 i JS8 ani skanu, nie podczas
+   nadawania). **Szukanie stacji:** „◀ seek” i „seek ▶” obok częstotliwości
    (klawisze `<` i `>`, także `,` i `.` bez Shift albo Alt + PgDn / PgUp) stroją
    na następną stację w dół lub w górę, znalezioną w widmie wodospadu
    (najwyższy poziom z ostatnich 3 s, co najmniej 10 dB nad szumem i 200 Hz
