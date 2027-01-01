@@ -139,7 +139,7 @@ export class RxAudio {
   // The FT8/FT4 receiver's tap on the audio: whatever it does, playback goes on
   // (a fault there once silenced the listening for good).
   private tap(seq: number, samples: Float32Array): void {
-    for (const listener of [this.onPcm, this.onRttyPcm, this.onCwPcm, this.onSstvPcm, this.onPskPcm]) {
+    for (const listener of [this.onPcm, this.onRttyPcm, this.onCwPcm, this.onSstvPcm, this.onPskPcm, this.onOliviaPcm]) {
       if (listener === null) continue;
       try {
         listener(seq, samples.slice());
@@ -173,6 +173,8 @@ export class RxAudio {
   onSstvPcm: ((seq: number, samples: Float32Array) => void) | null = null;
   // And for PSK (D75).
   onPskPcm: ((seq: number, samples: Float32Array) => void) | null = null;
+  // And for Olivia (D78).
+  onOliviaPcm: ((seq: number, samples: Float32Array) => void) | null = null;
   onClock: (clock: ClockFrame) => void = () => {};
 
   static supported(): boolean {
@@ -269,7 +271,7 @@ export class RxAudio {
     this.apply();
   }
 
-  // RTTY, PSK, SSTV and CW decoding hold the automatic notch off as FT8/FT4 does (AGENTS.md
+  // RTTY, PSK, Olivia, SSTV and CW decoding hold the automatic notch off as FT8/FT4 does (AGENTS.md
   // stage 8: it would take out the signals); each window by its own name.
   private anfHeld = new Set<string>();
 

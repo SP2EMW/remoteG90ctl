@@ -44,6 +44,11 @@ section 11:
   when opened by hand (decisions.md D64); FT8/FT4 and JS8 reception waits for
   Start. The browser lets the sound out after the first click on the page
   ("click the page for sound"); decoding runs before it. Nothing transmits.
+- **Olivia 8/250 reception** (decisions.md D78): a window of its own, as PSK's. A
+  right click in the middle of a signal on the waterfall chooses it; a station up
+  to 35 Hz off is found. The text comes 3 characters every 2 seconds, and signals
+  well below the noise are read. Opening the window sets the radio to U-D. The
+  station log knows the mode. Receive only.
 - DX cluster window: **FT2 is a mode of its own** in the filter, no longer part
   of DIGI: spots with FT2 in the comment, and spots without a mode of the same
   station within 1 kHz. Where DIGI was hidden, FT2 starts hidden too. A click

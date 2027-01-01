@@ -295,7 +295,7 @@ here:
 
 Each account has its own log; a client without an account (the CLI) gets
 `no_log`. The log never talks to the radio. A QSO has `call`, `freq_hz`
-(hertz), `mode` (`SSB`, `USB`, `LSB`, `CW`, `AM`, `FM`, `FT8`, `FT4`, `RTTY`, `PSK31`, `PSK63`,
+(hertz), `mode` (`SSB`, `USB`, `LSB`, `CW`, `AM`, `FM`, `FT8`, `FT4`, `RTTY`, `PSK31`, `PSK63`, `OLIVIA 8/250`,
 `SSTV`, `JS8`),
 `rst_sent`, `rst_rcvd`, `name`, `qth`, `gridsquare`, `comment`, and `qso_date`
 (`YYYYMMDD`) and `time_on` (`HHMM[SS]`), both UTC and set to the moment of

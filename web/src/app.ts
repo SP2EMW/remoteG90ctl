@@ -148,6 +148,7 @@ import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js"
 import { CwSkimmer, lastCall, splitCalls, type Skimmed } from "./cw.js";
 import { CwListener } from "./cw-exact.js";
 import { calibrationResult, correctionInUse } from "./calibration.js";
+import { OLIVIA_HALF_WIDTH_HZ, OLIVIA_TONE_HZ, OLIVIA_TONE_MAX_HZ, OLIVIA_TONE_MIN_HZ, OliviaDecoder } from "./olivia.js";
 import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder, pskSendable, type PskSpeed } from "./psk.js";
 import { makeFloating } from "./floating.js";
 import { loadKept, parseOpen, saveKept, withWindow } from "./open-windows.js";
@@ -3854,10 +3855,10 @@ function installRxDsp(audio: RxAudio, radio: Radio): void {
     sideband = ["LSB", "USB", "L-D", "U-D"].includes(mode ?? "");
     // U-D/L-D keeps both notches: at this station they carry voice through
     // the DE-19 (owner's decision, decisions.md D49). The automatic one is held off
-    // while FT8/FT4, RTTY, PSK, SSTV or the CW window decodes instead (RxAudio.holdAnfOff).
+    // while FT8/FT4, RTTY, PSK, Olivia, SSTV or the CW window decodes instead (RxAudio.holdAnfOff).
     anf.title = cw
       ? "Automatic notch: off in CW (it would remove the signal)"
-      : "Automatic notch: removes steady tones (carriers, heterodynes); held off while FT8/FT4, RTTY, PSK or SSTV decodes and while the CW window is open";
+      : "Automatic notch: removes steady tones (carriers, heterodynes); held off while FT8/FT4, RTTY, PSK, Olivia or SSTV decodes and while the CW window is open";
     apply();
   };
   radio.refreshPassband();
@@ -4833,7 +4834,7 @@ class AccountUi {
 // Station log (stage 9, D30, D50): this account's own log. The form takes the
 // frequency and mode from the radio; the time is the moment of saving (owner's
 // decision 2026-11-09). Saving never touches the radio.
-const LOG_MODES = ["SSB", "USB", "LSB", "CW", "AM", "FM", "FT8", "FT4", "RTTY", "PSK31", "PSK63", "SSTV", "JS8"];
+const LOG_MODES = ["SSB", "USB", "LSB", "CW", "AM", "FM", "FT8", "FT4", "RTTY", "PSK31", "PSK63", "OLIVIA 8/250", "SSTV", "JS8"];
 const RADIO_TO_LOG: Record<string, string> = {
   USB: "USB",
   "U-D": "USB",
@@ -4846,7 +4847,7 @@ const RADIO_TO_LOG: Record<string, string> = {
 };
 
 function defaultRst(mode: string): string {
-  if (mode === "CW" || mode === "RTTY" || mode === "PSK31" || mode === "PSK63") return "599";
+  if (mode === "CW" || mode === "RTTY" || mode === "PSK31" || mode === "PSK63" || mode === "OLIVIA 8/250") return "599";
   if (mode === "SSTV") return "595"; // readability, strength, vision (RSV)
   if (mode === "FT8" || mode === "FT4" || mode === "JS8") return "";
   return "59";
@@ -7712,6 +7713,19 @@ function countryNote(call: string): string | null {
   return others.length === 0 ? country : `${country}; may also be ${others.join(", ")}`;
 }
 
+// Received text with its callsigns highlighted (green), the country in a
+// tooltip; the window puts a clicked one in its call field.
+function callSpans(text: string, className: string): Node[] {
+    return splitCalls(text).map((part) => {
+      if (typeof part === "string") return document.createTextNode(part);
+      const span = document.createElement("span");
+      span.className = className;
+      span.title = `${countryNote(part.call) ?? "country unknown"}\nClick: put this callsign in the call field`;
+      span.textContent = part.call;
+      return span;
+    });
+}
+
 // The Country cell of a call.
 function countryCell(call: string | null): HTMLTableCellElement {
   const td = document.createElement("td");
@@ -7760,6 +7774,7 @@ async function main(): Promise<void> {
   const cw = new CwWindow(connection, radio, view, listening, digital, rtty);
   // After CW: it chains the right click on the waterfall.
   const psk = new PskWindow(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
+  new OliviaWindow(connection, radio, view, listening, digital, stationLog);
   const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
   const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator, account.admin);
   const cluster = new ClusterWindow(connection, radio, view, digital, rtty, psk, cw, sstv, account.admin);
@@ -7860,12 +7875,12 @@ function tabFlag(key: string): { load: () => boolean; save: (on: boolean) => voi
 }
 
 // The windows open when the page was last used open again with it (owner's
-// request 2026-12-31), as if their buttons were clicked: RTTY, PSK, CW and SSTV
+// request 2026-12-31), as if their buttons were clicked: RTTY, PSK, Olivia, CW and SSTV
 // set the radio's mode and start receiving (D64 point 4), FT8/FT4 and JS8 only
 // show; their reception and any scan wait for Start. Nothing transmits.
-const KEPT_OPEN = ["logbook", "ft8", "js8", "rtty", "psk", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "about", "colors"];
+const KEPT_OPEN = ["logbook", "ft8", "js8", "rtty", "psk", "olivia", "cw", "sstv", "cluster", "propagation", "system-log", "resources", "about", "colors"];
 const OPEN_WINDOWS_KEY = "remoteg90ctl.openWindows";
-const SETS_MODE = ["rtty", "psk", "cw", "sstv"];
+const SETS_MODE = ["rtty", "psk", "olivia", "cw", "sstv"];
 // The server sets the radio as the account's settings say when the account's
 // first page opens, and says so; with another page open it says nothing.
 const RESTORE_WAIT_MS = 3000;
@@ -8421,14 +8436,7 @@ class RttyReceiver {
   // The callsigns of received text highlighted (green, as in the CW window);
   // a click puts one in the call field.
   private withCalls(text: string): Node[] {
-    return splitCalls(text).map((part) => {
-      if (typeof part === "string") return document.createTextNode(part);
-      const span = document.createElement("span");
-      span.className = "rtty-callsign";
-      span.title = `${countryNote(part.call) ?? "country unknown"}\nClick: put this callsign in the call field`;
-      span.textContent = part.call;
-      return span;
-    });
+    return callSpans(text, "rtty-callsign");
   }
 
   // The unfinished received word ends too (our own text follows it).
@@ -9163,14 +9171,7 @@ class PskWindow {
 
   // Callsigns highlighted (green, as in RTTY and CW).
   private withCalls(text: string): Node[] {
-    return splitCalls(text).map((part) => {
-      if (typeof part === "string") return document.createTextNode(part);
-      const span = document.createElement("span");
-      span.className = "psk-callsign";
-      span.title = `${countryNote(part.call) ?? "country unknown"}\nClick: put this callsign in the call field`;
-      span.textContent = part.call;
-      return span;
-    });
+    return callSpans(text, "psk-callsign");
   }
 
   // ---- Macros
@@ -9398,6 +9399,211 @@ class PskWindow {
 
 function clampPskTone(hz: number): number {
   return Math.round(Math.min(PSK_TONE_MAX_HZ, Math.max(PSK_TONE_MIN_HZ, hz)));
+}
+
+// Olivia 8/250 (decisions.md D78), reception only: one signal at a time, set by
+// a right click on the waterfall or the tone field. The window sets the radio to
+// U-D on opening and on a band change, and closing it brings back the band's
+// voice mode (D64 point 4), as PSK's. The decoder (olivia.ts) runs on the audio
+// before any processing (as FT8, D52), at 48 kbit/s. Nothing here transmits.
+const OLIVIA_KEY = "olivia";
+const OLIVIA_VIEW_HZ = 3200;
+const OLIVIA_TEXT_KEPT = 20000; // characters
+
+class OliviaWindow {
+  private readonly box = el<HTMLElement>("olivia");
+  private readonly openButton = el<HTMLButtonElement>("olivia-open");
+  private readonly zoomButton = el<HTMLButtonElement>("olivia-zoom");
+  private readonly toneInput = el<HTMLInputElement>("olivia-tone");
+  private readonly offShown = el<HTMLElement>("olivia-offset");
+  private readonly state = el<HTMLElement>("olivia-state");
+  private readonly text = el<HTMLElement>("olivia-text");
+  private readonly toEnd = followEnd(this.text);
+  private readonly callInput = el<HTMLInputElement>("olivia-call");
+  private readonly decoder = new OliviaDecoder(48000);
+  private running = false;
+  private zoomed = false;
+  private timer: number | undefined;
+  private shown = 0;
+  private tail: Text | null = null; // the word not finished yet
+
+  constructor(
+    private readonly connection: Connection,
+    private readonly radio: Radio,
+    private readonly view: Waterfall,
+    private readonly listening: AudioControl | null,
+    private readonly digital: DigitalReceiver,
+    private readonly log: StationLog,
+  ) {
+    const saved = Number(loadSetting(OLIVIA_KEY) ?? "");
+    this.decoder.tone = clampOliviaTone(saved > 0 ? saved : OLIVIA_TONE_HZ);
+    this.toneInput.value = String(this.decoder.tone);
+    this.decoder.onText = (text) => this.append(text);
+    modeWindows.set("olivia", () => this.stop());
+    this.openButton.addEventListener("click", () => void this.start());
+    el<HTMLButtonElement>("olivia-close").addEventListener("click", () => this.stop());
+    this.zoomButton.addEventListener("click", () => this.setZoom(!this.zoomed));
+    this.view.ownZoomListeners.push(() => {
+      if (this.zoomed) this.setZoom(false, true);
+    });
+    el<HTMLButtonElement>("olivia-clear").addEventListener("click", () => {
+      this.text.replaceChildren();
+      this.tail = null;
+      this.shown = 0;
+    });
+    this.toneInput.addEventListener("change", () => this.setTone(Number(this.toneInput.value) || OLIVIA_TONE_HZ));
+    // A left click tunes the radio as always; a right click chooses the signal.
+    const before = this.view.onRightClickHz;
+    this.view.onRightClickHz = (hz) => before?.(hz) === true || this.pick(hz);
+    this.text.addEventListener("click", (e) => {
+      const target = e.target;
+      if (target instanceof HTMLElement && target.classList.contains("olivia-callsign")) {
+        this.callInput.value = target.textContent ?? "";
+      }
+    });
+    this.text.addEventListener("dblclick", () => {
+      const word = (window.getSelection()?.toString() ?? "").trim().toUpperCase();
+      if (/^[A-Z0-9/]{3,12}$/.test(word) && /\d/.test(word) && /[A-Z]/.test(word)) this.callInput.value = word;
+    });
+    el<HTMLButtonElement>("olivia-log").addEventListener("click", () => {
+      this.log.startQso(this.callInput.value.trim().toUpperCase(), "OLIVIA 8/250");
+    });
+  }
+
+  private setTone(hz: number): void {
+    const tone = clampOliviaTone(hz);
+    this.toneInput.value = String(tone);
+    this.decoder.tone = tone;
+    saveSetting(OLIVIA_KEY, String(tone));
+    this.showMark();
+  }
+
+  private pick(hz: number): boolean {
+    const dial = this.radio.frequencyHz;
+    const sideband = this.sideband();
+    if (!this.running || dial === null || sideband === null) return false;
+    const toneHz = sideband * (hz - dial);
+    if (toneHz <= 0) return false; // on the other side of the dial: nothing to hear
+    this.setTone(toneHz);
+    return true;
+  }
+
+  // -1 when audio frequencies lie below the dial (LSB, L-D), +1 above (USB, U-D).
+  private sideband(): -1 | 1 | null {
+    const mode = this.radio.modeName;
+    if (mode === "LSB" || mode === "L-D") return -1;
+    if (mode === "USB" || mode === "U-D") return 1;
+    return null;
+  }
+
+  private async start(): Promise<void> {
+    if (!openingModeWindow("olivia")) return;
+    this.radio.enterFixedMode("olivia", (hz) => windowModeFor("OLIVIA", hz));
+    this.box.hidden = false;
+    if (this.running) return;
+    if (this.listening === null) {
+      this.state.textContent = "receive audio does not work in this browser";
+      return;
+    }
+    this.listening.setBitrateOverride(FT8_BITRATE, "olivia");
+    if (!(await this.listening.ensureListening())) {
+      this.listening.setBitrateOverride(null, "olivia");
+      this.state.textContent = "listening could not start";
+      return;
+    }
+    // Closed, or started again, while listening started.
+    if (this.running || this.box.hidden) return;
+    this.decoder.reset();
+    this.listening.audio.onOliviaPcm = (_seq, samples) => this.decoder.push(samples);
+    this.listening.audio.holdAnfOff("olivia", true); // the automatic notch would take its tones
+    this.running = true;
+    this.openButton.classList.add("active");
+    this.check();
+    this.timer = window.setInterval(() => this.check(), 500);
+  }
+
+  private stop(): void {
+    this.box.hidden = true;
+    this.radio.leaveFixedMode("olivia");
+    if (!this.running) return;
+    if (this.listening !== null) {
+      this.listening.audio.onOliviaPcm = null;
+      this.listening.audio.holdAnfOff("olivia", false);
+      this.listening.setBitrateOverride(null, "olivia");
+    }
+    this.setZoom(false);
+    this.running = false;
+    this.openButton.classList.remove("active");
+    window.clearInterval(this.timer);
+    if (!this.digital.receiving) this.view.setMarks([]);
+    this.state.textContent = "";
+  }
+
+  private setZoom(on: boolean, keepView = false): void {
+    if (on) {
+      const dial = this.radio.frequencyHz;
+      if (dial === null) return;
+      const sideband = this.sideband() ?? 1; // Olivia is U-D
+      const [low, high] = sideband === 1 ? [dial, dial + OLIVIA_VIEW_HZ] : [dial - OLIVIA_VIEW_HZ, dial];
+      this.view.showRange(low, high, dial);
+    } else if (this.zoomed) {
+      if (keepView) this.view.keepRange();
+      else this.view.releaseRange();
+    }
+    this.zoomed = on;
+    this.zoomButton.classList.toggle("active", on);
+    this.connection.sharpWaterfall("olivia", on);
+  }
+
+  // Twice a second: the sideband, the signal's state and the mark.
+  private check(): void {
+    const sideband = this.sideband();
+    this.decoder.reversed = sideband === -1; // the tones come in the other order
+    if (sideband === null) this.state.textContent = "set the radio to U-D (or USB) for Olivia";
+    else this.state.textContent = this.decoder.locked ? `signal ${Math.round(this.decoder.quality * 100)} %` : "no signal";
+    this.showMark();
+  }
+
+  private showMark(): void {
+    if (!this.running || this.digital.receiving) return; // FT8/FT4 owns the marks then
+    const dial = this.radio.frequencyHz;
+    const sideband = this.sideband();
+    if (dial === null || sideband === null) {
+      this.view.setMarks([]);
+      return;
+    }
+    const now = this.decoder.toneNow;
+    const off = Math.round(now - this.decoder.tone);
+    this.offShown.textContent = this.decoder.locked && off !== 0 ? `${off > 0 ? "+" : ""}${off} Hz` : "";
+    this.view.setMarks([
+      { hz: dial + sideband * (now - OLIVIA_HALF_WIDTH_HZ), text: "", kind: "rtty" },
+      { hz: dial + sideband * (now + OLIVIA_HALF_WIDTH_HZ), text: "", kind: "rtty" },
+    ]);
+  }
+
+  private append(text: string): void {
+    if (this.tail === null) {
+      this.tail = document.createTextNode("");
+      this.text.append(this.tail);
+    }
+    this.tail.data += text;
+    const space = this.tail.data.search(/\s[^\s]*$/);
+    if (space >= 0) {
+      const done = this.tail.data.slice(0, space + 1);
+      this.tail.data = this.tail.data.slice(space + 1);
+      this.tail.before(...callSpans(done, "olivia-callsign"));
+    }
+    this.shown += text.length;
+    while (this.shown > OLIVIA_TEXT_KEPT && this.text.firstChild !== null && this.text.firstChild !== this.tail) {
+      this.shown -= this.text.firstChild.textContent?.length ?? 0;
+      this.text.firstChild.remove();
+    }
+    this.toEnd();
+  }
+}
+
+function clampOliviaTone(hz: number): number {
+  return Math.round(Math.min(OLIVIA_TONE_MAX_HZ, Math.max(OLIVIA_TONE_MIN_HZ, hz)));
 }
 
 const CW_VIEW_HZ = 3200; // "zoom", as RTTY's and PSK's
