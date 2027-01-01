@@ -312,6 +312,9 @@ def test_every_request_type_needs_a_permission() -> None:
         "psk_start",  # D75
         "psk_text",
         "psk_end",
+        "olivia_start",  # D78
+        "olivia_text",
+        "olivia_end",
         "sstv_start",  # D66
         "tx_unlock",
         "port_open",

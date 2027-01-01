@@ -26,7 +26,7 @@ import { CONTINENT_NAMES, continentAt, spotterContinent } from "./continents.js"
 import { CwSkimmer, lastCall, splitCalls } from "./cw.js";
 import { CwListener } from "./cw-exact.js";
 import { calibrationResult, correctionInUse } from "./calibration.js";
-import { OLIVIA_HALF_WIDTH_HZ, OLIVIA_TONE_HZ, OLIVIA_TONE_MAX_HZ, OLIVIA_TONE_MIN_HZ, OliviaDecoder } from "./olivia.js";
+import { OLIVIA_HALF_WIDTH_HZ, OLIVIA_TONE_HZ, OLIVIA_TONE_MAX_HZ, OLIVIA_TONE_MIN_HZ, OLIVIA_TX_MAX_HZ, OLIVIA_TX_MIN_HZ, OliviaDecoder, oliviaSeconds, oliviaSendable, } from "./olivia.js";
 import { PSK_HALF_WIDTH_HZ, PSK_TONE_HZ, PSK_TONE_MAX_HZ, PSK_TONE_MIN_HZ, PskDecoder, pskSendable } from "./psk.js";
 import { makeFloating } from "./floating.js";
 import { loadKept, parseOpen, saveKept, withWindow } from "./open-windows.js";
@@ -7450,7 +7450,7 @@ async function main() {
     const cw = new CwWindow(connection, radio, view, listening, digital, rtty);
     // After CW: it chains the right click on the waterfall.
     const psk = new PskWindow(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
-    new OliviaWindow(connection, radio, view, listening, digital, stationLog);
+    new OliviaWindow(connection, radio, view, listening, digital, stationLog, account.callsign.toUpperCase(), account.locator);
     const sstv = new SstvWindow(connection, radio, view, listening, stationLog, account.callsign.toUpperCase());
     const js8 = new Js8Window(connection, radio, view, listening, stationLog, account.callsign.toUpperCase(), account.locator, account.admin);
     const cluster = new ClusterWindow(connection, radio, view, digital, rtty, psk, cw, sstv, account.admin);
@@ -9129,41 +9129,122 @@ class PskWindow {
 function clampPskTone(hz) {
     return Math.round(Math.min(PSK_TONE_MAX_HZ, Math.max(PSK_TONE_MIN_HZ, hz)));
 }
-// Olivia 8/250 (decisions.md D78), reception only: one signal at a time, set by
-// a right click on the waterfall or the tone field. The window sets the radio to
-// U-D on opening and on a band change, and closing it brings back the band's
+// Olivia 8/250 (decisions.md D78): one signal at a time, set by a right click on
+// the waterfall or the tone field, followed by the AFC. The window sets the radio
+// to U-D on opening and on a band change, and closing it brings back the band's
 // voice mode (D64 point 4), as PSK's. The decoder (olivia.ts) runs on the audio
-// before any processing (as FT8, D52), at 48 kbit/s. Nothing here transmits.
+// before any processing (as FT8, D52), at 48 kbit/s. Transmission as PSK (AGENTS.md
+// section 10): the page holds a lease of its own and renews it, the server makes
+// the signal from the text on the set tone; a hidden page, 6 minutes without the
+// operator or a lost connection end it; macros only on a click.
 const OLIVIA_KEY = "olivia";
 const OLIVIA_VIEW_HZ = 3200;
-const OLIVIA_TEXT_KEPT = 20000; // characters
 class OliviaWindow {
-    constructor(connection, radio, view, listening, digital, log) {
+    get lease() {
+        return this.tx.id;
+    }
+    get starting() {
+        return this.tx.starting;
+    }
+    // From the click on TX or Enter to the end of the transmission.
+    get transmitting() {
+        return this.lease !== null || this.starting || this.queue.pending;
+    }
+    constructor(connection, radio, view, listening, digital, log, mycall, locator) {
         this.connection = connection;
         this.radio = radio;
         this.view = view;
         this.listening = listening;
         this.digital = digital;
         this.log = log;
+        this.mycall = mycall;
+        this.locator = locator;
         this.box = el("olivia");
         this.openButton = el("olivia-open");
         this.zoomButton = el("olivia-zoom");
         this.toneInput = el("olivia-tone");
-        this.offShown = el("olivia-offset");
+        this.afcBox = el("olivia-afc");
+        this.afcShown = el("olivia-afc-offset");
         this.state = el("olivia-state");
         this.text = el("olivia-text");
         this.toEnd = followEnd(this.text);
         this.callInput = el("olivia-call");
+        this.rstInput = el("olivia-rst");
+        this.levelInput = el("olivia-level");
+        this.txButton = el("olivia-txbutton");
+        this.txState = el("olivia-txstate");
+        this.typeArea = el("olivia-type");
         this.decoder = new OliviaDecoder(48000);
+        this.stored = {
+            tone: OLIVIA_TONE_HZ,
+            afc: true,
+            level: -10,
+            name: "",
+            qth: "",
+            nr: 1,
+            macros: DEFAULT_MACROS.map((m) => ({ ...m })),
+            macroSet: MACRO_SET,
+        };
         this.running = false;
         this.zoomed = false;
         this.shown = 0;
-        this.tail = null; // the word not finished yet
-        const saved = Number(loadSetting(OLIVIA_KEY) ?? "");
-        this.decoder.tone = clampOliviaTone(saved > 0 ? saved : OLIVIA_TONE_HZ);
-        this.toneInput.value = String(this.decoder.tone);
-        this.decoder.onText = (text) => this.append(text);
+        this.rxTail = null;
+        // Transmission.
+        this.tx = new TxLease({
+            name: "Olivia",
+            watchdogMs: RTTY_WATCHDOG_MS,
+            request: (type, fields) => this.connection.request(type, fields),
+            stop: (why) => this.stopTx(why),
+            hidden: () => document.hidden,
+            now: () => performance.now(),
+        });
+        this.ending = false; // RX asked: the rest goes out, then the lease ends
+        this.given = ""; // given to the server in this transmission
+        this.keyed = 0; // of which this many are out (olivia_sent)
+        this.status = {}; // the server's, with the guard's limits, at the start
+        this.usual = null; // the frequency list, once the window is set up
+        this.queue = new TypedQueue({
+            area: this.typeArea,
+            clean: oliviaSendable,
+            busy: () => this.lease !== null || this.starting,
+            open: () => this.lease !== null && this.ending,
+            fits: (text) => tooLong(oliviaSeconds(this.given + text), this.status) === "",
+            give: (text) => this.give(text),
+            transmit: (text, chained) => this.transmit(text, true, chained),
+        });
+        this.confirmed = false; // transmitting on the antenna, once per page (D46)
+        this.load();
+        this.toneInput.value = String(this.stored.tone);
+        this.afcBox.checked = this.stored.afc;
+        this.levelInput.value = String(this.stored.level);
+        el("olivia-myname").value = this.stored.name;
+        el("olivia-myqth").value = this.stored.qth;
+        el("olivia-nr").value = String(this.stored.nr);
+        this.decoder.tone = this.stored.tone;
+        this.decoder.afc = this.stored.afc;
+        this.decoder.onText = (text) => {
+            if (this.lease === null && !this.starting)
+                this.append(text, false); // not our own signal
+        };
+        this.decoder.onFound = (hz) => {
+            this.toneInput.value = String(hz);
+            this.keep();
+        };
+        this.toneInput.addEventListener("input", () => this.decoder.stopSeeking()); // typed: exactly this tone
         modeWindows.set("olivia", () => this.stop());
+        this.usual = new UsualList(el("olivia-freq"), "OLIVIA", {
+            dialHz: () => this.radio.frequencyHz,
+            markHz: () => this.stored.tone,
+            transmitting: () => this.lease !== null || this.starting || this.queue.pending,
+            tune: (hz, mode) => {
+                // The frequency first, then the window's mode for it (as a cluster spot).
+                this.radio.tuneTo(hz, true);
+                if (mode !== this.radio.intendedMode)
+                    this.radio.requestMode(mode);
+            },
+            refused: () => errorBox.show("Olivia: the frequency stays while transmitting"),
+        });
+        this.radio.retuneListeners.push(() => window.setTimeout(() => this.usual?.show(), 0)); // once the new one is read
         this.openButton.addEventListener("click", () => void this.start());
         el("olivia-close").addEventListener("click", () => this.stop());
         this.zoomButton.addEventListener("click", () => this.setZoom(!this.zoomed));
@@ -9173,13 +9254,20 @@ class OliviaWindow {
         });
         el("olivia-clear").addEventListener("click", () => {
             this.text.replaceChildren();
-            this.tail = null;
+            this.rxTail = null;
             this.shown = 0;
         });
-        this.toneInput.addEventListener("change", () => this.setTone(Number(this.toneInput.value) || OLIVIA_TONE_HZ));
-        // A left click tunes the radio as always; a right click chooses the signal.
+        for (const input of [this.toneInput, this.afcBox, this.levelInput]) {
+            input.addEventListener("change", () => this.keep());
+        }
+        for (const id of ["olivia-myname", "olivia-myqth", "olivia-nr"]) {
+            el(id).addEventListener("change", () => this.keep());
+        }
+        // A left click tunes the radio as always; a right click sets the tone.
         const before = this.view.onRightClickHz;
         this.view.onRightClickHz = (hz) => before?.(hz) === true || this.pick(hz);
+        // A click on a highlighted callsign, or a double click on any word that
+        // looks like one, puts it in the call field.
         this.text.addEventListener("click", (e) => {
             const target = e.target;
             if (target instanceof HTMLElement && target.classList.contains("olivia-callsign")) {
@@ -9191,15 +9279,94 @@ class OliviaWindow {
             if (/^[A-Z0-9/]{3,12}$/.test(word) && /\d/.test(word) && /[A-Z]/.test(word))
                 this.callInput.value = word;
         });
-        el("olivia-log").addEventListener("click", () => {
-            this.log.startQso(this.callInput.value.trim().toUpperCase(), "OLIVIA 8/250");
+        this.txButton.addEventListener("click", () => {
+            // The typed text goes out and the transmission ends after it, as PSK.
+            if (this.lease !== null || this.starting || this.queue.pending)
+                return;
+            if (!this.queue.enter()) {
+                errorBox.show("Olivia: type the text to send first");
+            }
         });
+        el("olivia-rx").addEventListener("click", () => this.endTx());
+        el("olivia-stop").addEventListener("click", () => this.stopTx(""));
+        el("olivia-log").addEventListener("click", () => this.logQso());
+        const edit = el("olivia-macro-edit");
+        edit.addEventListener("toggle", () => {
+            if (edit.open)
+                edit.scrollIntoView({ block: "start" });
+        });
+        el("olivia-macro-defaults").addEventListener("click", () => {
+            this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
+            this.keep();
+            this.showMacros();
+        });
+        // Enter sends, also during a transmission (owner's request 2026-12-24);
+        // Shift+Enter is a new line.
+        this.typeArea.addEventListener("keydown", (e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.isComposing)
+                return;
+            e.preventDefault();
+            if (!e.repeat)
+                this.queue.enter();
+        });
+        for (const kind of ["pointerdown", "keydown"]) {
+            document.addEventListener(kind, (e) => {
+                if (isOperatorActivity(e))
+                    this.tx.operatorActive();
+            }, true);
+        }
+        this.connection.eventHandlers.push((message) => this.onEvent(message));
+        const closed = this.connection.onClose;
+        this.connection.onClose = () => {
+            closed();
+            if (this.lease !== null)
+                this.cleanup("Olivia transmission stopped: the connection to the server broke");
+        };
+        document.addEventListener("visibilitychange", () => this.tx.pageHidden());
+        this.showMacros();
     }
-    setTone(hz) {
-        const tone = clampOliviaTone(hz);
+    load() {
+        try {
+            const saved = JSON.parse(loadSetting(OLIVIA_KEY) ?? "{}");
+            if (typeof saved.tone === "number")
+                this.stored.tone = clampOliviaTone(saved.tone);
+            if (typeof saved.afc === "boolean")
+                this.stored.afc = saved.afc;
+            if (typeof saved.level === "number")
+                this.stored.level = Math.min(0, Math.max(-40, saved.level));
+            if (typeof saved.name === "string")
+                this.stored.name = saved.name;
+            if (typeof saved.qth === "string")
+                this.stored.qth = saved.qth;
+            if (typeof saved.nr === "number" && saved.nr >= 1)
+                this.stored.nr = Math.floor(saved.nr);
+            this.stored.macros = savedMacros(saved.macros, saved.macroSet) ?? this.stored.macros;
+        }
+        catch {
+            // keep the defaults
+        }
+    }
+    keep() {
+        let tone = clampOliviaTone(Number(this.toneInput.value) || OLIVIA_TONE_HZ);
+        if (tone !== this.decoder.tone)
+            this.decoder.tone = tone;
+        this.decoder.afc = this.afcBox.checked;
+        tone = clampOliviaTone(this.decoder.tone); // turned off, the AFC leaves it on the station
         this.toneInput.value = String(tone);
-        this.decoder.tone = tone;
-        saveSetting(OLIVIA_KEY, String(tone));
+        const level = Number(this.levelInput.value);
+        const nr = Number(el("olivia-nr").value);
+        this.stored = {
+            ...this.stored,
+            tone,
+            afc: this.afcBox.checked,
+            level: Number.isFinite(level) ? Math.min(0, Math.max(-40, Math.round(level))) : -10,
+            name: el("olivia-myname").value.trim(),
+            qth: el("olivia-myqth").value.trim(),
+            nr: Number.isFinite(nr) && nr >= 1 ? Math.floor(nr) : 1,
+        };
+        this.levelInput.value = String(this.stored.level);
+        saveSetting(OLIVIA_KEY, JSON.stringify(this.stored));
+        this.usual?.show(); // the list puts a frequency on the tone
         this.showMark();
     }
     pick(hz) {
@@ -9210,10 +9377,15 @@ class OliviaWindow {
         const toneHz = sideband * (hz - dial);
         if (toneHz <= 0)
             return false; // on the other side of the dial: nothing to hear
-        this.setTone(toneHz);
+        this.toneInput.value = String(clampOliviaTone(toneHz));
+        this.keep();
+        // A waterfall column is wider than what is decoded without the AFC.
+        if (!this.stored.afc && this.lease === null && !this.starting)
+            this.decoder.seek();
         return true;
     }
-    // -1 when audio frequencies lie below the dial (LSB, L-D), +1 above (USB, U-D).
+    // -1 when audio frequencies lie below the dial (LSB, L-D), +1 above (USB,
+    // U-D), null in modes Olivia cannot be received in.
     sideband() {
         const mode = this.radio.modeName;
         if (mode === "LSB" || mode === "L-D")
@@ -9227,6 +9399,7 @@ class OliviaWindow {
             return;
         this.radio.enterFixedMode("olivia", (hz) => windowModeFor("OLIVIA", hz));
         this.box.hidden = false;
+        this.usual?.show();
         if (this.running)
             return;
         if (this.listening === null) {
@@ -9253,6 +9426,8 @@ class OliviaWindow {
     stop() {
         this.box.hidden = true;
         this.radio.leaveFixedMode("olivia");
+        if (this.lease !== null || this.starting || this.queue.pending)
+            this.stopTx("");
         if (!this.running)
             return;
         if (this.listening !== null) {
@@ -9287,7 +9462,7 @@ class OliviaWindow {
         this.zoomButton.classList.toggle("active", on);
         this.connection.sharpWaterfall("olivia", on);
     }
-    // Twice a second: the sideband, the signal's state and the mark.
+    // Twice a second: the mode hint, the signal's state and the mark.
     check() {
         const sideband = this.sideband();
         this.decoder.reversed = sideband === -1; // the tones come in the other order
@@ -9307,31 +9482,280 @@ class OliviaWindow {
             return;
         }
         const now = this.decoder.toneNow;
-        const off = Math.round(now - this.decoder.tone);
-        this.offShown.textContent = this.decoder.locked && off !== 0 ? `${off > 0 ? "+" : ""}${off} Hz` : "";
+        const off = Math.round(now - this.stored.tone);
+        this.afcShown.textContent = this.stored.afc && off !== 0 ? `${off > 0 ? "+" : ""}${off} Hz` : "";
+        const half = OLIVIA_HALF_WIDTH_HZ;
         this.view.setMarks([
-            { hz: dial + sideband * (now - OLIVIA_HALF_WIDTH_HZ), text: "", kind: "rtty" },
-            { hz: dial + sideband * (now + OLIVIA_HALF_WIDTH_HZ), text: "", kind: "rtty" },
+            { hz: dial + sideband * (now - half), text: "", kind: "rtty" },
+            { hz: dial + sideband * (now + half), text: "", kind: "rtty" },
         ]);
     }
-    append(text) {
-        if (this.tail === null) {
-            this.tail = document.createTextNode("");
-            this.text.append(this.tail);
+    // Received text plain, our own (as it is keyed out) in orange.
+    append(text, sent) {
+        if (text === "")
+            return;
+        const last = this.text.lastChild;
+        if (sent) {
+            const tail = this.rxTail;
+            this.rxTail = null;
+            if (tail !== null && tail.data !== "")
+                tail.replaceWith(...this.withCalls(tail.data));
+            if (last instanceof HTMLElement && last.classList.contains("olivia-sent")) {
+                last.textContent = (last.textContent ?? "") + text;
+            }
+            else {
+                const span = document.createElement("span");
+                span.className = "olivia-sent";
+                span.textContent = text;
+                this.text.append(span);
+            }
         }
-        this.tail.data += text;
-        const space = this.tail.data.search(/\s[^\s]*$/);
-        if (space >= 0) {
-            const done = this.tail.data.slice(0, space + 1);
-            this.tail.data = this.tail.data.slice(space + 1);
-            this.tail.before(...callSpans(done, "olivia-callsign"));
+        else {
+            if (this.rxTail === null || this.rxTail !== last) {
+                this.rxTail = document.createTextNode("");
+                this.text.append(this.rxTail);
+            }
+            this.rxTail.data += text;
+            const space = this.rxTail.data.search(/\s[^\s]*$/);
+            if (space >= 0) {
+                const done = this.rxTail.data.slice(0, space + 1);
+                this.rxTail.data = this.rxTail.data.slice(space + 1);
+                this.rxTail.before(...this.withCalls(done));
+            }
         }
         this.shown += text.length;
-        while (this.shown > OLIVIA_TEXT_KEPT && this.text.firstChild !== null && this.text.firstChild !== this.tail) {
+        while (this.shown > RTTY_TEXT_KEPT && this.text.firstChild !== null) {
+            if (this.text.firstChild === this.rxTail)
+                this.rxTail = null;
             this.shown -= this.text.firstChild.textContent?.length ?? 0;
             this.text.firstChild.remove();
         }
         this.toEnd();
+    }
+    // Callsigns highlighted (green, as in RTTY and CW).
+    withCalls(text) {
+        return callSpans(text, "olivia-callsign");
+    }
+    // ---- Macros
+    showMacros() {
+        const buttons = el("olivia-macros");
+        const fields = el("olivia-macro-fields");
+        buttons.replaceChildren();
+        fields.replaceChildren();
+        this.stored.macros.forEach((macro, index) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = macro.name;
+            button.title = macroTitle(macro);
+            // Without this Shift and a click would select the page's text.
+            button.addEventListener("mousedown", (e) => {
+                if (e.shiftKey)
+                    e.preventDefault();
+            });
+            button.addEventListener("click", (e) => {
+                if (e.shiftKey)
+                    this.compose(index);
+                else
+                    this.macro(index);
+            });
+            buttons.append(button);
+            const label = document.createElement("label");
+            const name = document.createElement("input");
+            name.className = "olivia-macro-name";
+            name.value = macro.name;
+            name.setAttribute("aria-label", `macro ${index + 1}: name`);
+            const text = document.createElement("input");
+            text.className = "olivia-macro-text";
+            text.spellcheck = false;
+            text.setAttribute("aria-label", `macro ${index + 1}: text`);
+            text.value = macro.text.replace(/\n/g, "\\n");
+            const save = () => {
+                this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: macroFromField(text.value) };
+                this.keep();
+                button.textContent = this.stored.macros[index].name;
+                button.title = macroTitle(this.stored.macros[index]);
+            };
+            name.addEventListener("change", save);
+            text.addEventListener("change", save);
+            label.append(name, " ", text);
+            fields.append(label);
+        });
+    }
+    get macroValues() {
+        return {
+            MYCALL: this.mycall,
+            MYLOC: this.locator,
+            MYNAME: this.stored.name,
+            MYQTH: this.stored.qth,
+            CALL: this.callInput.value,
+            RST: this.rstInput.value,
+            TEXT: this.typeArea.value,
+            NR: this.stored.nr,
+        };
+    }
+    // Shift and a click: the macro goes into the text field, not on the air.
+    compose(index) {
+        const macro = this.stored.macros[index];
+        const text = composeMacro(macro.text, this.macroValues, oliviaSendable);
+        if (text === null) {
+            errorBox.show(`Olivia macro "${macro.name}": ${MACRO_NEEDS}`);
+            return;
+        }
+        this.typeArea.value = text;
+        this.typeArea.focus();
+        this.typeArea.setSelectionRange(text.length, text.length);
+    }
+    macro(index) {
+        const macro = this.stored.macros[index];
+        const text = expandMacro(macro.text, this.macroValues, oliviaSendable);
+        if (text === null) {
+            const noText = usesText(macro) && oliviaSendable(this.typeArea.value).trim() === "";
+            errorBox.show(`Olivia macro "${macro.name}": ${noText ? "type the text first; it goes in place of {TEXT}" : MACRO_NEEDS}`);
+            return;
+        }
+        if (this.lease === null && !this.starting && !this.queue.pending) {
+            if (usesText(macro))
+                this.queue.lend();
+            void this.transmit(text, false).then(() => {
+                if (this.lease === null && !this.starting)
+                    this.queue.giveBack(); // not begun
+            });
+        }
+        else
+            errorBox.show(`Olivia macro "${macro.name}": the transmission is finishing; nothing sent (click it again after it ends)`);
+    }
+    // ---- Transmission
+    // More text for the transmission under way; false when the server refused it
+    // (its end is already being sent).
+    async give(text) {
+        const lease = this.lease;
+        if (lease === null)
+            return false;
+        const answer = await this.connection.request("olivia_text", { lease, text });
+        if (answer.ok !== true || this.lease !== lease)
+            return false;
+        this.given += text;
+        return true;
+    }
+    // Sends `first` and ends the transmission after it. `typed`: the
+    // text comes from the queue of what was typed in the window; `chained`: it
+    // follows by itself on a transmission that ended.
+    // An unexpected error on the way stops and gives the lease back.
+    async transmit(first, typed, chained = false) {
+        try {
+            await this.transmitText(first, typed, chained);
+        }
+        catch (exc) {
+            this.stopTx(`Olivia transmission stopped: ${exc instanceof Error ? exc.message : String(exc)}`);
+        }
+    }
+    async transmitText(first, typed, chained) {
+        const text = typed ? onNewLine(oliviaSendable(first), chained) : oliviaSendable(first);
+        if (!this.running)
+            await this.start();
+        if (!this.running)
+            return;
+        this.decoder.stopSeeking(); // the tone sent on is the one shown now
+        const { tone } = this.stored;
+        if (tone < OLIVIA_TX_MIN_HZ || tone > OLIVIA_TX_MAX_HZ) {
+            errorBox.show(`Olivia: the tone must be ${OLIVIA_TX_MIN_HZ}-${OLIVIA_TX_MAX_HZ} Hz to transmit (the whole signal within 200-2800 Hz)`);
+            return;
+        }
+        if (!this.confirmed) {
+            const where = `${el("frequency").textContent ?? ""}, ${el("power").textContent ?? ""}`;
+            this.confirmed = window.confirm(`You are transmitting Olivia 8/250 ON THE ANTENNA: ${where}, tone ${tone} Hz. Continue?`);
+            if (!this.confirmed)
+                return;
+        }
+        const run = this.tx.begin(!chained);
+        this.txButton.classList.add("transmitting");
+        this.txState.textContent = "starting…";
+        this.status = await this.connection.request("status");
+        const long = tooLong(oliviaSeconds(text), this.status);
+        if (!this.tx.isCurrent(run))
+            return; // stopped meanwhile
+        if (long !== "") {
+            this.stopTx(`Olivia: ${long}`);
+            return;
+        }
+        const lease = await this.tx.obtain(run);
+        if (lease === null)
+            return; // refused, or stopped while waiting
+        const answer = await this.connection.request("olivia_start", { lease, tone_hz: tone, reverse: this.sideband() === -1, level_db: this.stored.level, text });
+        if (!this.tx.started(run))
+            return; // stopped meanwhile
+        if (answer.ok !== true) {
+            this.stopTx(`Olivia transmission refused: ${String(answer.message ?? answer.error)}`);
+            return;
+        }
+        this.given = text;
+        this.keyed = 0;
+        if (typed)
+            this.queue.taken(first);
+        else
+            this.queue.macroTaken();
+        this.txState.textContent = "transmitting";
+        this.endTx();
+        this.queue.pump(); // typed while it started
+    }
+    // RX: what waits goes out, then the server says olivia_done and the lease ends.
+    endTx() {
+        const lease = this.lease;
+        if (lease === null || this.ending)
+            return;
+        this.ending = true;
+        this.txState.textContent = "finishing…";
+        void this.connection.request("olivia_end", { lease }).then((answer) => {
+            if (answer.ok !== true && this.lease === lease)
+                this.stopTx(`Olivia: ${String(answer.message ?? answer.error)}`);
+        });
+    }
+    // Stop: the lease is given back at once; the sound stops, the rest is dropped.
+    stopTx(why) {
+        this.tx.giveBack();
+        this.cleanup(why);
+    }
+    cleanup(why) {
+        this.tx.forget();
+        this.ending = false;
+        this.given = "";
+        this.keyed = 0;
+        this.txButton.classList.remove("transmitting");
+        this.txState.textContent = "";
+        this.decoder.reset(); // our own signal is not to be decoded
+        this.queue.giveUp();
+        if (why !== "")
+            errorBox.show(why);
+    }
+    onEvent(message) {
+        if (this.lease === null || message.lease !== this.lease)
+            return;
+        if (message.event === "olivia_sent" && typeof message.sent === "number") {
+            const out = this.given.slice(this.keyed, message.sent);
+            this.keyed = message.sent;
+            this.append(out, true);
+        }
+        else if (message.event === "olivia_done") {
+            const lease = this.lease;
+            void this.queue.finished(async () => {
+                const released = this.connection.request("tx_release", { lease });
+                this.append(this.given.slice(this.keyed), true);
+                this.cleanup("");
+                await released;
+            });
+        }
+        else if (message.event === "tx_ended") {
+            this.cleanup(`Olivia transmission ended: ${endReason(message)}`);
+        }
+    }
+    // The QSO into the station log: call and mode; the contest number goes up.
+    logQso() {
+        const sent = this.rstInput.value.trim().toUpperCase();
+        this.log.startQso(this.callInput.value.trim().toUpperCase(), "OLIVIA 8/250", sent === "" ? {} : { sent });
+        this.rstInput.value = "599"; // the next station's
+        this.stored.nr += 1;
+        el("olivia-nr").value = String(this.stored.nr);
+        this.keep();
     }
 }
 function clampOliviaTone(hz) {

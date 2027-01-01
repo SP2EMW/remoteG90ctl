@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Text typed in the RTTY or PSK window, from Enter (or TX) to the server
+// Text typed in the RTTY, PSK or Olivia window, from Enter (or TX) to the server
 // (owner's request 2026-12-24). Enter starts a transmission; during one it adds
 // the text to it, and the text that comes too late, or does not fit in the
 // 180 s, goes in the next one. Text the server has not taken when it all stops

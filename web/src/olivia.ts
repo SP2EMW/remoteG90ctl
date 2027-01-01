@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Olivia 8/250 reception (decisions.md D78): 8 tones 31.25 Hz apart, 31.25
+// Olivia 8/250 reception (decisions.md D78; transmission: olivia_tx.py): 8 tones 31.25 Hz apart, 31.25
 // symbols a second, a block of 64 symbols (2.048 s) for 3 characters. Pure
 // code, no browser APIs: the page feeds it the received audio before any
 // processing (as FT8, D52).
@@ -43,6 +43,7 @@ const LOWPASS_HZ = 330;
 // reads as rubbish one tone beside) from one that is in range.
 const SIDE = 12;
 const SIDE_READ = 9; // 35 Hz
+const SIDE_FIXED = 2; // 8 Hz, with the AFC off
 const PLACE_HZ = OLIVIA_SPACING_HZ / 8;
 const PLACES = 2 * SIDE + 1;
 
@@ -57,6 +58,8 @@ const KEEP_PLACES = 2; // and in frequency
 const SETTLE = STEPS;
 const BETTER = 0.1; // one that overlaps the last block must be this much better
 const NOISE = 0.4; // shown as no signal
+// A click with the AFC off: the station is looked for once, for at most this long.
+const SEEK_STEPS = 15 * OLIVIA_SPACING_HZ * STEPS;
 
 // Bit b of the symbol that a tone stands for, as +1 (0) or -1 (1).
 const TONE_BITS: readonly (readonly number[])[] = Array.from({ length: OLIVIA_TONES }, (_, tone) => {
@@ -100,10 +103,15 @@ interface Block {
 
 export class OliviaDecoder {
   onText: (text: string) => void = () => {};
+  // The station looked for (seek) was found: the tone is on it now.
+  onFound: (toneHz: number) => void = () => {};
   private readonly decimation: number;
   private gathered = 0;
   private gatheredCount = 0;
   private toneValue = OLIVIA_TONE_HZ;
+  private mixHz = OLIVIA_TONE_HZ; // the middle of the places looked at
+  private afcOn = true;
+  private seekLeft = 0; // steps left to look for the station; 0: not looking
   private reversedValue = false;
   private loPhase = 0;
   private readonly taps = new Float64Array(LOWPASS_TAPS);
@@ -171,13 +179,48 @@ export class OliviaDecoder {
 
   set tone(hz: number) {
     if (hz === this.toneValue) return;
-    this.toneValue = hz;
+    this.toneValue = this.mixHz = hz;
     this.reset();
   }
 
-  // The middle of the station read now: the set tone, or beside it.
+  // The middle of the station read now: the set tone, moved by the AFC.
   get toneNow(): number {
-    return this.toneValue + (this.last === null ? 0 : (this.last.place - SIDE) * PLACE_HZ);
+    return this.following && this.last !== null ? this.placeHz(this.last.place) : this.toneValue;
+  }
+
+  private placeHz(place: number): number {
+    return this.mixHz + (place - SIDE) * PLACE_HZ;
+  }
+
+  get afc(): boolean {
+    return this.afcOn;
+  }
+
+  // Turned off on a station, the tone stays on it, as PSK's.
+  set afc(on: boolean) {
+    if (on === this.afcOn) return;
+    if (!on && this.locked) this.settle();
+    this.afcOn = on;
+    this.seekLeft = 0;
+  }
+
+  // With the AFC off: looks once for a station near the set tone and then stays
+  // on it. Nothing found: the set tone.
+  seek(): void {
+    if (!this.afcOn) this.seekLeft = SEEK_STEPS;
+  }
+
+  stopSeeking(): void {
+    this.seekLeft = 0;
+  }
+
+  private get following(): boolean {
+    return this.afcOn || this.seekLeft > 0;
+  }
+
+  // The tone read now becomes the set one; what is being read goes on.
+  private settle(): void {
+    if (this.last !== null) this.toneValue = Math.round(this.placeHz(this.last.place));
   }
 
   // The sideband is turned over (L-D or LSB): so are the tones.
@@ -201,6 +244,7 @@ export class OliviaDecoder {
   }
 
   reset(): void {
+    this.stopSeeking();
     this.histRe.fill(0);
     this.histIm.fill(0);
     this.baseRe.fill(0);
@@ -236,7 +280,7 @@ export class OliviaDecoder {
 
   // One sample at WORK_RATE: mixed down, filtered, brought to BASE_RATE.
   private mix(x: number): string {
-    this.loPhase = (this.loPhase + (2 * Math.PI * this.toneValue) / this.workRate) % (2 * Math.PI);
+    this.loPhase = (this.loPhase + (2 * Math.PI * this.mixHz) / this.workRate) % (2 * Math.PI);
     this.histRe[this.histAt] = this.histRe[this.histAt + LOWPASS_TAPS] = x * Math.cos(this.loPhase);
     this.histIm[this.histAt] = this.histIm[this.histAt + LOWPASS_TAPS] = -x * Math.sin(this.loPhase);
     this.histAt = (this.histAt + 1) % LOWPASS_TAPS;
@@ -286,6 +330,7 @@ export class OliviaDecoder {
       }
     }
     this.step++;
+    if (this.seekLeft > 0) this.seekLeft--;
     if (this.step < BLOCK_STEPS) return "";
     this.recent.push(this.bestBlock());
     if (this.recent.length > 2 * SETTLE + 1) this.recent.shift();
@@ -330,13 +375,21 @@ export class OliviaDecoder {
     if (!this.good(block, last, since)) return out;
     this.last = block;
     this.qualityValue = block.quality;
-    if (last !== null && near(block, last, since)) return out + this.firstOut() + shown(block);
+    if (last !== null && near(block, last, since)) {
+      if (this.seekLeft > 0) {
+        this.settle();
+        this.seekLeft = 0;
+        this.onFound(this.toneValue);
+      }
+      return out + this.firstOut() + shown(block);
+    }
     this.first = block; // one it overlaps, and is better than, is dropped
     return out;
   }
 
   private good(block: Block, last: Block | null, since: number): boolean {
     if (Math.abs(block.place - SIDE) > SIDE_READ) return false;
+    if (!this.following && Math.abs(this.placeHz(block.place) - this.toneValue) > (SIDE_FIXED + 0.5) * PLACE_HZ) return false;
     if (block.quality < (last !== null && near(block, last, since) ? QUALITY_KEEP : QUALITY_FIND)) return false;
     if (last !== null && since <= BLOCK_STEPS - SETTLE && block.quality < last.quality + BETTER) return false;
     return this.recent.every((other, i) => other.quality < block.quality || (other.quality === block.quality && i >= SETTLE));
@@ -357,6 +410,23 @@ function near(block: Block, last: Block, since: number): boolean {
 
 function shown(block: Block): string {
   return block.codes.map(shownChar).join("");
+}
+
+// What the server sends of a typed text: printable ASCII and new lines.
+export function oliviaSendable(text: string): string {
+  return text.replace(/\r\n?/g, "\n").replace(/[^\n -~]/g, "");
+}
+
+// The tones the server takes for transmission: the whole signal, 150 Hz to each
+// side, within 200-2800 Hz.
+export const OLIVIA_TX_MIN_HZ = 350;
+export const OLIVIA_TX_MAX_HZ = 2650;
+
+// Seconds on the air of plain text, as the server keys it (olivia_tx.py): blocks
+// of 3 characters (a new line is CR LF) and the fall of the last tone.
+export function oliviaSeconds(text: string): number {
+  const codes = text.length + (text.match(/\n/g)?.length ?? 0);
+  return (Math.ceil(codes / BITS) * BLOCK + 1) / OLIVIA_SPACING_HZ;
 }
 
 // Printable ASCII and the line ends; the rest (idle is 0) is not shown.

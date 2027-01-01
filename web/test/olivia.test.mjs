@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OliviaDecoder } from "../../src/remoteg90ctl/server/static/olivia.js";
+import { OliviaDecoder, oliviaSeconds, oliviaSendable } from "../../src/remoteg90ctl/server/static/olivia.js";
 
 const RATE = 8000; // the decoder takes any multiple; 48000 is tried once
 const KEY = 0xe257e6d0291574ecn;
@@ -115,6 +115,57 @@ test("a station too far off prints no rubbish", () => {
 
 test("weak signals: 8 dB under the noise of 2.5 kHz", () => {
   for (const seed of [1, 2, 3]) assert.equal(decode(withNoise(signal(TEXT), -8, seed)).text, TEXT, `seed ${seed}`);
+});
+
+test("AFC off: only the set tone; turned off on a station, the tone stays on it", () => {
+  const decoder = new OliviaDecoder(RATE);
+  let text = "";
+  decoder.onText = (t) => (text += t);
+  decoder.afc = false;
+  decoder.push(signal(TEXT, { hz: 1522 }));
+  assert.equal(text, "");
+  assert.equal(decoder.toneNow, 1500);
+  decoder.push(signal(TEXT, { hz: 1505 }));
+  assert.equal(text, TEXT);
+
+  const samples = signal(TEXT, { hz: 1522 });
+  const half = Math.floor(samples.length / 2);
+  text = "";
+  decoder.afc = true;
+  decoder.push(samples.slice(0, half));
+  decoder.afc = false;
+  assert.ok(Math.abs(decoder.tone - 1522) < 3, String(decoder.tone));
+  decoder.push(samples.slice(half));
+  assert.equal(text, TEXT); // nothing lost on the way
+});
+
+test("AFC off: a click looks once for the station, and the tone stays on it", () => {
+  const decoder = new OliviaDecoder(RATE);
+  const found = [];
+  let text = "";
+  decoder.onText = (t) => (text += t);
+  decoder.onFound = (hz) => found.push(hz);
+  decoder.afc = false;
+  decoder.seek();
+  decoder.push(signal(TEXT, { hz: 1478 }));
+  assert.equal(text, TEXT);
+  assert.equal(found.length, 1);
+  assert.ok(Math.abs(found[0] - 1478) < 3 && decoder.tone === found[0], String(found));
+  text = "";
+  decoder.push(signal(TEXT, { hz: 1500 })); // another station: not followed
+  assert.equal(text, "");
+  // Nothing there: after the time to look, only the set tone again.
+  decoder.seek();
+  decoder.push(new Float32Array(16 * RATE));
+  decoder.push(signal(TEXT, { hz: 1500 }));
+  assert.equal(text, "");
+  assert.equal(found.length, 1);
+});
+
+test("what can be sent, and how long it takes", () => {
+  assert.equal(oliviaSendable("zażółć\tA~\r\nb"), "zaA~\nb");
+  assert.equal(oliviaSeconds("abc"), 2.048 + 0.032);
+  assert.equal(oliviaSeconds("ab\n"), 2 * 2.048 + 0.032); // a new line is CR LF
 });
 
 test("the sideband turned over", () => {

@@ -78,6 +78,7 @@ from remoteg90ctl.server.js8_tx import frame_kind as js8_frame_kind
 from remoteg90ctl.server.js8_tx import make_signal as js8_make_signal
 from remoteg90ctl.server.logbook import Logbook, LogbookError
 from remoteg90ctl.server.mixer import OUTPUT_MAX_DB, OUTPUT_MIN_DB
+from remoteg90ctl.server.olivia_tx import OliviaTransmitter
 from remoteg90ctl.server.power import (
     SETTING_MAX_W,
     SETTING_MIN_W,
@@ -382,7 +383,8 @@ class ServerCore:
     ft8_wall_clock: Callable[[], float] = staticmethod(time.time)
     ft8_monotonic: Callable[[], float] = staticmethod(time.monotonic)
     ft8_sleep: Callable[[float], Awaitable[None]] = staticmethod(asyncio.sleep)
-    # RTTY (D61) or PSK (D75) being keyed: the lease, the signal, "rtty" or "psk".
+    # RTTY (D61), PSK (D75) or Olivia (D78) being keyed: the lease, the signal,
+    # "rtty", "psk" or "olivia".
     _typed: "tuple[_Transmission, KeyedSignal, str] | None" = None
     _typed_task: "asyncio.Task[None] | None" = None
     # SSTV transmission (D66): the picture being sent, and the time the next
@@ -1304,9 +1306,9 @@ class ServerCore:
                 return await self._ft8_transmit(session, request)
             case "js8_transmit":
                 return await self._js8_transmit(session, request)
-            case "rtty_start" | "psk_start":
+            case "rtty_start" | "psk_start" | "olivia_start":
                 return self._typed_start(session, request)
-            case "rtty_text" | "rtty_end" | "psk_text" | "psk_end":
+            case "rtty_text" | "rtty_end" | "psk_text" | "psk_end" | "olivia_text" | "olivia_end":
                 return self._typed_more(session, request)
             case "sstv_start":
                 return await self._sstv_start(session, request)
@@ -1837,7 +1839,9 @@ class ServerCore:
         if self._ft8_task is not None and not self._ft8_task.done():
             return None, error(request.id, TX_BUSY, "an FT8/FT4 or JS8 signal is already playing")
         if self._typed_busy():
-            return None, error(request.id, TX_BUSY, "an RTTY or PSK transmission is being keyed")
+            return None, error(
+                request.id, TX_BUSY, "an RTTY, PSK or Olivia transmission is being keyed"
+            )
         if self._sstv_busy():
             return None, error(request.id, TX_BUSY, "an SSTV picture is being sent")
         return tx, None
@@ -2101,15 +2105,15 @@ class ServerCore:
             logger.error("js8_playback_failed", extra=kv(source=tx.session.context.source))
             await self._end_tx(tx, notify_reason="js8_playback_failed")
 
-    # RTTY (D61) and PSK (D75) transmission: the page holds the lease and
-    # sends the text as it is typed; the server keys it out, only within that
-    # lease. The two share everything but the signal; one at a time.
+    # RTTY (D61), PSK (D75) and Olivia (D78) transmission: the page holds the
+    # lease and sends the text as it is typed; the server keys it out, only within
+    # that lease. They share everything but the signal; one at a time.
 
     def _typed_busy(self) -> bool:
         return self._typed_task is not None and not self._typed_task.done()
 
     def _typed_start(self, session: Session, request: Request) -> Message:
-        kind = "psk" if request.type == "psk_start" else "rtty"
+        kind = request.type.removesuffix("_start")
         if session.context.kind != "web":
             # Only a browser's lease opens the audio path to the radio.
             return error(request.id, FORBIDDEN, f"{kind.upper()} transmission is for the web page")
@@ -2135,6 +2139,14 @@ class ServerCore:
                 )
                 described = kv(tone_hz=psk.tone_hz, speed=psk.speed, level_db=psk.level_db)
                 signal = psk
+            elif kind == "olivia":
+                olivia = OliviaTransmitter(
+                    fields.get("tone_hz"), fields.get("reverse", False), fields.get("level_db", -10)
+                )
+                described = kv(
+                    tone_hz=olivia.tone_hz, reverse=olivia.reverse, level_db=olivia.level_db
+                )
+                signal = olivia
             else:
                 rtty = RttyTransmitter(
                     fields.get("mark_hz"), fields.get("reverse", False), fields.get("level_db", -10)

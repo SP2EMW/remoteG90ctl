@@ -310,16 +310,35 @@
   <aside id="olivia" hidden aria-label="Olivia">
     <div id="olivia-title"><span translate="no">Olivia 8/250</span> <button id="olivia-close" type="button" title="Close (reception stops)" aria-label="Close">×</button></div>
     <div id="olivia-controls">
-      <label title="Audio frequency of the middle of the signal, Hz. A right click in the middle of the signal on the waterfall or spectrum sets it (a left click tunes the radio). A station up to 35 Hz off is found; the orange lines show its edges">tone <input id="olivia-tone" class="num" type="number" min="200" max="2850" step="1"> Hz</label> <span id="olivia-offset"></span>
+      <label title="Calling frequencies and the usual places of Olivia 8/250: a custom, not an allocation. The middle of the signal on the air: the radio is tuned so that it comes on the set tone. Listen first; the band plan of your region decides.">frequency <select id="olivia-freq"><option value="">other</option></select></label>
+      <label title="Audio frequency of the middle of the signal, Hz; 350-2650 to transmit. A right click in the middle of the signal on the waterfall or spectrum sets it (a left click tunes the radio)">tone <input id="olivia-tone" class="num" type="number" min="200" max="2850" step="1" value="1500" enterkeyhint="done"> Hz</label>
+      <label title="AFC: find and follow a station up to 35 Hz off the set tone; the orange lines show the signal decoded. Turned off on a station, the tone stays on it. Off: only the set tone (8 Hz to each side); a right click on the waterfall looks once for the station there and sets the tone on it. Transmission is always on the set tone"><input type="checkbox" id="olivia-afc"> <span translate="no">AFC</span></label> <span id="olivia-afc-offset"></span>
       <button id="olivia-zoom" type="button" title="Zoom the waterfall to the radio's passband (3.2 kHz beside the dial), with a sharper waterfall (4096 points); again: back to the view from before">zoom</button>
       <button id="olivia-clear" type="button" title="Clear the received text">clear</button>
       <span id="olivia-state" role="status"></span>
     </div>
-    <pre id="olivia-text" aria-live="off" title="Received text, 3 characters every 2 seconds; callsigns in green. A click on a green callsign puts it in the call field"></pre>
-    <div id="olivia-qso">
-      <label title="The other station's callsign, for the log">call <input id="olivia-call" autocapitalize="characters" spellcheck="false"></label>
+    <pre id="olivia-text" aria-live="off" title="Received text, 3 characters every 2 seconds; what this page sent in orange; callsigns in green. A click on a green callsign puts it in the call field"></pre>
+    <div id="olivia-tx">
+      <label title="The other station's callsign, for the macros ({CALL}) and the log">call <input id="olivia-call" autocapitalize="characters" spellcheck="false"></label>
+      <label title="The report you give the other station, for the macros ({RST}) and the log; back to 599 after &quot;log&quot;">report <input id="olivia-rst" value="599" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+      <label title="Audio level of the signal sent to the radio, dBFS (the server's limiter still applies). Set it so the radio's ALC barely moves.">level <input id="olivia-level" class="num" type="number" min="-40" max="0" step="1" value="-10" enterkeyhint="done"> dB</label>
+      <button id="olivia-txbutton" type="button" translate="no" title="Transmit on the antenna, on the set tone: what is typed below goes out, then the transmission ends">TX</button>
+      <button id="olivia-rx" type="button" translate="no" title="Send what is still waiting, then stop transmitting">RX</button>
+      <button id="olivia-stop" type="button" title="Stop transmitting at once; what is waiting is dropped">Stop</button>
       <button id="olivia-log" type="button" title="Log this QSO (opens the station log with the call and OLIVIA 8/250)">log</button>
+      <span id="olivia-txstate" role="status"></span>
     </div>
+    <div id="olivia-macros" title="Macros: a click transmits the macro and goes back to reception; during a transmission it sends nothing (click again after it ends). Shift and a click puts the macro in the text field instead, to be changed and sent"></div>
+    <textarea id="olivia-type" rows="2" spellcheck="false" placeholder="type here, Enter sends (Shift+Enter: new line); Enter during a transmission adds to it" title="Letters (upper and lower case), figures, signs and new lines: printable ASCII only. 3 characters take 2 seconds"></textarea>
+    <details id="olivia-macro-edit">
+      <summary>edit macros</summary>
+      <p class="rtty-help">{MYCALL} {MYLOC} {MYNAME} {MYQTH} {CALL} {RST} (the report field) {TEXT} (what you typed; the macro sends it) {NR} (contest number, goes up after "log")</p>
+      <label>my name <input id="olivia-myname" spellcheck="false"></label>
+      <label>my QTH <input id="olivia-myqth" spellcheck="false"></label>
+      <label>contest NR <input id="olivia-nr" class="num" type="number" min="1" max="9999" step="1" value="1"></label>
+      <div id="olivia-macro-fields"></div>
+      <button id="olivia-macro-defaults" type="button">default macros</button>
+    </details>
   </aside>
   <aside id="cw" hidden aria-label="CW skimmer">
     <div id="cw-title"><span>CW</span> <button id="cw-close" type="button" title="Close (reading stops)" aria-label="Close">×</button></div>
@@ -597,7 +616,7 @@
       <button id="js8-open" type="button" translate="no" title="JS8: messages and the stations heard, decoded in this browser; messages sent on your click (D68)">JS8</button>
       <button id="rtty-open" type="button" translate="no" title="RTTY reception (45.45 baud, 170 Hz): the text as it is received">RTTY</button>
       <button id="psk-open" type="button" translate="no" title="PSK31/PSK63: one signal, chosen by a right click on the waterfall; transmitting what you type and macros (D75)">PSK</button>
-      <button id="olivia-open" type="button" translate="no" title="Olivia 8/250 reception: one signal, chosen by a right click on the waterfall (D78)">Olivia</button>
+      <button id="olivia-open" type="button" translate="no" title="Olivia 8/250: one signal, chosen by a right click on the waterfall; transmitting what you type and macros (D78)">Olivia</button>
       <button id="cw-open" type="button" translate="no" title="CW skimmer: reads up to 8 CW signals in the passband at once (U-D/L-D); the one clicked in the list, or with a right click on the waterfall, is read more closely">CW</button>
       <button id="sstv-open" type="button" translate="no" title="SSTV reception: pictures as they are received (Martin, Scottie, Robot, PD, Wraase; the mode is found by itself)">SSTV</button>
       <button id="cluster-open" type="button" title="DX cluster: spots with filters by band and mode; a click tunes the radio to a spot">DX cluster</button>
