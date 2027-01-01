@@ -14,6 +14,10 @@
 export const OLIVIA_TONES = 8;
 export const OLIVIA_SPACING_HZ = 31.25;
 export const OLIVIA_HALF_WIDTH_HZ = (OLIVIA_TONES * OLIVIA_SPACING_HZ) / 2;
+// Where its power lies, for the signal to noise ratio (snr.ts).
+export function oliviaSnrBands(toneHz) {
+    return [[toneHz - OLIVIA_HALF_WIDTH_HZ - OLIVIA_SPACING_HZ / 2, toneHz + OLIVIA_HALF_WIDTH_HZ + OLIVIA_SPACING_HZ / 2]];
+}
 export const OLIVIA_TONE_HZ = 1500; // the middle of the signal
 export const OLIVIA_TONE_MIN_HZ = 200;
 export const OLIVIA_TONE_MAX_HZ = 2850;

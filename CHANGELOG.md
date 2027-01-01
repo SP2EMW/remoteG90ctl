@@ -51,6 +51,9 @@ section 11:
   (Enter) and macros; about 250 characters fit in one transmission. A list of the
   calling frequencies and usual places. Opening the window sets the radio to U-D.
   The station log knows the mode.
+- RTTY, PSK and Olivia windows show the **SNR** of the station read, in dB against
+  the noise of 2500 Hz, as FT8 and WSPR give it, averaged over about 2 seconds.
+  The RTTY window says "no signal" when there is none.
 - **Ctrl + Z** goes back to the previous frequency and its mode; pressed again, one
   further back (up to 20 for each VFO, since the page was opened). Tuning step by
   step counts as one change: it goes back to where the radio stood for 2 s or

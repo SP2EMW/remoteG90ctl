@@ -17,6 +17,11 @@ export const PSK_BAUD = { 31: 31.25, 63: 62.5 };
 // The signal reaches this far each side of the tone (D75): the whole of it
 // must lie within 200-2800 Hz of the radio's audio passband.
 export const PSK_HALF_WIDTH_HZ = { 31: 50, 63: 100 };
+// Where its power lies, for the signal to noise ratio (snr.ts).
+export function pskSnrBands(toneHz, speed) {
+    const half = 1.4 * PSK_BAUD[speed];
+    return [[toneHz - half, toneHz + half]];
+}
 export const PSK_TONE_HZ = 1000;
 export const PSK_TONE_MIN_HZ = 250;
 export const PSK_TONE_MAX_HZ = 2750;
