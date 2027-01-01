@@ -54,6 +54,11 @@ section 11:
 - RTTY, PSK and Olivia windows show the **SNR** of the station read, in dB against
   the noise of 2500 Hz, as FT8 and WSPR give it, averaged over about 2 seconds.
   The RTTY window says "no signal" when there is none.
+- **Ctrl + Z** goes back to the previous frequency and its mode; pressed again, one
+  further back (up to 20 for each VFO, since the page was opened). Tuning step by
+  step counts as one change: it goes back to where the radio stood for 2 s or
+  more. Off during FT8/FT4 and JS8 reception, band scans and transmission; in a
+  text field it undoes the typing as before.
 - DX cluster window: **FT2 is a mode of its own** in the filter, no longer part
   of DIGI: spots with FT2 in the comment, and spots without a mode of the same
   station within 1 kHz. Where DIGI was hidden, FT2 starts hidden too. A click
@@ -68,6 +73,11 @@ section 11:
 
 ### Changed
 
+- RTTY, PSK and Olivia share **one list of macros**, with the name, the QTH and the
+  contest number: a change in one window is there in the others. Your lists are
+  put together once: RTTY's first, then what you changed or wrote in the PSK and
+  Olivia windows ("QSO (PSK)" when the name is taken). The RTTY window shows a
+  macro's text as it was typed; it is still sent in capitals.
 - RTTY, PSK and CW windows: pointing at a green callsign in the received text
   shows its country in a tooltip. The CW window's list has no "Country" column
   any more; the text has its place.

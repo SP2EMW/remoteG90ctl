@@ -370,7 +370,7 @@ export const DEFAULT_MACROS = [
 const SET_1_MACROS = 10;
 const SET_2_MACROS = 17;
 export const MACRO_SET = 3;
-export const MAX_MACROS = 30;
+export const MAX_MACROS = 90; // three lists of 30, put together (typed-macros.ts)
 // The QSO macro as it was before {RST} (set 1).
 const OLD_QSO_REPORT = "UR RST 599 599.";
 // The macros from the saved settings, or null when there are none. A list

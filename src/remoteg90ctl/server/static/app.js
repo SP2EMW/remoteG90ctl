@@ -15,7 +15,7 @@ import { FRAME_AUDIO, FRAME_BUNDLE, HeardRecorder, heardFileName, quietLoopUrl, 
 import { CYCLE_MS, DECODE_AT_MS, CycleCollector, cycleDepth, cycleLabel, cycleNumber, DECODE_BAND_HZ, DIAL_HZ, MIN_COVERAGE, atDial, fitRange, FRAME_CLOCK, kind, cqTarget, cycleIndex, Sequencer, sender, standardCall, gridOf, SIGNAL_WIDTH_HZ, viewRange, FT8_TONE_MAX_HZ, FT8_TONE_MIN_HZ, txLevel, txRepeats, txTone, } from "./ft8.js";
 import { EQ_BANDS, isPresetName, parseCustom, presetShown, TX_DSP_DEFAULTS, toCustom, withPreset, } from "./txdsp.js";
 import { DEFAULT_COLUMNS, DEFAULT_COLUMNS_NO_IQ, MIN_COLUMN_PX, columnTemplate, dragColumns, parseColumns, } from "./columns.js";
-import { DEFAULT_MACROS, MACRO_SET, savedMacros, composeMacro, usesText, expandMacro, macroFromField, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, rttySnrBands, sendable, } from "./rtty.js";
+import { composeMacro, usesText, expandMacro, macroFromField, RTTY_MARK_HZ, RTTY_MARK_MAX_HZ, RTTY_MARK_MIN_HZ, RTTY_SHIFT_HZ, RttyDecoder, rttySnrBands, sendable, } from "./rtty.js";
 import { atMostEvery, SPOT_BANDS, SPOT_MODES, filterModes, recentSpots, SPOTS_KEPT, spotBand, spotMode, spotPskSpeed, modeHints, tuneFor, windowModeFor, } from "./cluster.js";
 import { LAND_RINGS } from "./land-data.js";
 import { addHeard, darkness, distanceKm, heardFrom, BAND_MHZ, countGrade, daylight, estimateDetail, longPathDetail, keptScan, scanSeconds, BEACON_DBM, beaconSnr, dbmText, FT8_DBM, fieldPoint, heardWspr, nextSlot, wsprSeconds, locatorCentre, greatCircle, SNR_COLOURS, FIELD_STEP_DB, snrBand, snrColour, snrField, solarGrade, solarWarnings, estimateK, trend, subsolarPoint, sunElevation, } from "./propagation.js";
@@ -66,6 +66,8 @@ import { isOperatorActivity, PttKeys } from "./ptt-keys.js";
 import { drawUnlessPressed } from "./pressed.js";
 import { READ_BACK, RefusedChanges } from "./refused-changes.js";
 import { SnrMeter, snrText } from "./snr.js";
+import { defaultMacros, TYPED_MACROS_KEY, typedMacros, written } from "./typed-macros.js";
+import { TuneHistory } from "./tune-history.js";
 const PROTOCOL_VERSION = 2;
 const FRAME_WATERFALL = 0x01;
 const HEADER_BYTES = 28;
@@ -1480,6 +1482,11 @@ class Radio {
         // not remembered as the band's mode (a DX cluster spot of another digital
         // mode). Called after the retune, so the band is the new one.
         this.unkeptMode = null;
+        // Ctrl + Z (owner's request 2027-01-01): the frequency the radio stood on
+        // before, and its mode; a decoding window keeps its own (tune-history.ts).
+        this.history = new TuneHistory();
+        // The run of Seek that tunes now (set by its class).
+        this.seekRun = () => null;
         // What the radio reported last, to put the controls back when a change is
         // not sent (the FT8 band scan goes on, owner's decision 2026-11-27).
         this.reportedHz = null;
@@ -1829,6 +1836,31 @@ class Radio {
         const hz = this.view.radioHz;
         return hz === null ? null : (BANDS.find(([, low, high]) => hz >= low && hz <= high)?.[0] ?? null);
     }
+    noteTuning() {
+        const hz = this.view.radioHz;
+        if (hz === null)
+            return;
+        this.history.note(hz, this.currentMode, performance.now(), this.digitalActive() ? "digital" : this.seekRun());
+    }
+    goBack() {
+        if (this.digitalActive()) {
+            this.showError("Ctrl + Z is off during FT8/FT4 and JS8 reception and band scans");
+            return;
+        }
+        if (this.transmitting) {
+            this.showError("Ctrl + Z: the frequency stays while transmitting");
+            return;
+        }
+        const place = this.history.back(performance.now());
+        if (place === null) {
+            this.showError("Ctrl + Z: no previous frequency since the page was opened");
+            return;
+        }
+        const mode = this.fixedMode === null ? place.mode : null;
+        this.setFrequency(place.hz, { ownMode: mode !== null });
+        if (mode !== null && mode !== this.intendedMode)
+            this.requestMode(mode);
+    }
     setFrontEnd(state) {
         this.send("set_front_end", { state });
     }
@@ -1943,6 +1975,7 @@ class Radio {
         const vfo = String(message.vfo);
         const other = vfo === "A" ? "B" : "A";
         this.vfo = vfo;
+        this.history.select(vfo, performance.now());
         this.vfoSwitch.textContent = `${vfo}>${other}`;
         if (typeof message.other_hz === "number")
             this.otherHz = message.other_hz;
@@ -2239,6 +2272,7 @@ class Radio {
     }
     showMode(mode) {
         this.currentMode = mode;
+        this.noteTuning();
         this.rememberMode(mode);
         this.askSsb(mode);
         this.mode.textContent = mode;
@@ -2275,6 +2309,7 @@ class Radio {
                 listener();
         }
         this.view.radioHz = hz;
+        this.noteTuning();
         this.frequency.textContent = `${(hz / 1e6).toFixed(6)} MHz`;
         const band = BANDS.find(([, low, high]) => hz >= low && hz <= high);
         if (band !== undefined && this.bandMemory[band[0]] !== hz) {
@@ -4390,9 +4425,11 @@ class AccountUi {
         // The page settings first: refused (too many), nothing has changed. The
         // locator last, checked here already, so only a transmission can stop it
         // (review 2026-12-16, S1).
+        // A file from before the windows shared their macros (typed-macros.ts).
+        const page = { ...file.page, ...typedMacros((key) => file.page[key] ?? null).changes };
         window.clearTimeout(settingsTimer);
         await sendSettings(); // what this page changed, first: the file's values win
-        const answer = await api("PUT", "/api/settings", { page: file.page });
+        const answer = await api("PUT", "/api/settings", { page });
         if (answer.ok !== true) {
             error.textContent = `page settings: ${String(answer.message ?? answer.error)}; nothing imported`;
             return;
@@ -7654,6 +7691,115 @@ const MACRO_NEEDS = 'fill in the call and the report (or your name and QTH under
 function macroTitle(macro) {
     return `${macro.text.trim()}\n(Shift and a click: into the text field, nothing is sent)`;
 }
+// The macros with the name, QTH and contest number, one set for the RTTY, PSK and
+// Olivia windows (owner's request 2027-01-01): their buttons and fields in each
+// window, and a change in one shown in the others at once.
+class SharedMacros {
+    constructor() {
+        this.windows = new Map();
+        const { shared, changes } = typedMacros(loadSetting);
+        this.values = shared;
+        for (const [key, value] of Object.entries(changes))
+            saveSetting(key, value);
+    }
+    // `prefix`: the window's, of its elements' ids. `send`: a click on a macro;
+    // `compose`: Shift and a click.
+    show(prefix, send, compose) {
+        const name = el(`${prefix}-myname`);
+        const qth = el(`${prefix}-myqth`);
+        const nr = el(`${prefix}-nr`);
+        const draw = () => {
+            name.value = this.values.name;
+            qth.value = this.values.qth;
+            nr.value = String(this.values.nr);
+            this.draw(prefix, send, compose);
+        };
+        this.windows.set(prefix, draw);
+        draw();
+        for (const input of [name, qth, nr]) {
+            input.addEventListener("change", () => {
+                this.values.name = name.value.trim();
+                this.values.qth = qth.value.trim();
+                const number = Number(nr.value);
+                this.values.nr = Number.isFinite(number) && number >= 1 ? Math.floor(number) : 1;
+                nr.value = String(this.values.nr);
+                this.changed(prefix);
+            });
+        }
+        const edit = el(`${prefix}-macro-edit`);
+        edit.addEventListener("toggle", () => {
+            if (edit.open)
+                edit.scrollIntoView({ block: "start" });
+        });
+        el(`${prefix}-macro-defaults`).addEventListener("click", () => {
+            this.values.macros = defaultMacros();
+            this.changed(null);
+        });
+    }
+    // A contact logged: the next contest number.
+    nextNr() {
+        this.values.nr += 1;
+        this.changed(null);
+    }
+    // Saved, and drawn again in the windows but the one being typed in, which
+    // would lose the focus.
+    changed(from) {
+        saveSetting(TYPED_MACROS_KEY, written(this.values));
+        for (const [prefix, draw] of this.windows)
+            if (prefix !== from)
+                draw();
+    }
+    draw(prefix, send, compose) {
+        const buttons = el(`${prefix}-macros`);
+        const fields = el(`${prefix}-macro-fields`);
+        buttons.replaceChildren();
+        fields.replaceChildren();
+        this.values.macros.forEach((macro, index) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = macro.name;
+            button.title = macroTitle(macro);
+            // Without this Shift and a click would select the page's text.
+            button.addEventListener("mousedown", (e) => {
+                if (e.shiftKey)
+                    e.preventDefault();
+            });
+            button.addEventListener("click", (e) => {
+                if (e.shiftKey)
+                    compose(macro);
+                else
+                    send(macro);
+            });
+            buttons.append(button);
+            const label = document.createElement("label");
+            const name = document.createElement("input");
+            name.className = `${prefix}-macro-name`;
+            name.value = macro.name;
+            name.setAttribute("aria-label", `macro ${index + 1}: name`);
+            const text = document.createElement("input");
+            text.className = `${prefix}-macro-text`;
+            text.spellcheck = false;
+            text.setAttribute("aria-label", `macro ${index + 1}: text`);
+            text.value = macro.text.replace(/\n/g, "\\n");
+            const save = () => {
+                macro.name = name.value.trim() || `M${index + 1}`;
+                macro.text = macroFromField(text.value);
+                button.textContent = macro.name;
+                button.title = macroTitle(macro);
+                this.changed(prefix);
+            };
+            name.addEventListener("change", save);
+            text.addEventListener("change", save);
+            label.append(name, " ", text);
+            fields.append(label);
+        });
+    }
+}
+let macrosOfAll = null; // made once the settings are loaded
+function sharedMacros() {
+    macrosOfAll ?? (macrosOfAll = new SharedMacros());
+    return macrosOfAll;
+}
 // RTTY's "zoom": the audio passband beside the dial, as FT8/FT4's view.
 const RTTY_VIEW_HZ = 3200;
 class RttyReceiver {
@@ -7751,11 +7897,6 @@ class RttyReceiver {
             reverse: false,
             afc: true,
             level: -10,
-            name: "",
-            qth: "",
-            nr: 1,
-            macros: DEFAULT_MACROS.map((m) => ({ ...m })),
-            macroSet: MACRO_SET,
         };
         this.running = false;
         this.shown = 0; // characters in the text pane
@@ -7797,9 +7938,6 @@ class RttyReceiver {
         this.afcBox.checked = this.stored.afc;
         this.decoder.afc = this.stored.afc;
         this.levelInput.value = String(this.stored.level);
-        el("rtty-myname").value = this.stored.name;
-        el("rtty-myqth").value = this.stored.qth;
-        el("rtty-nr").value = String(this.stored.nr);
         this.decoder.setTones(this.stored.mark, this.stored.reverse);
         this.decoder.onText = (text) => {
             if (this.lease === null && !this.starting)
@@ -7835,9 +7973,6 @@ class RttyReceiver {
         numberField(this.levelInput, () => this.keep());
         this.reverseBox.addEventListener("change", () => this.keep());
         this.afcBox.addEventListener("change", () => this.keep());
-        for (const id of ["rtty-myname", "rtty-myqth", "rtty-nr"]) {
-            el(id).addEventListener("change", () => this.keep());
-        }
         // A left click tunes the radio as always; a right click sets the tones
         // around it (owner's choice 2026-11-24).
         this.view.onRightClickHz = (hz) => {
@@ -7898,16 +8033,6 @@ class RttyReceiver {
             else
                 this.onMessageReceived(raw, this.markOnAirHz);
         });
-        const edit = el("rtty-macro-edit");
-        edit.addEventListener("toggle", () => {
-            if (edit.open)
-                edit.scrollIntoView({ block: "start" });
-        });
-        el("rtty-macro-defaults").addEventListener("click", () => {
-            this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
-            this.keep();
-            this.showMacros();
-        });
         // Enter sends, also during a transmission (owner's request 2026-12-24);
         // Shift+Enter is a new line.
         this.typeArea.addEventListener("keydown", (e) => {
@@ -7931,7 +8056,7 @@ class RttyReceiver {
                 this.cleanup("RTTY transmission stopped: the connection to the server broke");
         };
         document.addEventListener("visibilitychange", () => this.tx.pageHidden());
-        this.showMacros();
+        sharedMacros().show("rtty", (macro) => this.macro(macro), (macro) => this.compose(macro));
     }
     load() {
         try {
@@ -7944,13 +8069,6 @@ class RttyReceiver {
                 this.stored.afc = saved.afc;
             if (typeof saved.level === "number")
                 this.stored.level = Math.min(0, Math.max(-40, saved.level));
-            if (typeof saved.name === "string")
-                this.stored.name = saved.name;
-            if (typeof saved.qth === "string")
-                this.stored.qth = saved.qth;
-            if (typeof saved.nr === "number" && saved.nr >= 1)
-                this.stored.nr = Math.floor(saved.nr);
-            this.stored.macros = savedMacros(saved.macros, saved.macroSet) ?? this.stored.macros;
         }
         catch {
             // keep the defaults
@@ -7970,13 +8088,8 @@ class RttyReceiver {
         this.stored.afc = this.afcBox.checked;
         const level = Number(this.levelInput.value);
         this.stored.level = Number.isFinite(level) ? Math.min(0, Math.max(-40, Math.round(level))) : -10;
-        this.stored.name = el("rtty-myname").value.trim();
-        this.stored.qth = el("rtty-myqth").value.trim();
-        const nr = Number(el("rtty-nr").value);
-        this.stored.nr = Number.isFinite(nr) && nr >= 1 ? Math.floor(nr) : 1;
         this.markInput.value = String(this.stored.mark);
         this.levelInput.value = String(this.stored.level);
-        el("rtty-nr").value = String(this.stored.nr);
         saveSetting(RTTY_KEY, JSON.stringify(this.stored));
         // Only new tones reset the decoder and AFC; "Log" or a macro does not
         // (review 2026-11-30, A10).
@@ -8154,65 +8267,20 @@ class RttyReceiver {
         tail.replaceWith(...this.withCalls(tail.data));
     }
     // ---- Macros
-    showMacros() {
-        const buttons = el("rtty-macros");
-        const fields = el("rtty-macro-fields");
-        buttons.replaceChildren();
-        fields.replaceChildren();
-        this.stored.macros.forEach((macro, index) => {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.textContent = macro.name;
-            button.title = macroTitle(macro);
-            // Without this Shift and a click would select the page's text.
-            button.addEventListener("mousedown", (e) => {
-                if (e.shiftKey)
-                    e.preventDefault();
-            });
-            button.addEventListener("click", (e) => {
-                if (e.shiftKey)
-                    this.compose(index);
-                else
-                    this.macro(index);
-            });
-            buttons.append(button);
-            const label = document.createElement("label");
-            const name = document.createElement("input");
-            name.className = "rtty-macro-name";
-            name.value = macro.name;
-            name.setAttribute("aria-label", `macro ${index + 1}: name`);
-            const text = document.createElement("input");
-            text.className = "rtty-macro-text";
-            text.spellcheck = false;
-            text.setAttribute("aria-label", `macro ${index + 1}: text`);
-            text.value = macro.text.replace(/\n/g, "\\n");
-            const save = () => {
-                this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: macroFromField(text.value) };
-                this.keep();
-                button.textContent = this.stored.macros[index].name;
-                button.title = macroTitle(this.stored.macros[index]);
-            };
-            name.addEventListener("change", save);
-            text.addEventListener("change", save);
-            label.append(name, " ", text);
-            fields.append(label);
-        });
-    }
     get macroValues() {
         return {
             MYCALL: this.mycall,
             MYLOC: this.locator,
-            MYNAME: this.stored.name,
-            MYQTH: this.stored.qth,
+            MYNAME: sharedMacros().values.name,
+            MYQTH: sharedMacros().values.qth,
             CALL: this.callInput.value,
             RST: this.rstInput.value,
             TEXT: this.typeArea.value,
-            NR: this.stored.nr,
+            NR: sharedMacros().values.nr,
         };
     }
     // Shift and a click: the macro goes into the text field, not on the air.
-    compose(index) {
-        const macro = this.stored.macros[index];
+    compose(macro) {
         const text = composeMacro(macro.text, this.macroValues);
         if (text === null) {
             errorBox.show(`RTTY macro "${macro.name}": ${MACRO_NEEDS}`);
@@ -8222,8 +8290,7 @@ class RttyReceiver {
         this.typeArea.focus();
         this.typeArea.setSelectionRange(text.length, text.length);
     }
-    macro(index) {
-        const macro = this.stored.macros[index];
+    macro(macro) {
         const text = expandMacro(macro.text, this.macroValues);
         if (text === null) {
             const noText = usesText(macro) && sendable(this.typeArea.value).trim() === "";
@@ -8380,9 +8447,7 @@ class RttyReceiver {
         const sent = this.rstInput.value.trim().toUpperCase();
         this.log.startQso(this.callInput.value.trim().toUpperCase(), "RTTY", sent === "" ? {} : { sent });
         this.rstInput.value = "599"; // the next station's
-        this.stored.nr += 1;
-        el("rtty-nr").value = String(this.stored.nr);
-        this.keep();
+        sharedMacros().nextNr();
     }
 }
 // The CW skimmer (decisions.md D62): the decoder (cw.ts) on the received
@@ -8511,11 +8576,6 @@ class PskWindow {
             speed: 31,
             afc: true,
             level: -10,
-            name: "",
-            qth: "",
-            nr: 1,
-            macros: DEFAULT_MACROS.map((m) => ({ ...m })),
-            macroSet: MACRO_SET,
         };
         this.running = false;
         this.zoomed = false;
@@ -8557,9 +8617,6 @@ class PskWindow {
         this.speedSelect.value = String(this.stored.speed);
         this.afcBox.checked = this.stored.afc;
         this.levelInput.value = String(this.stored.level);
-        el("psk-myname").value = this.stored.name;
-        el("psk-myqth").value = this.stored.qth;
-        el("psk-nr").value = String(this.stored.nr);
         this.decoder.speed = this.stored.speed;
         this.decoder.tone = this.stored.tone;
         this.decoder.afc = this.stored.afc;
@@ -8600,9 +8657,6 @@ class PskWindow {
         });
         for (const input of [this.toneInput, this.speedSelect, this.afcBox, this.levelInput]) {
             input.addEventListener("change", () => this.keep());
-        }
-        for (const id of ["psk-myname", "psk-myqth", "psk-nr"]) {
-            el(id).addEventListener("change", () => this.keep());
         }
         // A left click tunes the radio as always; a right click sets the tone.
         const before = this.view.onRightClickHz;
@@ -8653,16 +8707,6 @@ class PskWindow {
             else
                 this.onMessageReceived(raw, this.onAirHz);
         });
-        const edit = el("psk-macro-edit");
-        edit.addEventListener("toggle", () => {
-            if (edit.open)
-                edit.scrollIntoView({ block: "start" });
-        });
-        el("psk-macro-defaults").addEventListener("click", () => {
-            this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
-            this.keep();
-            this.showMacros();
-        });
         // Enter sends, also during a transmission (owner's request 2026-12-24);
         // Shift+Enter is a new line.
         this.typeArea.addEventListener("keydown", (e) => {
@@ -8686,7 +8730,7 @@ class PskWindow {
                 this.cleanup("PSK transmission stopped: the connection to the server broke");
         };
         document.addEventListener("visibilitychange", () => this.tx.pageHidden());
-        this.showMacros();
+        sharedMacros().show("psk", (macro) => this.macro(macro), (macro) => this.compose(macro));
     }
     load() {
         try {
@@ -8699,13 +8743,6 @@ class PskWindow {
                 this.stored.afc = saved.afc;
             if (typeof saved.level === "number")
                 this.stored.level = Math.min(0, Math.max(-40, saved.level));
-            if (typeof saved.name === "string")
-                this.stored.name = saved.name;
-            if (typeof saved.qth === "string")
-                this.stored.qth = saved.qth;
-            if (typeof saved.nr === "number" && saved.nr >= 1)
-                this.stored.nr = Math.floor(saved.nr);
-            this.stored.macros = savedMacros(saved.macros, saved.macroSet) ?? this.stored.macros;
         }
         catch {
             // keep the defaults
@@ -8722,16 +8759,12 @@ class PskWindow {
         tone = clampPskTone(this.decoder.tone); // turned off, the AFC leaves it on the station
         this.toneInput.value = String(tone);
         const level = Number(this.levelInput.value);
-        const nr = Number(el("psk-nr").value);
         this.stored = {
             ...this.stored,
             tone,
             speed,
             afc: this.afcBox.checked,
             level: Number.isFinite(level) ? Math.min(0, Math.max(-40, Math.round(level))) : -10,
-            name: el("psk-myname").value.trim(),
-            qth: el("psk-myqth").value.trim(),
-            nr: Number.isFinite(nr) && nr >= 1 ? Math.floor(nr) : 1,
         };
         this.levelInput.value = String(this.stored.level);
         saveSetting(PSK_KEY, JSON.stringify(this.stored));
@@ -8910,65 +8943,20 @@ class PskWindow {
         return callSpans(text, "psk-callsign");
     }
     // ---- Macros
-    showMacros() {
-        const buttons = el("psk-macros");
-        const fields = el("psk-macro-fields");
-        buttons.replaceChildren();
-        fields.replaceChildren();
-        this.stored.macros.forEach((macro, index) => {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.textContent = macro.name;
-            button.title = macroTitle(macro);
-            // Without this Shift and a click would select the page's text.
-            button.addEventListener("mousedown", (e) => {
-                if (e.shiftKey)
-                    e.preventDefault();
-            });
-            button.addEventListener("click", (e) => {
-                if (e.shiftKey)
-                    this.compose(index);
-                else
-                    this.macro(index);
-            });
-            buttons.append(button);
-            const label = document.createElement("label");
-            const name = document.createElement("input");
-            name.className = "psk-macro-name";
-            name.value = macro.name;
-            name.setAttribute("aria-label", `macro ${index + 1}: name`);
-            const text = document.createElement("input");
-            text.className = "psk-macro-text";
-            text.spellcheck = false;
-            text.setAttribute("aria-label", `macro ${index + 1}: text`);
-            text.value = macro.text.replace(/\n/g, "\\n");
-            const save = () => {
-                this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: macroFromField(text.value) };
-                this.keep();
-                button.textContent = this.stored.macros[index].name;
-                button.title = macroTitle(this.stored.macros[index]);
-            };
-            name.addEventListener("change", save);
-            text.addEventListener("change", save);
-            label.append(name, " ", text);
-            fields.append(label);
-        });
-    }
     get macroValues() {
         return {
             MYCALL: this.mycall,
             MYLOC: this.locator,
-            MYNAME: this.stored.name,
-            MYQTH: this.stored.qth,
+            MYNAME: sharedMacros().values.name,
+            MYQTH: sharedMacros().values.qth,
             CALL: this.callInput.value,
             RST: this.rstInput.value,
             TEXT: this.typeArea.value,
-            NR: this.stored.nr,
+            NR: sharedMacros().values.nr,
         };
     }
     // Shift and a click: the macro goes into the text field, not on the air.
-    compose(index) {
-        const macro = this.stored.macros[index];
+    compose(macro) {
         const text = composeMacro(macro.text, this.macroValues, pskSendable);
         if (text === null) {
             errorBox.show(`PSK macro "${macro.name}": ${MACRO_NEEDS}`);
@@ -8978,8 +8966,7 @@ class PskWindow {
         this.typeArea.focus();
         this.typeArea.setSelectionRange(text.length, text.length);
     }
-    macro(index) {
-        const macro = this.stored.macros[index];
+    macro(macro) {
         const text = expandMacro(macro.text, this.macroValues, pskSendable);
         if (text === null) {
             const noText = usesText(macro) && pskSendable(this.typeArea.value).trim() === "";
@@ -9138,9 +9125,7 @@ class PskWindow {
         const sent = this.rstInput.value.trim().toUpperCase();
         this.log.startQso(this.callInput.value.trim().toUpperCase(), `PSK${this.stored.speed}`, sent === "" ? {} : { sent });
         this.rstInput.value = "599"; // the next station's
-        this.stored.nr += 1;
-        el("psk-nr").value = String(this.stored.nr);
-        this.keep();
+        sharedMacros().nextNr();
     }
 }
 function clampPskTone(hz) {
@@ -9197,11 +9182,6 @@ class OliviaWindow {
             tone: OLIVIA_TONE_HZ,
             afc: true,
             level: -10,
-            name: "",
-            qth: "",
-            nr: 1,
-            macros: DEFAULT_MACROS.map((m) => ({ ...m })),
-            macroSet: MACRO_SET,
         };
         this.running = false;
         this.zoomed = false;
@@ -9235,9 +9215,6 @@ class OliviaWindow {
         this.toneInput.value = String(this.stored.tone);
         this.afcBox.checked = this.stored.afc;
         this.levelInput.value = String(this.stored.level);
-        el("olivia-myname").value = this.stored.name;
-        el("olivia-myqth").value = this.stored.qth;
-        el("olivia-nr").value = String(this.stored.nr);
         this.decoder.tone = this.stored.tone;
         this.decoder.afc = this.stored.afc;
         this.decoder.onText = (text) => {
@@ -9278,9 +9255,6 @@ class OliviaWindow {
         for (const input of [this.toneInput, this.afcBox, this.levelInput]) {
             input.addEventListener("change", () => this.keep());
         }
-        for (const id of ["olivia-myname", "olivia-myqth", "olivia-nr"]) {
-            el(id).addEventListener("change", () => this.keep());
-        }
         // A left click tunes the radio as always; a right click sets the tone.
         const before = this.view.onRightClickHz;
         this.view.onRightClickHz = (hz) => before?.(hz) === true || this.pick(hz);
@@ -9308,16 +9282,6 @@ class OliviaWindow {
         el("olivia-rx").addEventListener("click", () => this.endTx());
         el("olivia-stop").addEventListener("click", () => this.stopTx(""));
         el("olivia-log").addEventListener("click", () => this.logQso());
-        const edit = el("olivia-macro-edit");
-        edit.addEventListener("toggle", () => {
-            if (edit.open)
-                edit.scrollIntoView({ block: "start" });
-        });
-        el("olivia-macro-defaults").addEventListener("click", () => {
-            this.stored.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
-            this.keep();
-            this.showMacros();
-        });
         // Enter sends, also during a transmission (owner's request 2026-12-24);
         // Shift+Enter is a new line.
         this.typeArea.addEventListener("keydown", (e) => {
@@ -9341,7 +9305,7 @@ class OliviaWindow {
                 this.cleanup("Olivia transmission stopped: the connection to the server broke");
         };
         document.addEventListener("visibilitychange", () => this.tx.pageHidden());
-        this.showMacros();
+        sharedMacros().show("olivia", (macro) => this.macro(macro), (macro) => this.compose(macro));
     }
     load() {
         try {
@@ -9352,13 +9316,6 @@ class OliviaWindow {
                 this.stored.afc = saved.afc;
             if (typeof saved.level === "number")
                 this.stored.level = Math.min(0, Math.max(-40, saved.level));
-            if (typeof saved.name === "string")
-                this.stored.name = saved.name;
-            if (typeof saved.qth === "string")
-                this.stored.qth = saved.qth;
-            if (typeof saved.nr === "number" && saved.nr >= 1)
-                this.stored.nr = Math.floor(saved.nr);
-            this.stored.macros = savedMacros(saved.macros, saved.macroSet) ?? this.stored.macros;
         }
         catch {
             // keep the defaults
@@ -9372,15 +9329,11 @@ class OliviaWindow {
         tone = clampOliviaTone(this.decoder.tone); // turned off, the AFC leaves it on the station
         this.toneInput.value = String(tone);
         const level = Number(this.levelInput.value);
-        const nr = Number(el("olivia-nr").value);
         this.stored = {
             ...this.stored,
             tone,
             afc: this.afcBox.checked,
             level: Number.isFinite(level) ? Math.min(0, Math.max(-40, Math.round(level))) : -10,
-            name: el("olivia-myname").value.trim(),
-            qth: el("olivia-myqth").value.trim(),
-            nr: Number.isFinite(nr) && nr >= 1 ? Math.floor(nr) : 1,
         };
         this.levelInput.value = String(this.stored.level);
         saveSetting(OLIVIA_KEY, JSON.stringify(this.stored));
@@ -9559,65 +9512,20 @@ class OliviaWindow {
         return callSpans(text, "olivia-callsign");
     }
     // ---- Macros
-    showMacros() {
-        const buttons = el("olivia-macros");
-        const fields = el("olivia-macro-fields");
-        buttons.replaceChildren();
-        fields.replaceChildren();
-        this.stored.macros.forEach((macro, index) => {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.textContent = macro.name;
-            button.title = macroTitle(macro);
-            // Without this Shift and a click would select the page's text.
-            button.addEventListener("mousedown", (e) => {
-                if (e.shiftKey)
-                    e.preventDefault();
-            });
-            button.addEventListener("click", (e) => {
-                if (e.shiftKey)
-                    this.compose(index);
-                else
-                    this.macro(index);
-            });
-            buttons.append(button);
-            const label = document.createElement("label");
-            const name = document.createElement("input");
-            name.className = "olivia-macro-name";
-            name.value = macro.name;
-            name.setAttribute("aria-label", `macro ${index + 1}: name`);
-            const text = document.createElement("input");
-            text.className = "olivia-macro-text";
-            text.spellcheck = false;
-            text.setAttribute("aria-label", `macro ${index + 1}: text`);
-            text.value = macro.text.replace(/\n/g, "\\n");
-            const save = () => {
-                this.stored.macros[index] = { name: name.value.trim() || `M${index + 1}`, text: macroFromField(text.value) };
-                this.keep();
-                button.textContent = this.stored.macros[index].name;
-                button.title = macroTitle(this.stored.macros[index]);
-            };
-            name.addEventListener("change", save);
-            text.addEventListener("change", save);
-            label.append(name, " ", text);
-            fields.append(label);
-        });
-    }
     get macroValues() {
         return {
             MYCALL: this.mycall,
             MYLOC: this.locator,
-            MYNAME: this.stored.name,
-            MYQTH: this.stored.qth,
+            MYNAME: sharedMacros().values.name,
+            MYQTH: sharedMacros().values.qth,
             CALL: this.callInput.value,
             RST: this.rstInput.value,
             TEXT: this.typeArea.value,
-            NR: this.stored.nr,
+            NR: sharedMacros().values.nr,
         };
     }
     // Shift and a click: the macro goes into the text field, not on the air.
-    compose(index) {
-        const macro = this.stored.macros[index];
+    compose(macro) {
         const text = composeMacro(macro.text, this.macroValues, oliviaSendable);
         if (text === null) {
             errorBox.show(`Olivia macro "${macro.name}": ${MACRO_NEEDS}`);
@@ -9627,8 +9535,7 @@ class OliviaWindow {
         this.typeArea.focus();
         this.typeArea.setSelectionRange(text.length, text.length);
     }
-    macro(index) {
-        const macro = this.stored.macros[index];
+    macro(macro) {
         const text = expandMacro(macro.text, this.macroValues, oliviaSendable);
         if (text === null) {
             const noText = usesText(macro) && oliviaSendable(this.typeArea.value).trim() === "";
@@ -9776,9 +9683,7 @@ class OliviaWindow {
         const sent = this.rstInput.value.trim().toUpperCase();
         this.log.startQso(this.callInput.value.trim().toUpperCase(), "OLIVIA 8/250", sent === "" ? {} : { sent });
         this.rstInput.value = "599"; // the next station's
-        this.stored.nr += 1;
-        el("olivia-nr").value = String(this.stored.nr);
-        this.keep();
+        sharedMacros().nextNr();
     }
 }
 function clampOliviaTone(hz) {
@@ -13151,6 +13056,7 @@ class Seeker {
         this.up = el("seek-up");
         this.down = el("seek-down");
         this.running = null;
+        this.radio.seekRun = () => this.running;
         this.up.addEventListener("click", () => this.toggle(1));
         this.down.addEventListener("click", () => this.toggle(-1));
         window.setInterval(() => {
@@ -13401,6 +13307,9 @@ function installShortcuts(radio, digital, seeker) {
                 break;
             case "band":
                 radio.bandBy(action.direction);
+                break;
+            case "back":
+                radio.goBack();
                 break;
             case "digital":
                 digital.startOn(action.mode, radio.bandName);
