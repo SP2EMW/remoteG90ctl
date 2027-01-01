@@ -3,12 +3,13 @@
 // Keyboard shortcuts of the page (owner's request 2026-11-13): which key does
 // what, and the arithmetic behind it. Pure functions; app.ts wires them to the
 // controls. No shortcut transmits: PTT stays on left Ctrl + left Alt (app.ts),
-// so no shortcut here uses Ctrl, and Ctrl or Meta with any key is left to the
-// browser (zoom, copy, tabs).
+// so no shortcut here uses Ctrl with Alt, and Ctrl or Meta with any key but
+// Ctrl + Z is left to the browser (zoom, copy, tabs).
 
 export type Action =
   | { kind: "tune"; direction: 1 | -1; stepHz: number | null } // null: the step chosen in the Radio block
   | { kind: "band"; direction: 1 | -1 }
+  | { kind: "back" }
   | { kind: "digital"; mode: "FT8" | "FT4" }
   | { kind: "log" }
   | { kind: "frontEnd"; state: "pre" | "att" | "off" }
@@ -33,6 +34,7 @@ export const SHORTCUTS: readonly (readonly [string, string])[] = [
   ["Alt + ← →", "tune by 10 Hz"],
   ["Shift + ← →", "tune by 100 Hz"],
   ["Alt + ↑ ↓", "next band up / down"],
+  ["Ctrl + Z", "back to the previous frequency and its mode (again: one further back); in a text field it undoes the typing"],
   ["> / <  (or . / ,)", "seek the next station up / down (again: stop)"],
   ["Alt + PgUp / PgDn", "the same"],
   ["F8 / F4", "FT8 / FT4 reception on the current band"],
@@ -55,6 +57,8 @@ const AGC_ORDER = ["off", "fast", "slow", "auto"] as const;
 
 // The action of a key, or null for keys the page leaves to the browser.
 export function actionFor(e: KeyLike): Action | null {
+  // By the letter, not the place of the key: Z and Y change places on some keyboards.
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === "z") return { kind: "back" };
   if (e.ctrlKey || e.metaKey) return null;
   const arrow = e.code === "ArrowRight" ? 1 : e.code === "ArrowLeft" ? -1 : 0;
   if (arrow !== 0) {

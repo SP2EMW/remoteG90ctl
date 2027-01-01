@@ -51,6 +51,11 @@ section 11:
   (Enter) and macros; about 250 characters fit in one transmission. A list of the
   calling frequencies and usual places. Opening the window sets the radio to U-D.
   The station log knows the mode.
+- **Ctrl + Z** goes back to the previous frequency and its mode; pressed again, one
+  further back (up to 20 for each VFO, since the page was opened). Tuning step by
+  step counts as one change: it goes back to where the radio stood for 2 s or
+  more. Off during FT8/FT4 and JS8 reception, band scans and transmission; in a
+  text field it undoes the typing as before.
 - DX cluster window: **FT2 is a mode of its own** in the filter, no longer part
   of DIGI: spots with FT2 in the comment, and spots without a mode of the same
   station within 1 kHz. Where DIGI was hidden, FT2 starts hidden too. A click

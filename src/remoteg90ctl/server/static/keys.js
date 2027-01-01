@@ -3,8 +3,8 @@
 // Keyboard shortcuts of the page (owner's request 2026-11-13): which key does
 // what, and the arithmetic behind it. Pure functions; app.ts wires them to the
 // controls. No shortcut transmits: PTT stays on left Ctrl + left Alt (app.ts),
-// so no shortcut here uses Ctrl, and Ctrl or Meta with any key is left to the
-// browser (zoom, copy, tabs).
+// so no shortcut here uses Ctrl with Alt, and Ctrl or Meta with any key but
+// Ctrl + Z is left to the browser (zoom, copy, tabs).
 // Shortcuts shown in the about window, in the order of the owner's request.
 export const SHORTCUTS = [
     ["Left Ctrl + left Alt (hold)", "PTT: transmit voice while both are held; also stops FT8/FT4 transmission"],
@@ -12,6 +12,7 @@ export const SHORTCUTS = [
     ["Alt + ← →", "tune by 10 Hz"],
     ["Shift + ← →", "tune by 100 Hz"],
     ["Alt + ↑ ↓", "next band up / down"],
+    ["Ctrl + Z", "back to the previous frequency and its mode (again: one further back); in a text field it undoes the typing"],
     ["> / <  (or . / ,)", "seek the next station up / down (again: stop)"],
     ["Alt + PgUp / PgDn", "the same"],
     ["F8 / F4", "FT8 / FT4 reception on the current band"],
@@ -32,6 +33,9 @@ export const RF_GAIN_STEP = 5; // percent
 const AGC_ORDER = ["off", "fast", "slow", "auto"];
 // The action of a key, or null for keys the page leaves to the browser.
 export function actionFor(e) {
+    // By the letter, not the place of the key: Z and Y change places on some keyboards.
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === "z")
+        return { kind: "back" };
     if (e.ctrlKey || e.metaKey)
         return null;
     const arrow = e.code === "ArrowRight" ? 1 : e.code === "ArrowLeft" ? -1 : 0;
