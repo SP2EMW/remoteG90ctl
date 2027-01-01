@@ -51,6 +51,9 @@ section 11:
   (Enter) and macros; about 250 characters fit in one transmission. A list of the
   calling frequencies and usual places. Opening the window sets the radio to U-D.
   The station log knows the mode.
+- RTTY, PSK and Olivia windows show the **SNR** of the station read, in dB against
+  the noise of 2500 Hz, as FT8 and WSPR give it, averaged over about 2 seconds.
+  The RTTY window says "no signal" when there is none.
 - DX cluster window: **FT2 is a mode of its own** in the filter, no longer part
   of DIGI: spots with FT2 in the comment, and spots without a mode of the same
   station within 1 kHz. Where DIGI was hidden, FT2 starts hidden too. A click

@@ -1644,6 +1644,12 @@ sends as before. More macros: "reply", "report", "station", "73 QSL",
 "73 short", "name?". Keeping the transmitter on between lines ("hold TX") was
 considered and not made: the pauses in the text would remain.
 
+**SNR** (owner, 2027-01-01; RTTY, PSK and Olivia): each window shows the signal to
+noise ratio of the station read, against the noise of 2500 Hz as FT8 and WSPR do,
+so that the modes compare. It comes from the spectrum averaged over about 2 s: the
+noise is the quieter part of what lies 100 to 500 Hz beside the signal. Shown only
+while a signal is read; it is not put in a report.
+
 ## D60. SSTV reception in the browser
 
 The page decodes SSTV pictures from the receive audio, in the browser, before
