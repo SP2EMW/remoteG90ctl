@@ -28,6 +28,7 @@ function fields(saved) {
         qth: typeof saved.qth === "string" ? saved.qth : "",
         nr: typeof saved.nr === "number" && saved.nr >= 1 ? Math.floor(saved.nr) : 1,
         macros: savedMacros(saved.macros, saved.macroSet) ?? defaultMacros(),
+        hints: saved.hints === true,
     };
 }
 export function defaultMacros() {
@@ -52,6 +53,7 @@ export function typedMacros(get) {
         qth: all.find((w) => w.qth !== "")?.qth ?? "",
         nr: Math.max(...all.map((w) => w.nr)),
         macros: all[0].macros,
+        hints: false,
     };
     const changes = {};
     for (const [i, { key, saved }] of olds.entries()) {

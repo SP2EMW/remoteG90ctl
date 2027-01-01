@@ -11,6 +11,7 @@ export interface TypedMacros {
   qth: string;
   nr: number;
   macros: Macro[];
+  hints: boolean; // the macro that fits is marked (macro-hints.ts)
 }
 
 export const TYPED_MACROS_KEY = "typed-macros"; // the account's setting
@@ -38,6 +39,7 @@ function fields(saved: Record<string, unknown>): TypedMacros {
     qth: typeof saved.qth === "string" ? saved.qth : "",
     nr: typeof saved.nr === "number" && saved.nr >= 1 ? Math.floor(saved.nr) : 1,
     macros: savedMacros(saved.macros, saved.macroSet) ?? defaultMacros(),
+    hints: saved.hints === true,
   };
 }
 
@@ -63,6 +65,7 @@ export function typedMacros(get: (key: string) => string | null): { shared: Type
     qth: all.find((w) => w.qth !== "")?.qth ?? "",
     nr: Math.max(...all.map((w) => w.nr)),
     macros: all[0].macros,
+    hints: false,
   };
   const changes: Record<string, string> = {};
   for (const [i, { key, saved }] of olds.entries()) {
