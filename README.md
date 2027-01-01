@@ -133,7 +133,9 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   frequencies; the window sets the radio to U-D. Transmitting what you type (Enter, as in RTTY) and macros, keyed by the
   server within the page's lease, as RTTY.
 - **Olivia 8/250:** reception in the browser, one signal at a time, chosen with a
-  right click on the waterfall; reads signals well below the noise. Receive only.
+  right click on the waterfall and followed by the AFC, with a list of the usual
+  frequencies; reads signals well below the noise. Transmitting what you type and
+  macros, as PSK.
 - **SSTV:** pictures decoded in the browser, with a list of the usual SSTV
   frequencies; sending pictures (Martin 1 and 2, Scottie 1 and 2, Robot 36) from the same
   window: the logo, a file, the phone's camera or a received picture, with a
@@ -271,7 +273,7 @@ numbers are in [docs/g90-measurements.md](docs/g90-measurements.md) and
 - Over the internet there is always some audio delay; how much depends on
   your link.
 - G90 only, Linux only. No CW transmitting (CW can be received), no digital
-  modes other than FT8/FT4, JS8, RTTY, PSK31/PSK63 and SSTV (Olivia 8/250 and WSPR receive only), no
+  modes other than FT8/FT4, JS8, RTTY, PSK31/PSK63, Olivia 8/250 and SSTV (WSPR: receive only), no
   WSJT-X/`rigctld` integration — all by choice.
 - I have passed the hardware checklist on the Futro S740 at a remote test
   station; the final solar-powered station is still being built.

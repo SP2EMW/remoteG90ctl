@@ -631,30 +631,44 @@ outside. No locator or no frequency reading means refusal.
   band, and a lease could key for a moment before the check after the grant
   ended it.
 
-## D78. Olivia 8/250: reception only
+## D78. Olivia 8/250: reception in the browser, transmission from the server
 
 **Decision** (owner, 2027-01-01): Olivia is received in the variant 8/250 (8
-tones, 250 Hz, 31.25 symbols a second), heard around 14.071 MHz. AGENTS.md
-section 9 excluded it until now. Transmission and other variants need a
-decision of their own, after trials on the air.
+tones, 250 Hz, 31.25 symbols a second), heard around 14.071 MHz; after a trial
+at the station, the same day, also transmitted, with a list of the usual
+frequencies, macros and AFC as in the PSK window. AGENTS.md section 9 excluded it
+until now. Other variants need a decision of their own.
 
 - **Decoder in the browser**, on the audio before the browser's processing (as
-  D52), at 48 kbit/s. It finds the start of a block by itself and a station up
-  to 35 Hz off the set tone, and follows it. Text comes 3 characters at a time,
-  every 2 seconds; the first ones of a station after about 4 seconds, when it is
-  sure where the blocks begin. Noise prints nothing.
-- **The window** is called "Olivia" and is made as the PSK window: a right click
-  on the waterfall chooses the signal, **zoom**, **clear**, **log**, the
-  signal's quality. Opening it sets the radio to U-D, closing it brings back the
-  band's voice mode (D64 point 4). One decoding window at a time, as the others.
-- It has no path to transmitting. DX cluster spots of Olivia stay under DIGI.
+  D52), at 48 kbit/s. It finds the start of a block by itself. Text comes 3
+  characters at a time, every 2 seconds; the first ones of a station after about
+  4 seconds, when it is sure where the blocks begin. Noise prints nothing.
+- **AFC** as PSK's (D75): on, a station up to 35 Hz off the set tone is found and
+  followed; turned off on a station, the tone stays on it; off, a right click
+  looks once for the station there and sets the tone on it.
+- **Transmission** from the server (as D61, D75), on the tone set: the page sends
+  the text, the server makes the signal within the page's lease, through the
+  limiter and the audio path to the radio. The same safeguards as PSK (AGENTS.md
+  section 10); the whole signal, the tone ±150 Hz, within 200-2800 Hz. In L-D the
+  tones are turned round, so that they are right on the air. Macros only on the
+  operator's click; no automatic answer, no CQ in a loop. About 250 characters fit
+  in one transmission (180 s).
+- **The window** is called "Olivia" and is made as the PSK window. Opening it sets
+  the radio to U-D, closing it brings back the band's voice mode (D64 point 4).
+  One decoding window at a time, as the others.
+- **The frequency list:** the calling frequencies of 8/250 and, for Region 1, the
+  usual places on 160, 80 and 40 m. They are the middle of the signal on the air;
+  the radio is tuned so that it comes on the set tone.
+- Not done: messages of the EmComm view by Olivia, and "Heard by" for it. DX
+  cluster spots of Olivia stay under DIGI.
 
 **Code and rights:** our own code, written from the description of the mode by
 its author, Pawel Jalocha SP9VRC, which the ARRL publishes
 (<https://www.arrl.org/olivia>): the tones, the Gray code, the Walsh functions,
 the interleaving and the scrambling sequence are the mode's definition, needed
 to read any station. Not copied, and not used as a model: the author's
-program (GPL-2.0) and fldigi (GPL-3.0-or-later). No patent on the mode was
+program (GPL-2.0) and fldigi (GPL-3.0-or-later). The transmit path is our own
+code (AGENTS.md section 6). No patent on the mode was
 found (a search of the web, not of the patent registers); it has been public
 since about 2005.
 

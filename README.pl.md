@@ -138,7 +138,9 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   ustawia radio na U-D. Nadawanie tego, co piszesz (Enter, jak w RTTY), i makra, kluczowane
   przez serwer w dzierżawie strony, jak w RTTY.
 - **Olivia 8/250:** odbiór w przeglądarce, jeden sygnał naraz, wybierany kliknięciem
-  prawym przyciskiem w wodospad; czyta sygnały wyraźnie poniżej szumu. Tylko odbiór.
+  prawym przyciskiem w wodospad i śledzony przez AFC, z listą zwyczajowych
+  częstotliwości; czyta sygnały wyraźnie poniżej szumu. Nadawanie tego, co piszesz,
+  i makra, jak w PSK.
 - **SSTV:** obrazy dekodowane w przeglądarce, z listą zwyczajowych
   częstotliwości SSTV; nadawanie obrazów (Martin 1 i 2, Scottie 1 i 2, Robot 36) z tego
   samego okna: logo, plik, aparat telefonu albo odebrany obraz, z CQ albo
@@ -275,7 +277,7 @@ Szczegóły i liczby: [docs/g90-measurements.md](docs/g90-measurements.md) i
   słabe lustrzane odbicie (ok. 31–37 dB niżej).
 - Przez internet dźwięk zawsze ma jakieś opóźnienie; ile — zależy od łącza.
 - Tylko G90 i tylko Linux. Bez nadawania CW (odbiór CW działa), bez innych
-  emisji cyfrowych niż FT8/FT4, JS8, RTTY, PSK31/PSK63 i SSTV (Olivia 8/250 i WSPR tylko odbiór), bez integracji
+  emisji cyfrowych niż FT8/FT4, JS8, RTTY, PSK31/PSK63, Olivia 8/250 i SSTV (WSPR: tylko odbiór), bez integracji
   z WSJT-X/`rigctld` — to świadome wybory.
 - Listę kontrolną sprzętu przeszedłem na Futro S740 w testowej stacji
   zdalnej; docelowa stacja zasilana energią słoneczną jest jeszcze w budowie.
