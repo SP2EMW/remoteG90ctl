@@ -221,7 +221,7 @@ test("a macro list saved before gets the new macros once; the operator's own sta
   // Saved since: nothing comes back, nothing changes.
   const since = [{ name: "QSO", text: qso.replace("{RST} {RST}", "599 599") }];
   assert.deepEqual(savedMacros(since, MACRO_SET), since);
-  const many = Array.from({ length: 40 }, (_, i) => ({ name: `M${i}`, text: `T${i}` }));
+  const many = Array.from({ length: MAX_MACROS + 10 }, (_, i) => ({ name: `M${i}`, text: `T${i}` }));
   assert.equal(savedMacros(many, undefined).length, MAX_MACROS);
   for (const wrong of [undefined, "x", [{ name: 1, text: "a" }], [null]]) assert.equal(savedMacros(wrong, undefined), null);
 });

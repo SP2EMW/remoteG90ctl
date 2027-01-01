@@ -65,6 +65,11 @@ section 11:
 
 ### Changed
 
+- RTTY, PSK and Olivia share **one list of macros**, with the name, the QTH and the
+  contest number: a change in one window is there in the others. Your lists are
+  put together once: RTTY's first, then what you changed or wrote in the PSK and
+  Olivia windows ("QSO (PSK)" when the name is taken). The RTTY window shows a
+  macro's text as it was typed; it is still sent in capitals.
 - RTTY, PSK and CW windows: pointing at a green callsign in the received text
   shows its country in a tooltip. The CW window's list has no "Country" column
   any more; the text has its place.

@@ -1644,6 +1644,14 @@ sends as before. More macros: "reply", "report", "station", "73 QSL",
 "73 short", "name?". Keeping the transmitter on between lines ("hold TX") was
 considered and not made: the pauses in the text would remain.
 
+**One list of macros** (owner, 2027-01-01; RTTY, PSK and Olivia): the three
+windows share the macros, the name, the QTH and the contest number; a change in
+one is there in the others. The call, the report and the typed text stay each
+window's own. The lists kept before are put together once: RTTY's first, then the
+macros changed or written in the PSK and Olivia windows, one whose name is taken
+with the window's name after it; the highest contest number counts. The limit of
+30 macros is now 90.
+
 ## D60. SSTV reception in the browser
 
 The page decodes SSTV pictures from the receive audio, in the browser, before
