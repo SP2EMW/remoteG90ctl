@@ -51,6 +51,9 @@ section 11:
 
 ### Changed
 
+- RTTY, PSK and CW windows: pointing at a green callsign in the received text
+  shows its country in a tooltip. The CW window's list has no "Country" column
+  any more; the text has its place.
 - The yellow bar over the waterfall says "Very low signal (S0)" and lists the
   possible causes: no propagation or a quiet band, the antenna disconnected or
   not tuned, RF gain turned down, or the radio transmitting. It used to say that

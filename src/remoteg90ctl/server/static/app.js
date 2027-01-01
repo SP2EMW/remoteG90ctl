@@ -7380,14 +7380,21 @@ function signedDb(snr) {
     const db = Math.round(snr);
     return db > 0 ? `+${db}` : String(db);
 }
-// The Country cell of a call; in the tooltip also where else its prefix is used.
+// The country of a call, and where else its prefix is used; null: unknown.
+function countryNote(call) {
+    const country = countryOf(call);
+    if (country === null)
+        return null;
+    const others = otherPlaces(call);
+    return others.length === 0 ? country : `${country}; may also be ${others.join(", ")}`;
+}
+// The Country cell of a call.
 function countryCell(call) {
     const td = document.createElement("td");
     const country = call === null ? null : countryOf(call);
     if (call !== null && country !== null) {
-        const others = otherPlaces(call);
         td.textContent = country;
-        td.title = others.length === 0 ? country : `${country}; may also be ${others.join(", ")}`;
+        td.title = countryNote(call) ?? "";
     }
     return td;
 }
@@ -8116,7 +8123,7 @@ class RttyReceiver {
                 return document.createTextNode(part);
             const span = document.createElement("span");
             span.className = "rtty-callsign";
-            span.title = "Click: put this callsign in the call field";
+            span.title = `${countryNote(part.call) ?? "country unknown"}\nClick: put this callsign in the call field`;
             span.textContent = part.call;
             return span;
         });
@@ -8882,6 +8889,7 @@ class PskWindow {
                 return document.createTextNode(part);
             const span = document.createElement("span");
             span.className = "psk-callsign";
+            span.title = `${countryNote(part.call) ?? "country unknown"}\nClick: put this callsign in the call field`;
             span.textContent = part.call;
             return span;
         });
@@ -9124,15 +9132,52 @@ function clampPskTone(hz) {
 }
 const CW_VIEW_HZ = 3200; // "zoom", as RTTY's and PSK's
 const CW_SAME_HZ = 25; // a signal this close to the tone being read is that station
-// Text with the call read last in green.
-function withCall(text, call) {
-    const at = call === null ? -1 : text.lastIndexOf(call);
-    if (call === null || at < 0)
-        return [text];
-    const mark = document.createElement("span");
-    mark.className = "cw-call";
-    mark.textContent = call;
-    return [text.slice(0, at), mark, text.slice(at + call.length)];
+// Text with the call read last in green, its country in the tooltip. Changed in
+// place: a tooltip does not last over an element put in anew with every update.
+class CwText {
+    constructor(box) {
+        this.before = document.createTextNode("");
+        this.mark = document.createElement("span");
+        this.after = document.createTextNode("");
+        this.mark.className = "cw-call";
+        box.replaceChildren(this.before, this.mark, this.after);
+    }
+    set(text, lastRead) {
+        const at = lastRead === null ? -1 : text.lastIndexOf(lastRead);
+        const call = lastRead === null || at < 0 ? "" : lastRead;
+        const split = call === "" ? text.length : at;
+        setText(this.before, text.slice(0, split));
+        setText(this.after, text.slice(split + call.length));
+        if (this.mark.textContent === call)
+            return;
+        this.mark.textContent = call;
+        this.mark.title = call === "" ? "" : countryNote(call) ?? "country unknown";
+    }
+}
+function setText(node, text) {
+    if (node.textContent !== text)
+        node.textContent = text;
+}
+// A signal's row in the CW window's list: Hz, kHz, WPM and the text.
+class CwRow {
+    constructor(signal, onClick) {
+        this.signal = signal;
+        this.tr = document.createElement("tr");
+        this.cells = [0, 1, 2].map(() => document.createElement("td"));
+        const td = document.createElement("td");
+        this.text = new CwText(td);
+        this.tr.append(...this.cells, td);
+        this.tr.title = "Click: read this signal closely below the list and narrow the receive filter around it";
+        this.tr.addEventListener("click", () => onClick(this.signal));
+    }
+    show(signal, kHz, chosen) {
+        this.signal = signal;
+        this.tr.classList.toggle("cw-quiet", !signal.active);
+        this.tr.classList.toggle("cw-chosen", chosen);
+        const values = [String(Math.round(signal.toneHz)), kHz, String(signal.wpm)];
+        this.cells.forEach((cell, index) => setText(cell, values[index] ?? ""));
+        this.text.set(signal.text.slice(-CW_TEXT_SHOWN), signal.call);
+    }
 }
 class CwWindow {
     constructor(connection, radio, view, listening, digital, rtty) {
@@ -9158,6 +9203,8 @@ class CwWindow {
         this.readBox = el("cw-read");
         this.readHead = el("cw-read-head");
         this.readText = el("cw-read-text");
+        this.readShown = new CwText(this.readText);
+        this.shownRows = new Map(); // by the signal's id
         this.readToEnd = followEnd(this.readText);
         this.drawRows = drawUnlessPressed(this.rows, window, () => this.render());
         const saved = loadSetting(CW_KEY);
@@ -9336,14 +9383,14 @@ class CwWindow {
         const { reader } = this.listener;
         this.readBox.hidden = reader === null;
         if (reader === null) {
-            this.readText.replaceChildren();
+            this.readShown.set("", null);
             return;
         }
         const kHz = this.rfKhz(reader.toneHz);
         this.readHead.textContent = `${Math.round(reader.toneHz)} Hz${kHz === "" ? "" : ` · ${kHz} kHz`} · ${Math.round(reader.wpm)} WPM`;
         if (this.readText.textContent === reader.text)
             return;
-        this.readText.replaceChildren(...withCall(reader.text, lastCall(reader.text)));
+        this.readShown.set(reader.text, lastCall(reader.text));
         this.readToEnd();
     }
     rfKhz(toneHz) {
@@ -9363,34 +9410,29 @@ class CwWindow {
         const sideband = this.sideband();
         this.state.textContent = sideband === null ? "set the radio to U-D or L-D for the skimmer" : this.last.length === 0 ? "looking for signals…" : "";
         const rows = this.last.map((signal) => {
-            const tr = document.createElement("tr");
-            if (!signal.active)
-                tr.classList.add("cw-quiet");
-            if (signal.id === this.chosen)
-                tr.classList.add("cw-chosen");
-            const text = signal.text.slice(-CW_TEXT_SHOWN);
-            const cells = [String(Math.round(signal.toneHz)), this.rfKhz(signal.toneHz), String(signal.wpm)];
-            for (const value of cells) {
-                const td = document.createElement("td");
-                td.textContent = value;
-                tr.append(td);
+            let row = this.shownRows.get(signal.id);
+            if (row === undefined) {
+                row = new CwRow(signal, (clicked) => {
+                    if (this.read(clicked.toneHz, clicked)) {
+                        this.render();
+                    }
+                    else {
+                        errorBox.show("Narrowing works in U-D, L-D, USB and LSB");
+                    }
+                });
+                this.shownRows.set(signal.id, row);
             }
-            tr.append(countryCell(signal.call));
-            const td = document.createElement("td");
-            td.append(...withCall(text, signal.call));
-            tr.append(td);
-            tr.title = "Click: read this signal closely below the list and narrow the receive filter around it";
-            tr.addEventListener("click", () => {
-                if (this.read(signal.toneHz, signal)) {
-                    this.render();
-                }
-                else {
-                    errorBox.show("Narrowing works in U-D, L-D, USB and LSB");
-                }
-            });
-            return tr;
+            row.show(signal, this.rfKhz(signal.toneHz), signal.id === this.chosen);
+            return row.tr;
         });
-        this.rows.replaceChildren(...rows);
+        const ids = new Set(this.last.map((signal) => signal.id));
+        for (const id of this.shownRows.keys())
+            if (!ids.has(id))
+                this.shownRows.delete(id);
+        // The rows go in anew only when one came, left or changed its place.
+        if (rows.length !== this.rows.children.length || rows.some((tr, index) => tr !== this.rows.children[index])) {
+            this.rows.replaceChildren(...rows);
+        }
     }
     ownsMarks() {
         return !this.digital.receiving && !this.rtty.receiving;
