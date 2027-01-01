@@ -1663,6 +1663,15 @@ macros changed or written in the PSK and Olivia windows, one whose name is taken
 with the window's name after it; the highest contest number counts. The limit of
 30 macros is now 90.
 
+**The macros in rows** (owner, 2027-01-01): in the order of a contact: start,
+answers, questions, end, parts, contest and own. A contact goes CQ or answer,
+report, info, station, 73. Each macro says one thing: it answers or it asks, never
+both; the calls are repeated. "QSO", "73 short", "RPT" and "name?" are gone; the
+questions are macros of their own ("RST?", "info?", "station?", "AGN?", "QRZ?").
+Nothing goes to the next step by itself. A list saved before becomes the new one,
+once; what the operator changed stays, in its place where the macro says the same,
+else in the row "own". The row of a macro is chosen under "edit macros".
+
 ## D60. SSTV reception in the browser
 
 The page decodes SSTV pictures from the receive audio, in the browser, before

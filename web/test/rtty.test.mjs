@@ -203,26 +203,53 @@ test("macros fill in their values and refuse a missing call", async () => {
   }
 });
 
-test("a macro list saved before gets the new macros once; the operator's own stay", async () => {
+test("the default macros stand in rows; one answers or asks, never both", async () => {
+  const { DEFAULT_MACROS, MACRO_ROWS } = await import("../../src/remoteg90ctl/server/static/rtty.js");
+  const rows = DEFAULT_MACROS.map((m) => MACRO_ROWS.indexOf(m.row));
+  assert.deepEqual(rows, [...rows].sort((a, b) => a - b));
+  assert.equal(new Set(DEFAULT_MACROS.map((m) => m.name)).size, DEFAULT_MACROS.length);
+  for (const { row, name, text } of DEFAULT_MACROS) {
+    assert.ok(row !== "own" && text.startsWith("\n") && text.endsWith("\n"), name);
+    assert.equal(text.includes("?"), row === "questions" || name === "QRL?", name);
+  }
+});
+
+test("a macro list saved before becomes the default one, once; the operator's own stay", async () => {
   const { savedMacros, DEFAULT_MACROS, MACRO_SET, MAX_MACROS } = await import("../../src/remoteg90ctl/server/static/rtty.js");
-  const qso = DEFAULT_MACROS.find((m) => m.name === "QSO").text;
-  const before = DEFAULT_MACROS.slice(0, 10).map((m) => ({ ...m, text: m.text.replace("RST {RST} {RST}.", "RST 599 599.") }));
-  assert.deepEqual(savedMacros(before, undefined), DEFAULT_MACROS.map((m) => ({ ...m })));
-  // Changed by the operator: kept; one with the same text already there is not added again.
-  const own = before.map((m) => ({ ...m }));
-  own[2] = { name: "QSO", text: "UR RST 599 599. MY OWN" };
-  own[9] = { name: "over", text: "PSE K" };
-  const added = savedMacros(own, undefined);
-  assert.deepEqual(added.slice(0, 10), own);
-  assert.equal(added.length, 22);
-  assert.ok(!added.some((m) => m.name === "PSE K"));
-  // Saved with the second set: only the macros of the third come.
-  assert.deepEqual(savedMacros(own, 2).slice(10), DEFAULT_MACROS.slice(17).map((m) => ({ ...m })));
+  const defaults = () => DEFAULT_MACROS.map((m) => ({ ...m }));
+  const qso = "\n{CALL} DE {MYCALL} TNX FER CALL. UR RST 599 599. NAME {MYNAME} {MYNAME}. QTH {MYQTH}. LOC {MYLOC}. HW? {CALL} DE {MYCALL} K\n";
+  const old = [
+    { name: "CQ", text: "\nCQ CQ CQ DE {MYCALL} {MYCALL} {MYCALL} PSE K\n" },
+    { name: "QSO", text: qso },
+    { name: "QSO", text: qso.replace("599 599", "{RST} {RST}") },
+    { name: "73", text: "\n{CALL} TNX FER QSO 73 GL. {CALL} DE {MYCALL} SK\n" },
+    { name: "info", text: "\nRIG XIEGU G90. PWR 10 W. ANT DIPOLE.\n" },
+    { name: "empty", text: " " },
+  ];
+  for (const set of [undefined, 1, 2, 3]) assert.deepEqual(savedMacros(old, set), defaults());
+  // Changed: in its place where the macro says the same, else in "own".
+  const mine = [
+    { name: "CQ long", text: old[0].text }, // only the name
+    { name: "station", text: "MY RIG" },
+    { name: "station", text: "MY SECOND RIG" },
+    { name: "info", text: "ANT LOOP" },
+    { name: "QSO", text: "MY QSO" },
+  ];
+  const expected = defaults();
+  expected.find((m) => m.name === "CQ").name = "CQ long";
+  expected.find((m) => m.name === "station").text = "MY RIG";
+  expected.push(
+    { row: "own", name: "station (own)", text: "MY SECOND RIG" },
+    { row: "own", name: "info (own)", text: "ANT LOOP" },
+    { row: "own", name: "QSO", text: "MY QSO" },
+  );
+  assert.deepEqual(savedMacros(mine, 3), expected);
   // Saved since: nothing comes back, nothing changes.
-  const since = [{ name: "QSO", text: qso.replace("{RST} {RST}", "599 599") }];
+  const since = [{ row: "end", name: "QSO", text: qso }];
   assert.deepEqual(savedMacros(since, MACRO_SET), since);
+  assert.equal(savedMacros([{ row: "x", name: "a", text: "b" }], MACRO_SET)[0].row, "own");
   const many = Array.from({ length: MAX_MACROS + 10 }, (_, i) => ({ name: `M${i}`, text: `T${i}` }));
-  assert.equal(savedMacros(many, undefined).length, MAX_MACROS);
+  for (const set of [3, MACRO_SET]) assert.equal(savedMacros(many, set).length, MAX_MACROS);
   for (const wrong of [undefined, "x", [{ name: 1, text: "a" }], [null]]) assert.equal(savedMacros(wrong, undefined), null);
 });
 

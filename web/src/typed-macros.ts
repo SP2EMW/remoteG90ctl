@@ -4,7 +4,7 @@
 // RTTY, PSK and Olivia windows (owner's request 2027-01-01). Before, each
 // window kept its own; those are put together once. Pure code.
 
-import { DEFAULT_MACROS, MACRO_SET, type Macro, savedMacros } from "./rtty.js";
+import { DEFAULT_MACROS, freeName, MACRO_SET, type Macro, savedMacros } from "./rtty.js";
 
 export interface TypedMacros {
   name: string;
@@ -88,11 +88,7 @@ function join(shared: TypedMacros, macros: readonly Macro[], mode: string): bool
       continue;
     }
     if (text === "" || standard !== undefined) continue;
-    const taken = (name: string): boolean => shared.macros.some((m) => m.name === name);
-    let name = macro.name;
-    if (taken(name)) name = `${macro.name} (${mode})`;
-    for (let n = 2; taken(name); n++) name = `${macro.name} (${mode} ${n})`;
-    shared.macros.push({ name, text: macro.text });
+    shared.macros.push({ row: "own", name: freeName(shared.macros, macro.name, mode), text: macro.text });
     if (written(shared).length > MAX_LENGTH) {
       shared.macros.pop();
       all = false;
