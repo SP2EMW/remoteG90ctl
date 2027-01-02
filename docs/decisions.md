@@ -1685,6 +1685,17 @@ types nothing, sends nothing and asks for no transmission. Only the macros with
 these names are marked. It looks for words, so a text with errors or in plain
 language can give a wrong mark or none.
 
+**A tap chooses the signal** (owner, 2027-01-01; RTTY, PSK, Olivia and CW): on a
+touch screen there is no right click but holding the finger, so while one of these
+windows runs a tap within 200 to 2800 Hz of the dial, on the side that is heard,
+does what the right click does. The range is counted from the dial, not from the
+filter, which the CW window narrows to one station. Elsewhere a tap tunes, as
+always; a tap in the range never tunes. The place is moved to the middle of the
+strongest signal within about 20 pixels (at most 150 Hz), found in the last 60
+waterfall lines; with none clearly above the noise it stays where the finger was.
+FT8/FT4 and JS8 took a tap as their tone already, without the move: there a free
+place is looked for. The mouse: left tunes, right chooses, as before.
+
 ## D60. SSTV reception in the browser
 
 The page decodes SSTV pictures from the receive audio, in the browser, before

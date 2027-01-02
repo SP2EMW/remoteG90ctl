@@ -29,6 +29,11 @@ section 11:
   report FT8, FT4 and JS8 often, the other modes seldom.
 - Propagation: the tooltip of a station on the map gives its mode, in both tabs;
   for a cluster spot when it is known.
+- **Touch screens: a tap on the waterfall chooses the signal** while the RTTY, PSK,
+  Olivia or CW window runs, within 200-2800 Hz of the dial on the side that is
+  heard; elsewhere, and without such a window, a tap tunes as before. The place goes
+  to the middle of the signal beside the finger, if one stands out. A tap on a
+  cluster spot still goes to the spot. The mouse works as before.
 - **Dialogs can be moved** (login, account, log QSO, the scans and the others): drag
   the heading. The browser remembers the place of each; a double click on the
   heading puts it back in the middle. Questions shown by the browser itself (OK /
@@ -110,6 +115,8 @@ section 11:
 
 ### Fixed
 
+- Touch screens: lifting the finger after holding it on the waterfall (the right
+  click) no longer tunes the radio, and a trembling finger is still a tap.
 - Station log: an ADIF import no longer breaks off with "database is locked" when
   a QSO is saved at the same moment; the save waits a fraction of a second.
 - Propagation: when the connection to the server broke during a scan (FT8, WSPR
