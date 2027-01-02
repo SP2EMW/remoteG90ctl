@@ -124,7 +124,8 @@ The parts and the wiring are in [docs/hardware.md](docs/hardware.md).
   Messages go out by RTTY, PSK or JS8 after a preview, on your click.
   A list of the stations in the net with the last contact, and the hand-over of the duty.
 - **RTTY** (45.45 baud, 170 Hz): reception in the browser, with a right click on
-  the waterfall setting the tones (a left click tunes) and a list of the usual
+  the waterfall setting the tones (a left click tunes; on a touch screen a tap in the
+  passband sets them, and the signal for PSK, Olivia and CW too) and a list of the usual
   frequencies; transmitting what you type (Enter sends, also during a
   transmission) and macros for
   ordinary contacts and contests (one list for RTTY, PSK and Olivia; on request the one that fits the received text is marked), with a report field; a macro can send the text you typed before (`{TEXT}`), keyed by the server within the page's lease.

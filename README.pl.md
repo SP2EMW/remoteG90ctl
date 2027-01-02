@@ -128,7 +128,8 @@ sprawdzałem. Części i połączenia są w [docs/hardware.md](docs/hardware.md)
   podglądzie, na Twoje kliknięcie. Lista stacji w sieci z ostatnim kontaktem
   i przekazanie dyżuru.
 - **RTTY** (45,45 bodu, 170 Hz): odbiór w przeglądarce, kliknięcie prawym
-  przyciskiem w wodospad ustawia tony (lewym stroi radio), lista
+  przyciskiem w wodospad ustawia tony (lewym stroi radio; na ekranie dotykowym
+  ustawia je stuknięcie w paśmie odbioru, podobnie sygnał dla PSK, Olivii i CW), lista
   zwyczajowych częstotliwości; nadawanie tego, co piszesz
   (Enter wysyła, także w trakcie nadawania), i makra do zwykłych łączności oraz
   zawodów (jedna lista dla RTTY, PSK i Olivii; na życzenie pasujące do odebranego tekstu jest wyróżnione), z polem raportu; makro może wysłać tekst napisany wcześniej (`{TEXT}`), kluczowane przez serwer w dzierżawie strony.

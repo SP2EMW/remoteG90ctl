@@ -27,6 +27,7 @@ export const SHORTCUTS = [
     ["Receive audio spectrum: right-click", "notch"],
     ["EmComm, Read: ← →", "the part before / the next part to read (the radio is not tuned)"],
     ["Waterfall: right-click", "RTTY window: tones around the click; CW window: narrow filter around the click"],
+    ["Waterfall: tap on a touch screen", "RTTY, PSK, Olivia or CW window open: the signal there; otherwise tunes"],
     ["Spectrum: click on a spotted call (\"spots\")", "tune the radio to the DX cluster spot and set its mode"],
 ];
 export const RF_GAIN_STEP = 5; // percent

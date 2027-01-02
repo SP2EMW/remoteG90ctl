@@ -68,6 +68,7 @@ import { MacroHints } from "./macro-hints.js";
 import { READ_BACK, RefusedChanges } from "./refused-changes.js";
 import { SnrMeter, snrText } from "./snr.js";
 import { defaultMacros, TYPED_MACROS_KEY, typedMacros, written } from "./typed-macros.js";
+import { inPassband, pullToSignal } from "./touch-tone.js";
 import { TuneHistory } from "./tune-history.js";
 const PROTOCOL_VERSION = 2;
 const FRAME_WATERFALL = 0x01;
@@ -88,6 +89,8 @@ const SCALE_ONLY_SPAN_HZ = 96000;
 const IQ_RETRY_MS = 5000;
 // A pointer moving less than this (CSS pixels) between down and up is a click.
 const CLICK_PX = 5;
+const TOUCH_CLICK_PX = 10; // a finger trembles
+const TOUCH_LINES = 60; // newest lines a tap looks for a signal in (3 s at 20 lines/s)
 const MODES = ["LSB", "USB", "L-D", "U-D", "CW", "CW-R", "AM", "FM"];
 // The modes remembered as a band's mode. CW, CW-R, AM and FM can be chosen too
 // (owner's decision 2026-12-26), but a band change does not bring them back.
@@ -101,6 +104,11 @@ const BAND_MODES_KEY = "remoteg90ctl.bandModes";
 // CAT queue may delay it past a fixed wait; audit 2026-11-15), and at most this
 // long (the radio may refuse the mode, e.g. while transmitting).
 const BAND_MODE_SETTLE_MS = 10000;
+// What a tap on the waterfall chooses for a window that decodes one signal.
+function touchToneOf(running, radio, sideband, widthHz) {
+    const dialHz = radio.frequencyHz;
+    return running && dialHz !== null && sideband !== null ? { dialHz, sideband, widthHz } : null;
+}
 export function parseLine(buffer) {
     if (buffer.byteLength < HEADER_BYTES)
         return null;
@@ -291,6 +299,9 @@ class Waterfall {
         // Called with the frequency under a right click; true when it was used
         // (then the browser's menu does not open). RTTY sets its tones with it.
         this.onRightClickHz = null;
+        // The windows that decode one signal: what a tap chooses for each while it
+        // runs, else null (owner's decision 2027-01-01).
+        this.touchTones = [];
         // Removes the steady line at the centre (display only); null when off.
         this.spikeRemover = null;
         // FT8/FT4 senders of the last cycle, at their radio frequency (stage 6).
@@ -946,8 +957,24 @@ class Waterfall {
         const rect = this.scale.getBoundingClientRect(); // as wide as the waterfall
         return this.pixelHz(line, clientX - rect.left, rect.width);
     }
+    // A tap in the passband while such a window runs: the signal there, as a right
+    // click chooses it. False: not for a window, so the tap tunes.
+    touchTone(hz) {
+        let tone = null;
+        for (const ofWindow of this.touchTones)
+            tone ?? (tone = ofWindow());
+        if (tone === null || !inPassband(tone, hz))
+            return false;
+        const line = this.history[0];
+        const width = this.scale.getBoundingClientRect().width;
+        const lines = this.recentLines(TOUCH_LINES).filter((l) => !l.blanked && l.centerHz !== null);
+        const hzPerPx = Math.abs(this.pixelHz(line, 1, width) - this.pixelHz(line, 0, width));
+        this.onRightClickHz?.(tone.widthHz === null ? hz : pullToSignal(lines, hz, tone.widthHz, hzPerPx));
+        return true; // also when the window refused: a tap there must not tune
+    }
     // Mouse: wheel = zoom around the cursor, drag = pan, click = tune.
-    // Touch: drag = pan, pinch = zoom, tap = tune.
+    // Touch: drag = pan, pinch = zoom, tap = tune, or the signal for an open
+    // decoding window; holding the finger = right click.
     installGestures() {
         const area = el("display");
         area.addEventListener("wheel", (e) => {
@@ -968,8 +995,12 @@ class Waterfall {
         // A gesture is a click until it moves or a second pointer joins.
         let click = null;
         area.addEventListener("contextmenu", (e) => {
+            click = null; // a finger held: lifting it must not tune
             const hz = this.hzAt(e.clientX);
-            if (hz !== null && this.onRightClickHz?.(hz) === true)
+            if (hz === null)
+                return;
+            const touch = e instanceof PointerEvent && e.pointerType === "touch";
+            if ((touch && this.touchTone(hz)) || this.onRightClickHz?.(hz) === true)
                 e.preventDefault();
         });
         area.addEventListener("pointerdown", (e) => {
@@ -988,7 +1019,7 @@ class Waterfall {
                 return;
             pointers.set(e.pointerId, e.clientX);
             if (click !== null) {
-                if (Math.abs(e.clientX - click.x) < CLICK_PX)
+                if (Math.abs(e.clientX - click.x) < (e.pointerType === "mouse" ? CLICK_PX : TOUCH_CLICK_PX))
                     return;
                 click = null;
             }
@@ -1007,7 +1038,7 @@ class Waterfall {
                 const hz = this.hzAt(e.clientX);
                 if (spot !== null)
                     this.onSpot?.(spot);
-                else if (hz !== null)
+                else if (hz !== null && (e.pointerType === "mouse" || !this.touchTone(hz)))
                     this.onTune?.(hz);
             }
             click = null;
@@ -8043,6 +8074,7 @@ class RttyReceiver {
                 this.setMark(toneHz - RTTY_SHIFT_HZ / 2);
             return true;
         };
+        this.view.touchTones.push(() => touchToneOf(this.running, this.radio, this.sideband(), 250)); // both tones
         // A click on a highlighted callsign, or a double click on any word that
         // looks like one, puts it in the call field.
         this.text.addEventListener("click", (e) => {
@@ -8735,6 +8767,7 @@ class PskWindow {
         // A left click tunes the radio as always; a right click sets the tone.
         const before = this.view.onRightClickHz;
         this.view.onRightClickHz = (hz) => before?.(hz) === true || this.pick(hz);
+        this.view.touchTones.push(() => touchToneOf(this.running, this.radio, this.sideband(), 60));
         // A click on a highlighted callsign, or a double click on any word that
         // looks like one, puts it in the call field.
         this.text.addEventListener("click", (e) => {
@@ -9350,6 +9383,7 @@ class OliviaWindow {
         // A left click tunes the radio as always; a right click sets the tone.
         const before = this.view.onRightClickHz;
         this.view.onRightClickHz = (hz) => before?.(hz) === true || this.pick(hz);
+        this.view.touchTones.push(() => touchToneOf(this.running, this.radio, this.sideband(), 250));
         // A click on a highlighted callsign, or a double click on any word that
         // looks like one, puts it in the call field.
         this.text.addEventListener("click", (e) => {
@@ -9890,6 +9924,7 @@ class CwWindow {
         // 2026-11-24 and 2026-12-30); RTTY, when it runs, keeps the right click.
         const before = this.view.onRightClickHz;
         this.view.onRightClickHz = (hz) => before?.(hz) === true || this.narrowAt(hz);
+        this.view.touchTones.push(() => touchToneOf(this.running, this.radio, this.sideband(), null)); // finds the tone by itself
         // After a retune the tones found belong to the old frequency: start over,
         // so no call is left drawn where its station no longer is.
         this.radio.retuneListeners.push(() => {
